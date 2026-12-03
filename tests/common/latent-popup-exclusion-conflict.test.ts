@@ -67,6 +67,7 @@ function setup(initial: SiteExclusionsState) {
     exclusionRequestPending: false,
     exclusionRequestFailed: false,
     exclusionConflict: false,
+    exclusionCommandError: null,
     failedExclusionIntent: null,
     submittedExclusionDraft: null,
     elements: {

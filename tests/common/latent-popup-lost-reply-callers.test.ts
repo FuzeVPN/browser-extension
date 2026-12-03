@@ -146,6 +146,7 @@ function setup() {
     exclusionRequestPending: false,
     exclusionRequestFailed: false,
     exclusionConflict: false,
+    exclusionCommandError: null,
     failedExclusionIntent: null,
     submittedExclusionDraft: null,
     deviceDeletions: new Set<string>(),

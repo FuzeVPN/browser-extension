@@ -2,6 +2,24 @@
 
 import type { ExtensionRequest } from "../../core/shared/messages";
 import type { SiteExclusionPolicy, SiteExclusionsState } from "../../core/shared/site-exclusions";
+import type { AppErrorCode } from "../../core/shared/state";
+
+/**
+ * The refusals of a change which say what the user must do before it can succeed: a
+ * permission to grant, another extension or a policy which holds a setting. Their own
+ * message stands in place of the generic one; any other failure keeps the generic one.
+ */
+const EXCLUSION_REFUSALS: readonly AppErrorCode[] = [
+  "private_browsing_required",
+  "host_permissions_required",
+  "proxy_controlled_by_extension",
+  "proxy_controlled_by_policy",
+  "webrtc_control_unavailable",
+];
+
+export function exclusionRefusal(code: AppErrorCode | null | undefined): AppErrorCode | null {
+  return code && EXCLUSION_REFUSALS.includes(code) ? code : null;
+}
 
 export interface ExclusionIntent {
   base: SiteExclusionPolicy;

@@ -302,8 +302,17 @@ export class AppController {
     await this.initialize();
     if (!this.startupSecondaryStorageLoaded) throw new LocalError("storage_unavailable");
     await this.withStateMutation(async () => {
+      let withdrawn: boolean;
       try {
-        await this.exclusions.stage(expectedRevision, enabled, entries);
+        withdrawn = await this.withdrawUnrequestedExclusions(expectedRevision, enabled, entries);
+        if (!withdrawn) {
+          // The transaction arms a blocking route before it changes anything. Where that
+          // route cannot be written (a permission Firefox has not granted, a proxy another
+          // extension or a policy holds), it would end with the browser blocked and its
+          // journal pending. The change is refused first, with its cause: nothing is armed.
+          await this.dependencies.proxy.assertControllable();
+          await this.exclusions.stage(expectedRevision, enabled, entries);
+        }
       } catch (error) {
         if (this.exclusions.pending) {
           await this.exclusions.retainGuard().catch(() => undefined);
@@ -312,14 +321,61 @@ export class AppController {
         this.publish({});
         throw error;
       }
-      await this.applySiteExclusions();
+      if (withdrawn) {
+        await this.inspectSafety();
+        this.publish({});
+      } else await this.applySiteExclusions();
     });
+  }
+
+  /**
+   * A change which leaves no exclusion in force, while nothing is requested, has nothing
+   * to confine: it is written as it is, once whatever this extension still had in place
+   * is released, and needs none of what its transaction arms. Whatever that transaction could
+   * not obtain (a route, the WebRTC policy) then stands in the way of nothing. Without
+   * this, the exclusions which another account left could not be withdrawn from the
+   * account which signs in where the transaction cannot finish: it would stop with the
+   * browser blocked, and that list would route the first connection after its release.
+   * True when the change was committed; false leaves it to the transaction.
+   */
+  private async withdrawUnrequestedExclusions(
+    expectedRevision: number,
+    enabled: boolean,
+    entries: SiteExclusion[],
+  ): Promise<boolean> {
+    if (
+      this.security.protectionRequested ||
+      // A guard which a start-up could not close is repaired by that start-up alone.
+      this.startupGuardFailure !== null ||
+      !this.exclusions.canWithdraw(expectedRevision, enabled, entries)
+    )
+      return false;
+    try {
+      // What a transaction which nothing requested ends with. Each of these releases
+      // what is left of this extension, verifies that nothing remains, or throws.
+      await this.dependencies.proxy.clear();
+      await this.dependencies.safety.setWebRtc(false);
+      await this.dependencies.safety.release();
+    } catch {
+      // Something of this extension may still route or filter: its transaction decides.
+      return false;
+    }
+    return this.exclusions.withdraw(expectedRevision, enabled, entries);
   }
 
   async retrySiteExclusions(): Promise<void> {
     await this.initialize();
     if (!this.startupSecondaryStorageLoaded) throw new LocalError("storage_unavailable");
-    await this.withStateMutation(() => this.applySiteExclusions());
+    await this.withStateMutation(async () => {
+      // A settled policy has nothing to resume: applying it again would arm the guard of
+      // a transaction for nothing, and leave it armed where its route cannot be written.
+      if (!this.exclusions.pending && !this.exclusions.getState().error) {
+        await this.inspectSafety();
+        this.publish({});
+        return;
+      }
+      await this.applySiteExclusions();
+    });
   }
 
   private async applySiteExclusions(): Promise<void> {

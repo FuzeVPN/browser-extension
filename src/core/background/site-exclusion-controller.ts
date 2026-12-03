@@ -97,6 +97,65 @@ export class SiteExclusionController {
     this.error = false;
   }
 
+  /**
+   * The policy which withdraw() would commit, or null when the change keeps an exclusion
+   * in force or the policy is not settled: its transaction then decides. Throws what
+   * stage() throws for a change of another revision or an invalid one.
+   */
+  private withdrawal(
+    expectedRevision: number,
+    enabled: boolean,
+    entries: SiteExclusion[],
+  ): SiteExclusionPolicy | null {
+    if (!this.storage || this.pending || this.error) return null;
+    if (enabled && entries.length > 0) return null;
+    if (expectedRevision !== this.record.saved.revision)
+      throw new Error("site_exclusion_revision_conflict");
+    const target: SiteExclusionPolicy = { revision: expectedRevision + 1, enabled, entries };
+    if (!validateSiteExclusionPolicy(target)) throw new Error("invalid_site_exclusions");
+    return target;
+  }
+
+  /** Whether withdraw() would commit this change: asked before anything is released for it. */
+  canWithdraw(expectedRevision: number, enabled: boolean, entries: SiteExclusion[]): boolean {
+    return this.withdrawal(expectedRevision, enabled, entries) !== null;
+  }
+
+  /**
+   * Commits a change which leaves no exclusion in force, without its transaction. Only
+   * for a caller which has verified that nothing of this extension routes or filters:
+   * there is then nothing to confine, and a policy which excludes nothing exposes
+   * nothing. False when the change is not such a one, or the policy is not settled.
+   */
+  async withdraw(
+    expectedRevision: number,
+    enabled: boolean,
+    entries: SiteExclusion[],
+  ): Promise<boolean> {
+    const target = this.withdrawal(expectedRevision, enabled, entries);
+    if (!target || !this.storage) return false;
+    // Entries kept disabled are preflighted as stage() does: enabling them goes through it.
+    await this.safety.validateExclusions?.(entries);
+    const committed: SiteExclusionRecord = {
+      version: 1,
+      saved: structuredClone(target),
+      applied: structuredClone(target),
+      pending: false,
+    };
+    try {
+      await this.storage.write(committed);
+    } catch (error) {
+      // A write which could not be verified may have landed all the same. Storage is
+      // read again, so that this worker goes on with what the next one will find: either
+      // record is settled. One which cannot be read is unreadable, as at any start.
+      await this.initialize().catch(() => undefined);
+      throw error;
+    }
+    this.record = committed;
+    this.configure();
+    return true;
+  }
+
   async apply(): Promise<void> {
     if (this.unreadable) await this.initialize();
     if (!this.record.pending) {
@@ -205,7 +264,7 @@ export class SiteExclusionController {
       const applied = effectiveExclusions(this.record.applied);
       const target = effectiveExclusions(this.record.saved);
       this.safety.configureExclusions([]);
-      await this.restrictTraffic([], [applied, target, intersectExclusions(applied, target)]);
+      await this.confineForRelease([applied, target, intersectExclusions(applied, target)]);
       const restored: SiteExclusionRecord = {
         version: 1,
         saved: previous,
@@ -238,10 +297,38 @@ export class SiteExclusionController {
     // Only rollback reaches this path, after the parent has verified proxy.clear().
     // Keep a universal guard until the replacement and its diagnosis are durable.
     this.safety.configureExclusions([]);
-    await this.restrictTraffic([], []);
+    await this.confineForRelease([]);
     this.record = await this.storage.recoverForDisconnect();
     this.unreadable = false;
     this.configure();
+  }
+
+  /**
+   * The confinement of an explicit release, whose parent has verified proxy.clear() and
+   * ends with nothing routed. Where the full guard cannot be armed (a permission Firefox
+   * has not granted, a proxy or a WebRTC policy which another extension holds), asking
+   * for it would keep the browser blocked for ever and protect nothing: the release
+   * needs no route. The request guard alone then confines the browser while the journal
+   * is restored, provided no route of this extension is left to carry another policy.
+   */
+  private async confineForRelease(accepted: SiteExclusion[][]): Promise<void> {
+    try {
+      await this.restrictTraffic([], accepted);
+    } catch (error) {
+      if (!this.safety.setExclusionGuard) throw error;
+      // A level which cannot be read is taken as a route of ours: nothing is assumed.
+      const level = await this.proxy.getControlLevel().catch(() => null);
+      const routeSettled =
+        level !== null &&
+        // A route of ours must be the verified one, which carries the empty policy.
+        (level !== "controlled_by_this_extension" ||
+          (await this.proxy.isGuardedConfiguration().catch(() => false)));
+      if (!routeSettled) throw error;
+      // restrictTraffic does not say which mechanism refused: these two are asked again
+      // by themselves, and their own refusal keeps the guard as it did before.
+      await this.safety.suspend();
+      await this.safety.setExclusionGuard([]);
+    }
   }
 
   private configure(): void {

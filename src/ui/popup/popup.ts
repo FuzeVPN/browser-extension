@@ -34,7 +34,7 @@ import { countryFlagPath } from "../../core/shared/country-flags";
 import { NETWORK_OBSERVATION_POLL_MS, networkRouteKey } from "../../core/shared/network";
 import { normalizeSiteExclusion, type SiteExclusion } from "../../core/shared/site-exclusions";
 import { PopupSnapshotOrder, popupSnapshot, type PopupSnapshot } from "./snapshot";
-import { exclusionRetry, type ExclusionIntent } from "./exclusion-retry";
+import { exclusionRefusal, exclusionRetry, type ExclusionIntent } from "./exclusion-retry";
 import { focusNeighbour } from "./list-focus";
 import { setContent, setDisabled, setText } from "./dom";
 import { keepPopupFitted } from "./fit";
@@ -243,6 +243,8 @@ let returnToSettingsAfterExclusions = false;
 let exclusionRequestPending = false;
 let exclusionRequestFailed = false;
 let exclusionConflict = false;
+/** What the worker answered to the change which failed last, when it gave a cause. */
+let exclusionCommandError: AppErrorCode | null = null;
 let failedExclusionIntent: ExclusionIntent | null = null;
 let submittedExclusionDraft: { value: string; includeSubdomains: boolean } | null = null;
 const favoriteChanges = new Set<string>();
@@ -716,6 +718,7 @@ async function sendExclusionsUpdate(
   exclusionRequestPending = true;
   exclusionRequestFailed = false;
   exclusionConflict = false;
+  exclusionCommandError = null;
   renderSiteExclusions(snapshot);
   try {
     if (recheck) {
@@ -755,6 +758,7 @@ async function sendExclusionsUpdate(
         exclusionRetry(failedExclusionIntent, response.snapshot.siteExclusions).type ===
           "complete");
     exclusionRequestFailed = !applied;
+    exclusionCommandError = applied ? null : (response.commandError ?? null);
     if (applied) completeExclusionIntent();
     render(response.snapshot);
     return applied;
@@ -783,6 +787,7 @@ function completeExclusionIntent(): void {
   submittedExclusionDraft = null;
   exclusionRequestFailed = false;
   exclusionConflict = false;
+  exclusionCommandError = null;
 }
 
 function exclusionCandidate(): SiteExclusion | null {
@@ -851,9 +856,14 @@ function renderSiteExclusions(next: PopupSnapshot): void {
   setDisabled(elements.exclusionsEnabled, busy || saved.entries.length === 0);
   elements.exclusionsEnabled.setAttribute("aria-busy", String(busy));
   elements.exclusionsError.classList.toggle("hidden", !failed);
+  // A refusal which names what to change (a permission, another extension) says so here:
+  // "check your settings" alone leaves the user without the one thing to do.
+  const refusal = exclusionConflict ? null : exclusionRefusal(exclusionCommandError);
   setText(
     elements.exclusionsErrorMessage,
-    message(exclusionConflict ? "siteExclusionsConflict" : "siteExclusionsSaveError"),
+    refusal
+      ? errorMessage(refusal, null)
+      : message(exclusionConflict ? "siteExclusionsConflict" : "siteExclusionsSaveError"),
   );
   setDisabled(
     elements.retryExclusionsButton,

@@ -68,6 +68,36 @@ demandée, un worker qui trouve tout relâché (ni session, ni règle, ni régla
 l'extension, ce que la plateforme atteste par `verifyReleased`) ne repose pas la garde
 pour la retirer aussitôt et ne réécrit rien.
 
+Un changement des sites exclus est une transaction : elle écrit d'abord un journal en
+attente, pose une garde avec sa route bloquante, puis valide la préférence. Là où cette
+route ne peut pas être écrite (permission de navigation privée ou d'accès aux sites absente
+sur Firefox, proxy tenu par une autre extension ou par une stratégie), le changement est
+refusé avant l'écriture de son journal : rien n'est posé, et le popup affiche la cause à la
+place du message générique.
+
+Un changement qui ne laisse aucune exclusion en vigueur (liste vidée ou désactivée) n'a rien
+à confiner tant qu'aucune protection n'est demandée : il est alors écrit tel quel, sans
+transaction, une fois relâché, et vérifié relâché, ce que l'extension aurait encore en place
+(route, règles, réglage WebRTC) ; si ce relâchement échoue, le changement revient à sa
+transaction. Une écriture qui n'a pas pu être vérifiée est suivie d'une relecture : le worker
+continue avec ce que le stockage contient. Cela vaut seulement pour une politique réglée, à
+sa révision, et jamais après un échec de la garde au démarrage, ni pour un changement en
+attente ou en échec, qui restent à la transaction. Ce qu'elle n'aurait pas pu obtenir, une
+route ou le réglage WebRTC, ne fait alors obstacle à rien : le compte qui se connecte sur un
+profil ne garde pas les exclusions du compte précédent, et leur retrait automatique ne
+bloque plus le navigateur. « Réessayer » ne reprend qu'un changement en attente ou en
+échec : sur une politique réglée, rien n'est posé.
+
+Une transaction déjà interrompue (version antérieure, permission retirée en cours de route,
+réglage WebRTC tenu par une autre extension) garde sa garde, comme avant ; une déconnexion
+explicite la relâche. Elle n'exige plus la route bloquante, puisqu'elle se termine sans rien
+router : la garde des requêtes seule confine le navigateur pendant que le dernier choix
+appliqué est restauré, à condition qu'aucune route de l'extension ne subsiste avec une autre
+politique. Si l'autorisation de trafic ne peut pas être retirée, si cette garde ne peut pas
+être posée, si le contrôle du proxy ne peut pas être lu, ou si une route de l'extension reste
+non vérifiée, la déconnexion échoue comme auparavant : le proxy est déjà retiré, la garde et
+le journal en attente restent.
+
 Ces lectures préalables sont bornées par `STARTUP_PREFLIGHT_TIMEOUT_MS` : une lecture qui
 ne répond pas vaut un doute, et l'autorisation ne reste pas en place sans avoir été
 vérifiée. Si la garde refuse de se fermer lorsque l'autorisation conservée est retirée en
