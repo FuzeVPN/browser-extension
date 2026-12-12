@@ -2,13 +2,16 @@
 
 import { extensionApi } from "@platform/bridge";
 import { localeDirectory, type Language } from "./language";
+import { withReadDeadline } from "./read-deadline";
+
+const CATALOG_TIMEOUT_MS = 1_500;
 
 export interface CatalogEntry {
   message: string;
   placeholders?: Record<string, { content: string }>;
 }
 export type Catalog = Record<string, CatalogEntry>;
-export type CatalogLoader = (language: Language) => Promise<Catalog>;
+export type CatalogLoader = (language: Language, signal: AbortSignal) => Promise<Catalog>;
 
 export class Translator {
   private readonly catalogs = new Map<Language, Promise<Catalog>>();
@@ -39,8 +42,14 @@ export class Translator {
   private load(language: Language): Promise<Catalog> {
     let pending = this.catalogs.get(language);
     if (!pending) {
-      pending = this.loader(language).catch((error: unknown) => {
+      // Bound the entire read, including the body. A late reply cannot complete a
+      // newer load, even if the underlying loader does not implement cancellation.
+      const controller = new AbortController();
+      pending = withReadDeadline(CATALOG_TIMEOUT_MS, (wait) =>
+        wait(this.loader(language, controller.signal)),
+      ).catch((error: unknown) => {
         this.catalogs.delete(language);
+        controller.abort();
         throw error;
       });
       this.catalogs.set(language, pending);
@@ -71,9 +80,10 @@ export function interpolate(entry: CatalogEntry, substitutions: string[]): strin
   );
 }
 
-async function loadCatalog(language: Language): Promise<Catalog> {
+async function loadCatalog(language: Language, signal: AbortSignal): Promise<Catalog> {
   const response = await fetch(
     extensionApi.runtime.getURL(`_locales/${localeDirectory(language)}/messages.json`),
+    { signal },
   );
   if (!response.ok) throw new Error("language_catalog_unavailable");
   return (await response.json()) as Catalog;

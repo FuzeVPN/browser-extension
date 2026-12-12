@@ -207,7 +207,7 @@
     "message": "Bekreft e-postadressen din før du aktiverer beskyttelse."
   },
   "errorVerificationCooldown": {
-    "message": "En ny e-post kan be om $1 sekunder."
+    "message": "Du kan be om en ny e-post om $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Vent før du ber om en ny e-post."
@@ -495,7 +495,7 @@
     "message": "Unntak deaktivert"
   },
   "siteExclusionsSummary": {
-    "message": "$1 nettsteder utenfor VPN"
+    "message": "Nettsteder utenfor VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Bruker unntak …"
@@ -606,7 +606,7 @@
     "message": "Den tekniske historikken forblir lokal: opptil 200 hendelser per logg i løpet av 10 minutter, også uten automatisk sending. Den inneholder ingen nettleserhistorikk og slettes manuelt, når nettleseren lukkes, eller når kontoen byttes."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 lokale tekniske arrangementer"
+    "message": "Lokale tekniske hendelser ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Eksporter tilkoblingslogg"

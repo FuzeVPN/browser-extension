@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import ts from "typescript";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
 import { assertInsideProject } from "../../../scripts/validation-common.mjs";
@@ -297,6 +298,7 @@ async function verifySafetyModule() {
     "platform/contracts/network-safety",
     "platform/contracts/proxy",
     "core/shared/config",
+    "core/shared/read-deadline",
     "core/shared/site-exclusions",
   ]) {
     const compiled = ts.transpileModule(await readFile(join(root, `src/${file}.ts`), "utf8"), {
@@ -598,7 +600,7 @@ async function verifyBuiltApplication() {
     return popup;
   }
   async function message(popup, request, expectedError = null) {
-    const response = await popup.evaluate((value) => chrome.runtime.sendMessage(value), request);
+    const response = await sendChromiumCommand(popup, request);
     if (expectedError) {
       assert.equal(response?.ok, false, JSON.stringify(response));
       assert.equal(response.commandError, expectedError);

@@ -34,6 +34,7 @@ import {
 } from "../shared/state";
 import {
   EMPTY_PERSISTED_STATE,
+  type LocalCommit,
   type PersistedState,
   type RetiredProxySession,
   type StorageService,
@@ -52,12 +53,14 @@ import {
 } from "../shared/security";
 import type { SecurityStorage } from "../storage/security-storage";
 import { SafetyError, type NetworkSafetyService } from "./network-safety";
+import { withReadDeadline, type WaitForRead } from "../shared/read-deadline";
 import type { SiteExclusion } from "../shared/site-exclusions";
 import type { SiteExclusionStorage } from "../storage/site-exclusion-storage";
 import { SiteExclusionController } from "./site-exclusion-controller";
 import { ProxyCleanupLedger } from "./proxy-cleanup-ledger";
 import type { ProxyCleanupStorage } from "../storage/proxy-cleanup-storage";
 import type { AccountCache, AccountCacheStorage } from "../storage/account-cache-storage";
+import type { AccountSessions } from "./account-sessions";
 import type { CommandResult } from "../shared/messages";
 import type { ConnectionTrace } from "./connection-journal";
 import { LocationPreferenceError } from "./location-preferences";
@@ -75,6 +78,20 @@ export interface ControllerDependencies {
   securityStorage: SecurityStorage;
   safety: NetworkSafetyService;
   siteExclusionStorage?: SiteExclusionStorage;
+  preferences?: {
+    matches(userId: string): Promise<boolean>;
+    invalidate(): void;
+    ready(userId: string): boolean;
+    selectLocation?(
+      automatic: boolean,
+      commit: (save: LocalCommit, restore: LocalCommit) => Promise<void>,
+    ): Promise<void>;
+    adopt(
+      userId: string,
+      state: AppSnapshot["siteExclusions"],
+      reset: (revision: number) => Promise<void>,
+    ): Promise<void>;
+  };
   cleanupStorage?: ProxyCleanupStorage;
   /** What the last account refresh received; without it every worker reads the API. */
   accountCache?: AccountCacheStorage;
@@ -96,8 +113,8 @@ export interface ControllerDependencies {
   onStartupConnection?(ended: Promise<void>): void;
   /** Deadline of the read-only checks before start-up; production uses its constant. */
   startupPreflightTimeoutMs?: number;
-  /** When a renewable account session ends; null leaves the sign-in expiry in force. */
-  accountSessionExpiry?(auth: AuthSession): number | null;
+  /** Renewable sessions distinguish a refusal from an unresolved rotation. */
+  accountSessions?: Pick<AccountSessions, "status" | "onRefused" | "touch" | "takeConversionCheck">;
   /** Undefined preserves a manual selection; null means Auto has no available target. */
   resolveAutomaticLocation?(
     locations: Location[],
@@ -165,13 +182,15 @@ export class AppController {
   }[] = [];
   private startupProxyFailureOverflow = false;
   private readonly startupRecoveryCommands = new Set<Promise<CommandResult>>();
+  private readonly localStops = new Set<Promise<void>>();
   private startupStopRequests = 0;
+  private startupRotationWait: AbortController | null = null;
   // Permission/control events bump this on reaching the controller, before
   // awaiting startup: an authorization re-verifies control until none arrived
   // during its final check.
   private proxyControlRevision = 0;
   private startupStorageRecovery: "none" | "temporary_guard" | "preserve_guard" = "none";
-  // The stored record of a guard armed for unreadable stores; null until it is read.
+  // Temporary guard for unreadable stores or a disconnected exclusion edit.
   private temporaryGuardMarker: boolean | null = null;
   private operationId = 0;
   // The operation current when a status was last published (see ownsBusyStatus).
@@ -191,6 +210,12 @@ export class AppController {
   /** Gives up the sign-in window of the pending attempt, while it can still be given up. */
   private webLoginCancel: (() => void) | null = null;
   private accountAbort = new AbortController();
+  /** A committed account whose first profile could not yet adopt its local preferences. */
+  private pendingProfile: {
+    retryAt: number;
+    automatic: boolean;
+    running: Promise<void> | null;
+  } | null = null;
   private accountRevision = 0;
   private committedAccountRevision = 0;
   private locationsRevision = 0;
@@ -277,11 +302,15 @@ export class AppController {
   };
   // Startup authentication can read transient credentials without waiting on API restoration.
   private credentialsAllowed = true;
+  private refusalCleanup?: { handle: string; done: Promise<void> };
   private readonly exclusions: SiteExclusionController;
   private exclusionsApplying = false;
   private readonly cleanup: ProxyCleanupLedger;
 
   constructor(private readonly dependencies: ControllerDependencies) {
+    dependencies.accountSessions?.onRefused((handle) => {
+      void this.accountRefused(handle).catch(() => undefined);
+    });
     this.cleanup = new ProxyCleanupLedger(dependencies.cleanupStorage, () => dependencies.now());
     this.exclusions = new SiteExclusionController(
       dependencies.siteExclusionStorage,
@@ -291,17 +320,64 @@ export class AppController {
         this.dependencies.proxy.configureExclusions?.(allowed);
         await this.blockSafety(true);
       },
+      () => this.prepareExclusionGuard(),
     );
+  }
+
+  /** Called during restoration or under the mutation lock, before exposing a profile.
+   * Never re-enter initialize() or authorize a session from a preference reset. */
+  private async preparePreferences(userId: string): Promise<void> {
+    const owner = this.dependencies.preferences;
+    if (!owner || owner.ready(userId)) return;
+    try {
+      await owner.adopt(userId, this.exclusions.getState(), async (revision) => {
+        if (await this.withdrawUnrequestedExclusions(revision, false, [])) return;
+        await this.assertExclusionControl();
+        await this.exclusions.stage(revision, false, []);
+        await this.exclusions.apply();
+        if (!this.security.protectionRequested) await this.releaseExclusionGuard();
+      });
+      if (owner.ready(userId)) return;
+    } catch {
+      // The durable reset journal will be retried on the next restoration.
+    }
+    this.dependencies.proxy.configureExclusions?.([]);
+    this.dependencies.safety.configureExclusions?.([]);
+    throw new LocalError("storage_unavailable");
+  }
+
+  private preferencesReady(): boolean {
+    const userId = this.persisted.profile?.userId;
+    return !userId || !this.dependencies.preferences || this.dependencies.preferences.ready(userId);
+  }
+
+  /** A silent browser read must release the mutation lock before any journal is staged. */
+  private assertExclusionControl(): Promise<void> {
+    const { proxy, safety } = this.dependencies;
+    return withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, async (wait) => {
+      await wait(proxy.assertControllable());
+      if (safety.assertExclusionControl) await wait(safety.assertExclusionControl());
+    });
+  }
+
+  private assertExclusionOwner(expectedUserId?: string | null): void {
+    if (this.dependencies.preferences && this.persisted.auth && !this.persisted.profile)
+      throw new LocalError("storage_unavailable");
+    if (expectedUserId !== undefined && expectedUserId !== (this.persisted.profile?.userId ?? null))
+      throw new Error("site_exclusion_revision_conflict");
+    if (!this.preferencesReady()) throw new LocalError("storage_unavailable");
   }
 
   async updateSiteExclusions(
     expectedRevision: number,
     enabled: boolean,
     entries: SiteExclusion[],
+    expectedUserId?: string | null,
   ): Promise<void> {
     await this.initialize();
     if (!this.startupSecondaryStorageLoaded) throw new LocalError("storage_unavailable");
     await this.withStateMutation(async () => {
+      this.assertExclusionOwner(expectedUserId);
       let withdrawn: boolean;
       try {
         withdrawn = await this.withdrawUnrequestedExclusions(expectedRevision, enabled, entries);
@@ -310,7 +386,7 @@ export class AppController {
           // route cannot be written (a permission Firefox has not granted, a proxy another
           // extension or a policy holds), it would end with the browser blocked and its
           // journal pending. The change is refused first, with its cause: nothing is armed.
-          await this.dependencies.proxy.assertControllable();
+          await this.assertExclusionControl();
           await this.exclusions.stage(expectedRevision, enabled, entries);
         }
       } catch (error) {
@@ -353,9 +429,7 @@ export class AppController {
     try {
       // What a transaction which nothing requested ends with. Each of these releases
       // what is left of this extension, verifies that nothing remains, or throws.
-      await this.dependencies.proxy.clear();
-      await this.dependencies.safety.setWebRtc(false);
-      await this.dependencies.safety.release();
+      await this.releaseExclusionGuard();
     } catch {
       // Something of this extension may still route or filter: its transaction decides.
       return false;
@@ -363,10 +437,26 @@ export class AppController {
     return this.exclusions.withdraw(expectedRevision, enabled, entries);
   }
 
-  async retrySiteExclusions(): Promise<void> {
+  private async prepareExclusionGuard(): Promise<void> {
+    if (this.security.protectionRequested || (await this.temporaryGuardRecorded())) return;
+    // A worker can stop after the policy commit, before the guard is released.
+    // Confirm that the next worker can distinguish this guard from a connection.
+    await this.recordTemporaryGuard();
+    if (!this.temporaryGuardMarker) throw new LocalError("storage_unavailable");
+  }
+
+  private async releaseExclusionGuard(): Promise<void> {
+    await this.dependencies.proxy.clear();
+    await this.dependencies.safety.setWebRtc(false);
+    await this.dependencies.safety.release();
+    await this.forgetTemporaryGuard();
+  }
+
+  async retrySiteExclusions(expectedUserId?: string | null): Promise<void> {
     await this.initialize();
     if (!this.startupSecondaryStorageLoaded) throw new LocalError("storage_unavailable");
     await this.withStateMutation(async () => {
+      this.assertExclusionOwner(expectedUserId);
       // A settled policy has nothing to resume: applying it again would arm the guard of
       // a transaction for nothing, and leave it armed where its route cannot be written.
       if (!this.exclusions.pending && !this.exclusions.getState().error) {
@@ -403,9 +493,7 @@ export class AppController {
           });
         }
       } else if (this.isCurrent(operationId)) {
-        await this.dependencies.proxy.clear();
-        await this.dependencies.safety.setWebRtc(false);
-        await this.dependencies.safety.release();
+        await this.releaseExclusionGuard();
       }
       await this.inspectSafety();
       this.exclusionsApplying = false;
@@ -475,7 +563,19 @@ export class AppController {
    * read do not each run it again: they are given the one which ended, and a new one
    * every RESTORATION_RETRY_MS at most.
    */
-  ready(): Promise<void> {
+  ready(options?: { retryProfile: boolean }): Promise<void> {
+    // The popup has no account controls if the initial read failed before the
+    // profile was published. Its storage retry can finish this explicit logout.
+    // Passive reads (including request handlers) must never launch a cleanup.
+    if (
+      options?.retryProfile &&
+      this.logoutLocalCleanupPending &&
+      this.logoutUnmigratedAccount &&
+      !this.persisted.auth &&
+      !this.snapshot.profile &&
+      this.snapshot.error === "storage_unavailable"
+    )
+      return this.logout().then(() => undefined);
     const unsettled = this.unsettledRestoration;
     if (
       unsettled &&
@@ -484,7 +584,35 @@ export class AppController {
       performance.now() - unsettled.at < RESTORATION_RETRY_MS
     )
       return unsettled.ended;
-    return this.initialize();
+    const initialized = this.initialize();
+    return options?.retryProfile ? initialized.then(() => this.retryPendingProfile()) : initialized;
+  }
+
+  /** Only popup reads retry the profile. A route check must never wait for the account API. */
+  private retryPendingProfile(): Promise<void> | void {
+    const pending = this.pendingProfile;
+    if (
+      !pending ||
+      this.persisted.profile ||
+      !this.persisted.auth ||
+      !this.startupSecondaryStorageLoaded ||
+      this.startupGuardFailure ||
+      this.startupStopRequests ||
+      this.logoutInProgress ||
+      this.logoutLocalCleanupPending ||
+      this.webLoginAttempt ||
+      this.accountRefusalPending()
+    )
+      return;
+    if (pending.running) return pending.running;
+    if (this.dependencies.now() < pending.retryAt) return;
+    // One automatic attempt per failure. Further retries require another popup read.
+    pending.automatic = false;
+    pending.running = this.hydrateAccountBestEffort().finally(() => {
+      pending.running = null;
+      pending.retryAt = Math.max(pending.retryAt, this.dependencies.now() + RESTORATION_RETRY_MS);
+    });
+    return pending.running;
   }
 
   /**
@@ -522,6 +650,29 @@ export class AppController {
 
   getSnapshot(): AppSnapshot {
     const snapshot = structuredClone(this.snapshot);
+    // An expired account may still edit the outage guard. A new credential
+    // awaiting its profile must not inherit that list while it authenticates.
+    if (this.dependencies.preferences && this.persisted.auth && !this.persisted.profile) {
+      if (this.pendingProfile?.automatic) snapshot.profileRetryAt = this.pendingProfile.retryAt;
+      snapshot.siteExclusions = {
+        ...structuredClone(EMPTY_SNAPSHOT.siteExclusions),
+        pending: true,
+      };
+    }
+    // A background renewal can be refused during restoration or another mutation.
+    // No reader should see this account while its guarded removal is pending.
+    if (this.accountRefusalPending()) {
+      return {
+        ...structuredClone(EMPTY_SNAPSHOT),
+        status: snapshot.trafficBlocked ? "blocked" : "logged_out",
+        error: "unauthorized",
+        trafficBlocked: snapshot.trafficBlocked,
+        blockingScope: snapshot.blockingScope,
+        protectionRequested: snapshot.protectionRequested,
+        autoConnect: snapshot.autoConnect,
+        securityPreferences: snapshot.securityPreferences,
+      };
+    }
     // "blocked" describes the guard as last published. It never replaces the stored
     // status, which a later publication without a status must find again once the
     // guard is released.
@@ -566,6 +717,8 @@ export class AppController {
 
   /** Only a candidate, possibly refused since: callers guard it by isSessionCurrentForProxyAuth. */
   async getActiveSession(): Promise<ProxySession | null> {
+    if (this.dependencies.preferences && (!this.persisted.profile || !this.preferencesReady()))
+      await this.ready();
     const operationId = this.operationId;
     if (!this.canUseCredentials()) return null;
     if (
@@ -688,13 +841,15 @@ export class AppController {
         } finally {
           signal.removeEventListener("abort", stopWaiting);
           givenUp.signal.removeEventListener("abort", stopWaiting);
-          // The one-use code is in hand, or the attempt is over: nothing is left to give up.
-          if (this.webLoginAttempt === attempt) this.webLoginCancel = null;
         }
         assertNotAborted(signal);
         // A window which returned although it was given up is discarded: its code is
         // never exchanged.
         if (givenUp.signal.aborted) throw new WebAuthError("web_login_cancelled");
+        // The window has returned. Both the current popup and a reopened one must
+        // stop offering cancellation before the exchange starts.
+        this.webLoginCancel = null;
+        this.emit();
         let auth: AuthSession;
         try {
           // A one-use code must never be retried automatically after a lost response.
@@ -954,6 +1109,7 @@ export class AppController {
     manual = false,
     observer = this.captureConnectionObserver(),
   ): Promise<CommandResult> {
+    if (!this.preferencesReady()) return failedCommand(new LocalError("storage_unavailable"));
     const requestedLocation = manual
       ? this.snapshot.locations.find((location) => location.id === requestedLocationId)
       : undefined;
@@ -1132,14 +1288,21 @@ export class AppController {
     } finally {
       if (created) this.pendingSessions.delete(created);
       if (token) this.forgetCompletedToken(token);
+      // The refusal observer can supersede this attempt while it waits for
+      // credentials. Its account is already hidden, but the reply must also
+      // wait for removal from storage. This runs outside the mutation lock.
+      if (token && this.refusalCleanup?.handle === token) await this.refusalCleanup.done;
     }
   }
 
   async selectLocation(
     locationId: string,
     observer = this.captureConnectionObserver(),
+    automatic?: boolean,
   ): Promise<CommandResult> {
     this.connectionIntentRevision += 1;
+    const owner = this.snapshot.profile?.userId;
+    const request = this.accountAbort.signal;
     const trace = this.captureConnectionTrace(this.operationId, observer);
     await this.initialize(observer);
     if (!this.startupSecondaryStorageLoaded)
@@ -1162,34 +1325,17 @@ export class AppController {
     const signal = this.accountAbort.signal;
     await this.withStateMutation(async () => {
       assertNotAborted(signal);
-      const previousAccount = this.persisted;
-      const account = { ...previousAccount, selectedLocationId: locationId };
-      this.persisted = account;
-      try {
-        await this.dependencies.storage.writePersisted(account);
-      } catch (error) {
-        if (this.persisted === account) this.persisted = previousAccount;
-        throw error;
-      }
-      assertNotAborted(signal);
-      const previousSecurity = this.security;
-      const security = {
-        ...previousSecurity,
-        selectedLocationId: locationId,
-        capacityBlockedLocationId: null,
-      };
-      this.security = security;
-      try {
-        await this.writeSecurity();
-      } catch (error) {
-        // The stored target is still the previous one: a selection which could not be
-        // saved must not become the target of the next attempt either.
-        if (this.security === security) this.security = previousSecurity;
-        if (this.persisted === account) {
-          this.persisted = previousAccount;
-          await this.dependencies.storage.writePersisted(previousAccount).catch(() => undefined);
-        }
-        throw error;
+      if (automatic !== undefined) {
+        const preferences = this.dependencies.preferences;
+        if (!preferences?.selectLocation) throw new LocalError("storage_unavailable");
+        await preferences.selectLocation(automatic, async (save, restore) => {
+          assertNotAborted(request);
+          if (!owner || owner !== this.persisted.profile?.userId || !preferences.ready(owner))
+            throw new LocalError("storage_unavailable");
+          await this.commitLocationSelection(locationId, save, restore);
+        });
+      } else {
+        await this.persistLocationTarget(locationId, signal);
       }
       assertNotAborted(signal);
       // A pending connection attempt must not commit another target over this choice.
@@ -1201,6 +1347,81 @@ export class AppController {
       });
     });
     return { ok: true };
+  }
+
+  /** While holding both queues, save the target and its mode in a single local write. */
+  private async commitLocationSelection(
+    locationId: string,
+    save: LocalCommit,
+    restore: LocalCommit,
+  ): Promise<void> {
+    const previousAccount = this.persisted;
+    const previousSecurity = this.security;
+    const account = { ...previousAccount, selectedLocationId: locationId };
+    const security = {
+      ...previousSecurity,
+      selectedLocationId: locationId,
+      capacityBlockedLocationId: null,
+    };
+    const write = async (target: PersistedState, state: SecurityState, commit: LocalCommit) => {
+      const stored = this.storedSecurity(state);
+      this.storedSecurityKey = null;
+      await this.dependencies.storage.writePersisted(target, (accountEntries) =>
+        this.dependencies.securityStorage.write(stored, (securityEntries) =>
+          commit({ ...accountEntries, ...securityEntries }),
+        ),
+      );
+      this.storedSecurityKey = securityKey(stored);
+    };
+    const change = { written: false };
+    try {
+      await write(account, security, async (entries) => {
+        await save(entries);
+        change.written = true;
+      });
+    } catch {
+      // Verification can fail after storage.set resolved. Undo the whole change before
+      // another selection, favourite edit or account reset can run.
+      if (change.written)
+        await write(previousAccount, previousSecurity, restore).catch(() => undefined);
+      throw new LocalError("storage_unavailable");
+    }
+    // Logout can clear the account before acquiring this lock. The completion of an
+    // older selection must not restore it or overwrite a newer protection decision.
+    if (this.persisted === previousAccount) this.persisted = account;
+    if (this.security === previousSecurity) this.security = security;
+  }
+
+  private async persistLocationTarget(locationId: string, signal: AbortSignal): Promise<void> {
+    const previousAccount = this.persisted;
+    const account = { ...previousAccount, selectedLocationId: locationId };
+    this.persisted = account;
+    try {
+      await this.dependencies.storage.writePersisted(account);
+    } catch (error) {
+      if (this.persisted === account) this.persisted = previousAccount;
+      throw error;
+    }
+    assertNotAborted(signal);
+    const previousSecurity = this.security;
+    const security = {
+      ...previousSecurity,
+      selectedLocationId: locationId,
+      capacityBlockedLocationId: null,
+    };
+    this.security = security;
+    try {
+      await this.writeSecurity();
+    } catch (error) {
+      // The stored target is still the previous one: a selection which could not be
+      // saved must not become the target of the next attempt either.
+      if (this.security === security) this.security = previousSecurity;
+      if (this.persisted === account) {
+        this.persisted = previousAccount;
+        await this.dependencies.storage.writePersisted(previousAccount).catch(() => undefined);
+      }
+      throw error;
+    }
   }
 
   async changeLocation(
@@ -1416,6 +1637,7 @@ export class AppController {
   async disconnect(): Promise<CommandResult> {
     this.connectionIntentRevision += 1;
     this.startupStopRequests += 1;
+    this.startupRotationWait?.abort();
     this.credentialsAllowed = false;
     try {
       await this.initialize();
@@ -1423,7 +1645,7 @@ export class AppController {
       this.startupStopRequests -= 1;
     }
     if (!this.startupStorageLoaded) return failedCommand(new LocalError("storage_unavailable"));
-    return this.trackStartupRecoveryCommand(this.disconnectInitialized());
+    return this.runStop(() => this.disconnectInitialized());
   }
 
   private async disconnectInitialized(): Promise<CommandResult> {
@@ -1462,6 +1684,15 @@ export class AppController {
               .map(([sessionId]) => sessionId),
           );
         await this.releaseProtection(operation.id, cleanupDurable);
+        // A stop can interrupt restoration after the refusal was recorded but before
+        // its account was removed. Never write that hidden profile back as disconnected.
+        if (cleanupDurable && this.accountRefusalPending()) {
+          this.beginDiagnosticAccountChange();
+          this.forgetInvalidAccount("unauthorized");
+          await this.dependencies.storage.clearPersisted();
+          this.assertCurrent(operation.id);
+          return;
+        }
         this.persisted = { ...this.persisted, autoConnect: false };
         await this.dependencies.storage.writePersisted(this.persisted);
         this.assertCurrent(operation.id);
@@ -1489,10 +1720,27 @@ export class AppController {
     return result;
   }
 
-  private trackStartupRecoveryCommand(command: Promise<CommandResult>): Promise<CommandResult> {
-    if (this.startupSecondaryStorageLoaded && this.startupGuardFailure === null) return command;
-    this.startupRecoveryCommands.add(command);
+  /**
+   * Settings and permission changes re-evaluate the state left by an explicit stop.
+   * They must not supersede it midway through local cleanup. Remote revocation, on
+   * the other hand, should not delay them once the local state is settled.
+   */
+  private runStop(
+    start: (localDone: () => void) => Promise<CommandResult>,
+  ): Promise<CommandResult> {
+    let release!: () => void;
+    const local = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.localStops.add(local);
+    const localDone = () => {
+      if (this.localStops.delete(local)) release();
+    };
+    const command = start(localDone);
+    if (!this.startupSecondaryStorageLoaded || this.startupGuardFailure !== null)
+      this.startupRecoveryCommands.add(command);
     const finished = () => {
+      localDone();
       this.startupRecoveryCommands.delete(command);
     };
     void command.then(finished, finished);
@@ -1517,6 +1765,7 @@ export class AppController {
 
   private async performLogout(diagnosticGeneration: number): Promise<CommandResult> {
     this.startupStopRequests += 1;
+    this.startupRotationWait?.abort();
     this.credentialsAllowed = false;
     try {
       await this.initialize();
@@ -1528,10 +1777,10 @@ export class AppController {
       this.endDiagnosticAccountChange(diagnosticGeneration);
       return failedCommand(new LocalError("storage_unavailable"));
     }
-    return this.trackStartupRecoveryCommand(this.logoutInitialized());
+    return this.runStop((localDone) => this.logoutInitialized(localDone));
   }
 
-  private async logoutInitialized(): Promise<CommandResult> {
+  private async logoutInitialized(localDone: () => void): Promise<CommandResult> {
     if (!this.persisted.auth && this.snapshot.logoutOutcome && this.logoutLocalCleanupPending)
       return this.retryLocalLogoutCleanup();
     if (!this.persisted.auth && this.snapshot.logoutOutcome)
@@ -1656,8 +1905,13 @@ export class AppController {
       await this.enterFailure(releaseError, operation.id, false);
     else if (releaseError && this.isCurrent(operation.id)) {
       await this.inspectSafety();
-      this.publish({ protected: false, error: mapError(releaseError) });
+      this.publish({
+        status: "error",
+        protected: false,
+        error: this.snapshot.profile ? mapError(releaseError) : "storage_unavailable",
+      });
     }
+    localDone();
     // A pending POST must be allowed to return its ID before this token is
     // invalidated. These bounded waits never hold the state mutation lock.
     const timeoutMs = this.dependencies.remoteCleanupTimeoutMs ?? API_TIMEOUT_MS;
@@ -1838,6 +2092,7 @@ export class AppController {
     observer = this.captureConnectionObserver(),
   ): Promise<CommandResult> {
     await this.initialize(observer);
+    while (this.localStops.size) await Promise.all(this.localStops);
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
     const operation = this.startOperation(observer);
@@ -1889,6 +2144,7 @@ export class AppController {
             !this.isProxyExpired(this.activeSession) &&
             (await this.dependencies.proxy.isActiveConfiguration(this.activeSession))
           ) {
+            this.assertCurrent(operation.id);
             await this.authorizeSession(this.activeSession, operation.id);
             await this.scheduleRetainedSession(this.activeSession, operation.id);
           } else {
@@ -1906,6 +2162,7 @@ export class AppController {
         }
         this.assertCurrent(operation.id);
         await this.inspectSafety();
+        this.assertCurrent(operation.id);
         // A TLS refusal received after authorization still forbids protection.
         if (this.activeSession) this.assertNoProxyRefusal(this.activeSession);
         this.publish({
@@ -1918,6 +2175,7 @@ export class AppController {
           error: null,
         });
       });
+      this.assertCurrent(operation.id);
       if (
         this.security.protectionRequested &&
         !this.activeSession &&
@@ -1974,6 +2232,7 @@ export class AppController {
       return { ok: false, commandError: "server_full" };
     if (!automatic) await this.clearCapacityBlock();
     if (!this.hasValidApiSession()) {
+      if (this.retryPendingRotation()) return { ok: false, commandError: "network_error" };
       await this.clearInvalidAccount("unauthorized");
       return { ok: false, commandError: "unauthorized" };
     }
@@ -2043,12 +2302,15 @@ export class AppController {
   }
 
   async resendVerification(): Promise<CommandResult> {
+    const generation = this.accountGeneration;
     await this.initialize();
+    if (generation !== this.accountGeneration) return supersededCommand();
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
     const operation = { id: this.operationId, signal: this.accountAbort.signal };
     try {
       await this.dependencies.api.resendVerification(this.requireToken(), operation.signal);
+      if (generation !== this.accountGeneration) return supersededCommand();
       this.assertCurrent(operation.id);
       assertNotAborted(operation.signal);
       this.publish({
@@ -2174,21 +2436,24 @@ export class AppController {
   private async adBlockingRequest(
     call: (token: string, signal: AbortSignal) => Promise<AdBlockingChoice>,
   ): Promise<CommandResult> {
+    const generation = this.accountGeneration;
     await this.initialize();
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
     const signal = this.accountAbort.signal;
     const run = async (): Promise<CommandResult> => {
       try {
+        if (generation !== this.accountGeneration) return supersededCommand();
         assertNotAborted(signal);
         const userId = this.requireUserId();
         const choice = await call(this.requireToken(), signal);
         assertNotAborted(signal);
+        if (generation !== this.accountGeneration) return supersededCommand();
         this.adBlockingUserId = userId;
         this.publish({ adBlocking: { enabled: choice.enabled, available: choice.available } });
         return { ok: true };
       } catch (error) {
-        if (signal.aborted) return supersededCommand();
+        if (signal.aborted || generation !== this.accountGeneration) return supersededCommand();
         // As for the catalogue: only a refused credential concerns the account. Any
         // other failure is the caller's to show, and changes nothing of the connection.
         if (isUnauthorized(error)) await this.handleOperationError(error, this.snapshot.protected);
@@ -2204,7 +2469,9 @@ export class AppController {
     deviceId: string,
     observer = this.captureConnectionObserver(),
   ): Promise<CommandResult> {
+    const generation = this.accountGeneration;
     await this.initialize(observer);
+    if (generation !== this.accountGeneration) return supersededCommand();
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
     let key: string;
@@ -2245,18 +2512,30 @@ export class AppController {
     let intentRevision = this.connectionIntentRevision;
     const resumeAfterQuota =
       this.security.protectionRequested &&
-      (this.deviceQuotaError !== null || isDeviceQuota(this.snapshot.error));
+      (this.deviceQuotaError !== null ||
+        isDeviceQuota(this.snapshot.error) ||
+        isDeviceQuota(this.standingFailure()));
+    const cleanupOnly = this.persisted.pendingDeviceCleanup === deviceId;
+    const ownsAccount = () =>
+      !accountSignal.aborted &&
+      this.accountGeneration === accountGeneration &&
+      this.persisted.profile?.userId === userId &&
+      this.persisted.auth?.accessToken === token;
     let currentDeviceId: string | null;
     try {
       currentDeviceId = await this.findBrowserDevice(userId, token, accountSignal);
     } catch (error) {
-      if (accountSignal.aborted || this.connectionIntentRevision !== intentRevision)
+      if (!ownsAccount() || this.connectionIntentRevision !== intentRevision)
         return supersededCommand();
       await this.handleOperationError(error, this.snapshot.protected);
       return failedCommand(error);
     }
-    if (accountSignal.aborted || this.connectionIntentRevision !== intentRevision)
+    if (!ownsAccount() || this.connectionIntentRevision !== intentRevision)
       return supersededCommand();
+    if (cleanupOnly) {
+      this.publish({ currentDeviceId, error: this.connectionErrorToKeep() });
+      return { ok: true };
+    }
     const deletingCurrent = currentDeviceId === deviceId;
     let finishDeletion: (() => void) | undefined;
     let deletion: Promise<void> | undefined;
@@ -2275,7 +2554,7 @@ export class AppController {
       if (deletingCurrent) {
         const disconnected = await this.disconnect();
         if (!disconnected.ok) return disconnected;
-        if (!this.isCurrent(initialId + 1)) return supersededCommand();
+        if (!this.isCurrent(initialId + 1) || !ownsAccount()) return supersededCommand();
         intentRevision = this.connectionIntentRevision;
       }
       const operation = { id: this.operationId, signal: accountSignal };
@@ -2283,10 +2562,7 @@ export class AppController {
       // replacing this account or intent, so it supersedes no reply to this DELETE.
       const ownsDeletion = () =>
         this.connectionIntentRevision === intentRevision &&
-        !accountSignal.aborted &&
-        this.accountGeneration === accountGeneration &&
-        this.persisted.profile?.userId === userId &&
-        this.persisted.auth?.accessToken === token &&
+        ownsAccount() &&
         (this.isCurrent(operation.id) ||
           (resumeAfterQuota && !this.activeSession && this.security.protectionRequested));
       ++this.deviceListRevision;
@@ -2309,18 +2585,9 @@ export class AppController {
           return failedCommand(error);
         }
       }
-      await this.withStateMutation(async () => {
-        // A completed current-device deletion still invalidates that identity
-        // when another connection intent has arrived in the meantime.
-        if (deletingCurrent && (await this.dependencies.identity.getDeviceId(userId)) === deviceId)
-          await this.dependencies.identity.clear(userId);
-        if (
-          !accountSignal.aborted &&
-          this.accountGeneration === accountGeneration &&
-          this.persisted.profile?.userId === userId
-        ) {
-          // The server confirmed deletion. Reflect it before the list refresh,
-          // whose failure must not leave the deleted device available to retry.
+      const cleaned = await this.withStateMutation(async () => {
+        if (ownsAccount()) {
+          // A confirmed removal survives failure of either local cleanup or list refresh.
           ++this.deviceListRevision;
           this.publish({
             devices: this.snapshot.devices.filter((device) => device.deviceId !== deviceId),
@@ -2330,8 +2597,14 @@ export class AppController {
                 : this.snapshot.currentDeviceId,
           });
         }
+        // A newer connection intent cannot undo an already confirmed deletion.
+        return !deletingCurrent || this.clearDeletedDevice(userId, deviceId);
       });
       if (!ownsDeletion()) return supersededCommand();
+      if (!cleaned) {
+        this.publish({ error: "storage_unavailable" });
+        return failedCommand(new LocalError("storage_unavailable"));
+      }
       const revision = ++this.deviceListRevision;
       let presentationError: unknown = null;
       try {
@@ -2407,7 +2680,9 @@ export class AppController {
   }
 
   async resetDeviceIdentity(): Promise<CommandResult> {
+    const generation = this.accountGeneration;
     await this.initialize();
+    if (generation !== this.accountGeneration) return supersededCommand();
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
     let userId: string;
@@ -2419,7 +2694,8 @@ export class AppController {
     const initialId = this.operationId;
     const disconnected = await this.disconnect();
     if (!disconnected.ok) return disconnected;
-    if (!this.isCurrent(initialId + 1)) return supersededCommand();
+    if (!this.isCurrent(initialId + 1) || generation !== this.accountGeneration)
+      return supersededCommand();
     const operation = this.startOperation();
     await this.withStateMutation(async () => {
       this.assertCurrent(operation.id);
@@ -2725,6 +3001,7 @@ export class AppController {
   async handleProxyPermissionsChanged(observer = this.captureConnectionObserver()): Promise<void> {
     this.proxyControlRevision += 1;
     await this.initialize(observer);
+    while (this.localStops.size) await Promise.all(this.localStops);
     if (!this.startupSecondaryStorageLoaded) return;
     if (this.startupGuardFailure) return;
     if (!this.security.protectionRequested) return;
@@ -2742,9 +3019,12 @@ export class AppController {
           !this.isProxyExpired(this.activeSession) &&
           (await this.dependencies.proxy.isActiveConfiguration(this.activeSession))
         ) {
+          this.assertCurrent(operation.id);
           await this.reauthorizeRetainedSession(this.activeSession, operation.id);
+          this.assertCurrent(operation.id);
           this.publish({ status: "connected", protected: true });
         } else {
+          this.assertCurrent(operation.id);
           this.activeSession = null;
           this.credentialsAllowed = false;
           this.publish({ status: "disconnected", protected: false, activeLocationId: null });
@@ -2868,18 +3148,37 @@ export class AppController {
       // release its temporary guard. A guard that preceded the failed read (or
       // could not be inspected) remains protection requested across that recovery.
       if (recoveringUnreadStorage === "preserve_guard" && !this.security.protectionRequested) {
-        this.security = { ...this.security, protectionRequested: true };
-        await this.writeSecurity();
+        if (await this.temporaryGuardRecorded()) recoveringUnreadStorage = "temporary_guard";
+        else {
+          this.security = { ...this.security, protectionRequested: true };
+          await this.writeSecurity();
+        }
       }
       // The stores may have changed since they were found in place.
       if (this.exclusions.pending || !this.security.protectionRequested) await forfeitAllowance();
-      if (this.exclusions.pending) {
-        await this.exclusions.apply().catch(noteGuardFailure);
-        if (!guardFailure && !this.security.protectionRequested) {
-          await this.dependencies.proxy.clear();
-          await this.dependencies.safety.setWebRtc(false);
-          await this.dependencies.safety.release();
+      const profile = this.persisted.profile;
+      const preferences = this.dependencies.preferences;
+      const unverified = !!(
+        profile &&
+        preferences &&
+        (this.security.protectionRequested || this.exclusions.pending) &&
+        !(await preferences.matches(profile.userId).catch(() => false))
+      );
+      if (unverified) {
+        preferences.invalidate();
+        await forfeitAllowance();
+        if (this.security.protectionRequested) {
+          this.dependencies.proxy.configureExclusions?.([]);
+          this.dependencies.safety.configureExclusions?.([]);
+          await this.blockSafety(true).catch(noteGuardFailure);
         }
+      }
+      if (this.exclusions.pending) {
+        // A pending journal created before the marker was introduced may need a
+        // fresh guard during recovery, even when no connection was requested.
+        await this.prepareExclusionGuard();
+        await this.exclusions.apply(unverified).catch(noteGuardFailure);
+        if (!guardFailure && !this.security.protectionRequested) await this.releaseExclusionGuard();
       }
       await this.inspectSafety();
       // An interrupted first write or failed release may have left a durable guard.
@@ -2887,8 +3186,8 @@ export class AppController {
         (this.safetyStatus.filterActive || this.safetyStatus.trafficBlocked) &&
         !this.security.protectionRequested &&
         recoveringUnreadStorage === "none" &&
-        // An earlier worker armed that guard for unreadable stores and recorded it: it
-        // is released like this worker's own, never read as interrupted protection.
+        // An earlier worker marked the guard as temporary, including when a policy
+        // edit already committed but the worker stopped before releasing its guard.
         (await this.temporaryGuardRecorded())
       )
         recoveringUnreadStorage = "temporary_guard";
@@ -2900,12 +3199,19 @@ export class AppController {
         this.security = { ...this.security, protectionRequested: true };
         await this.writeSecurity();
       }
+      if (profile && preferences) {
+        await this.preparePreferences(profile.userId).catch(noteGuardFailure);
+        if (unverified && preferences.ready(profile.userId) && !guardFailure)
+          await this.exclusions.initialize();
+        if (guardFailure) await forfeitAllowance();
+      }
       const operation = this.startOperation(observer);
-      const currentDeviceId = this.persisted.profile
-        ? await this.dependencies.identity
-            .getDeviceId(this.persisted.profile.userId)
-            .catch(() => null)
-        : null;
+      const currentDeviceId =
+        this.persisted.profile && !this.persisted.pendingDeviceCleanup
+          ? await this.dependencies.identity
+              .getDeviceId(this.persisted.profile.userId)
+              .catch(() => null)
+          : null;
       const cachedAccount = await this.restoreAccountCache();
       // A recent refresh is not repeated by every worker: the popup asks for one when it
       // opens, and a connection reads the subscription and the catalogue itself.
@@ -2998,6 +3304,43 @@ export class AppController {
         await forfeitAllowance();
         return;
       }
+      const restoredAuth = this.persisted.auth;
+      const sessions = this.dependencies.accountSessions;
+      if (restoredAuth && sessions?.status(restoredAuth).kind === "pending") {
+        if (this.hasValidApiSession()) {
+          // The previous right is still valid. Reconcile the stored request in parallel.
+          sessions.touch(restoredAuth.accessToken);
+        } else {
+          // The previous deadline says nothing about a conversion or renewal whose
+          // response was lost. Keep the guard closed while we recover that response.
+          if (await forfeitAllowance()) return;
+          this.assertNoStartupStop();
+          this.credentialsAllowed = false;
+          const wait = new AbortController();
+          this.startupRotationWait = wait;
+          try {
+            await beforeDeadline(
+              this.reconcileExpiredRotation(restoredAuth.accessToken, wait.signal).catch(
+                () => undefined,
+              ),
+              API_TIMEOUT_MS,
+            );
+          } finally {
+            this.startupRotationWait = null;
+            wait.abort();
+          }
+          this.assertNoStartupStop();
+          if (sessions.status(restoredAuth).kind === "pending" && !this.hasValidApiSession()) {
+            // A timeout or backoff keeps the original durable request for a later
+            // restoration. A stop may still clear it explicitly.
+            await refuseForGuard(new NetworkError("network"));
+            await this.dependencies.alarms
+              .scheduleReconnect(this.dependencies.now() + REFRESH_RETRY_MS)
+              .catch(() => undefined);
+            return;
+          }
+        }
+      }
       if (!this.hasValidApiSession()) {
         if (await forfeitAllowance()) return;
         const logoutOutcome = this.persisted.auth ? null : this.snapshot.logoutOutcome;
@@ -3014,7 +3357,14 @@ export class AppController {
           this.activeSession = null;
           this.snapshot = { ...EMPTY_SNAPSHOT, error: null };
           this.emit();
-        } else await this.clearInvalidAccount(this.persisted.auth ? "api_token_expired" : null);
+        } else
+          await this.clearInvalidAccount(
+            this.accountRefusalPending()
+              ? "unauthorized"
+              : this.persisted.auth
+                ? "api_token_expired"
+                : null,
+          );
         if (logoutOutcome) this.publish({ logoutOutcome });
         return;
       }
@@ -3157,11 +3507,9 @@ export class AppController {
         recoveringUnreadStorage === "none" &&
         repairingGuardFailure === null &&
         (await this.nothingInPlace(transient));
-      if (!pristine) {
+      if (this.security.protectionRequested) {
         await this.clearTransientCredentials();
         await this.dependencies.alarms.clearAll();
-      }
-      if (this.security.protectionRequested) {
         if (this.security.retrySuspended || this.security.proxyCreationUncertain) {
           // The deadline of the marker ends its suspension: this worker, or the next,
           // resumes then.
@@ -3197,7 +3545,20 @@ export class AppController {
         return;
       }
       if (pristine) this.forgetReleasedProtection();
-      else await this.withStateMutation(() => this.releaseProtection(operation.id));
+      else {
+        // The stored intent and the absence of an interrupted connection are
+        // known. Release includes clearing alarms and transient storage. A failed
+        // step needs another release, never a request to start a connection.
+        try {
+          await this.withStateMutation(() => this.releaseProtection(operation.id));
+        } catch (error) {
+          if (!this.isCurrent(operation.id)) return;
+          await refuseForGuard(
+            error instanceof Error ? error : new SafetyError("traffic_guard_failed"),
+          );
+          return;
+        }
+      }
       this.publish({
         status: this.persisted.auth ? "disconnected" : "logged_out",
         protected: false,
@@ -3230,6 +3591,19 @@ export class AppController {
         return;
       }
       let errorCode = mapError(error);
+      if (
+        restoringStoredSession &&
+        errorCode === "session_expired" &&
+        this.security.protectionRequested
+      ) {
+        // The expiry alarm itself awaits this restoration. Retire the expired session
+        // here and leave any immediate replacement to the ordinary startup handoff.
+        await this.expireSession();
+        if (this.takeExpiryReconnection())
+          this.startupConnection = () =>
+            this.connectInitialized(this.security.selectedLocationId, false, observer);
+        return;
+      }
       // Lost control also unconfigures a restoring session, which its configuration
       // checks and proxy write report as unavailable. Unless TLS refused the session
       // itself, report the control refusal instead: it stays repairable.
@@ -3334,14 +3708,16 @@ export class AppController {
    */
   private async allowanceStandsAtStartup(): Promise<boolean> {
     if (!this.dependencies.safety.verifyAllowance) return false;
-    const found = await beforeDeadline(
-      this.readStandingAllowance(),
+    // An expired preflight must not start a later read of the policy once restoration
+    // has handed it to user edits. Share the deadline across all three read stages.
+    const found = await withReadDeadline(
       this.dependencies.startupPreflightTimeoutMs ?? STARTUP_PREFLIGHT_TIMEOUT_MS,
+      (wait) => this.readStandingAllowance(wait),
     );
-    return found.completed && found.value && this.startupStopRequests === 0;
+    return found && this.startupStopRequests === 0;
   }
 
-  private async readStandingAllowance(): Promise<boolean> {
+  private async readStandingAllowance(wait: WaitForRead): Promise<boolean> {
     const safety = this.dependencies.safety;
     if (
       !safety.verifyAllowance ||
@@ -3353,10 +3729,12 @@ export class AppController {
     )
       return false;
     try {
-      const [persisted, transient] = await Promise.all([
-        this.dependencies.storage.readPersisted(),
-        this.dependencies.storage.readTransient(),
-      ]);
+      const [persisted, transient] = await wait(
+        Promise.all([
+          this.dependencies.storage.readPersisted(),
+          this.dependencies.storage.readTransient(),
+        ]),
+      );
       const session = transient.proxySession;
       if (
         !session ||
@@ -3367,22 +3745,31 @@ export class AppController {
       )
         return false;
       // A stored session implies a stored security state: this read migrates nothing.
-      const [security] = await Promise.all([
-        this.dependencies.securityStorage.read(persisted.autoConnect, persisted.selectedLocationId),
-        // The saved exclusions are part of what the proxy and the rules must match.
-        this.exclusions.initialize(),
-      ]);
+      const [security, ownsPreferences] = await wait(
+        Promise.all([
+          this.dependencies.securityStorage.read(
+            persisted.autoConnect,
+            persisted.selectedLocationId,
+          ),
+          this.dependencies.preferences?.matches(persisted.profile.userId) ?? true,
+          // Restoration joins any policy read already in flight if this stage expires.
+          this.exclusions.initialize(),
+        ]),
+      );
       if (
+        !ownsPreferences ||
         !security.protectionRequested ||
         this.exclusions.pending ||
         this.exclusions.getState().error
       )
         return false;
-      const [configured, attested] = await Promise.all([
-        this.dependencies.proxy.isActiveConfiguration(session),
-        safety.verifyAllowance(security.killSwitchEnabled),
-      ]);
-      return configured && attested && this.startupStopRequests === 0;
+      const [configured, attested] = await wait(
+        Promise.all([
+          this.dependencies.proxy.isActiveConfiguration(session),
+          safety.verifyAllowance(security.killSwitchEnabled, security.webRtcProtectionEnabled),
+        ]),
+      );
+      return configured && attested;
     } catch {
       return false;
     }
@@ -3408,6 +3795,15 @@ export class AppController {
         // profile was fetched for. It must never be attached to another one.
         if (!this.persisted.auth) throw new LocalError("unauthorized");
         if (this.persisted.auth.accessToken !== token) return false;
+        // A stored profile can be stale on first hydration. A live proxy session,
+        // however, must never be reassigned to a different account.
+        const ownerChanged =
+          this.persisted.profile !== null && this.persisted.profile.userId !== profile.userId;
+        if (this.activeSession && ownerChanged) throw new LocalError("unauthorized");
+        if (this.dependencies.preferences && !this.dependencies.preferences.ready(profile.userId)) {
+          await this.preparePreferences(profile.userId);
+          assertNotAborted(signal);
+        }
         const selected =
           this.snapshot.selectedLocationId ??
           selectLocation(this.persisted.selectedLocationId, this.snapshot.locations);
@@ -3417,6 +3813,7 @@ export class AppController {
           subscription,
           selectedLocationId: selected,
         };
+        if (ownerChanged) delete persisted.pendingDeviceCleanup;
         await this.dependencies.storage.writePersisted(persisted);
         assertNotAborted(signal);
         this.committedAccountRevision = revision;
@@ -3424,7 +3821,26 @@ export class AppController {
         this.restoreCleanupForAccount();
         this.accountRefreshedAt = this.dependencies.now();
         this.storeAccountCache();
-        this.publish({ profile, subscription, selectedLocationId: selected });
+        // A corrected profile can change the owner without changing the credential.
+        // Invalidate reads already in flight before publishing the replacement.
+        if (ownerChanged) {
+          ++this.accountGeneration;
+          ++this.deviceListRevision;
+        }
+        const recovered =
+          this.pendingProfile !== null &&
+          this.snapshot.error === "storage_unavailable" &&
+          this.snapshot.status === "error" &&
+          !this.security.protectionRequested &&
+          !this.activeSession;
+        this.pendingProfile = null;
+        this.publish({
+          profile,
+          subscription,
+          selectedLocationId: selected,
+          ...(recovered ? { status: "disconnected" as const, error: null } : {}),
+          ...(ownerChanged ? { devices: [], deviceLimit: null, currentDeviceId: null } : {}),
+        });
         return true;
       });
     } catch (error) {
@@ -3433,6 +3849,17 @@ export class AppController {
       if (revision < this.committedAccountRevision) return false;
       // A rolled-back credential fails like a missing one, whichever request it aborted.
       if (!this.persisted.auth) throw new LocalError("unauthorized");
+      if (
+        !this.persisted.profile &&
+        error instanceof LocalError &&
+        error.code === "storage_unavailable"
+      ) {
+        this.pendingProfile ??= {
+          retryAt: this.dependencies.now() + RESTORATION_RETRY_MS,
+          automatic: true,
+          running: null,
+        };
+      }
       throw error;
     }
   }
@@ -3443,9 +3870,14 @@ export class AppController {
     if (!userId || !this.persisted.auth) return null;
     // What this worker received itself is at least as recent as what it stored.
     if (this.accountRefreshedAt === null || !this.receivedCatalog) {
+      const cache = this.dependencies.accountCache;
+      if (!cache) return null;
       let cached: AccountCache | null = null;
       try {
-        cached = (await this.dependencies.accountCache?.read(userId)) ?? null;
+        // Bound the entire lookup, including any wait for earlier cache operations.
+        cached = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+          wait(cache.read(userId)),
+        );
       } catch {
         /* An unreadable cache is no cache: the account is read from the API. */
       }
@@ -3488,7 +3920,20 @@ export class AppController {
     try {
       await this.hydrateAccount(signal, this.captureConnectionTrace(this.operationId, observer));
     } catch (error) {
-      if (!signal.aborted && isUnauthorized(error)) await this.clearInvalidAccount("unauthorized");
+      if (!signal.aborted && this.pendingProfile && !isUnauthorized(error)) {
+        if (error instanceof ApiError && error.retryAfterSeconds)
+          this.pendingProfile.retryAt = Math.max(
+            this.pendingProfile.retryAt,
+            this.dependencies.now() + error.retryAfterSeconds * 1_000,
+          );
+        if (!this.snapshot.error) this.publish({ status: "error", error: "storage_unavailable" });
+      }
+      if (!signal.aborted && isUnauthorized(error)) {
+        // A foreground login or explicit stop can take over during this background purge.
+        await this.clearInvalidAccount("unauthorized").catch((failure: unknown) => {
+          if (!(failure instanceof DOMException && failure.name === "AbortError")) throw failure;
+        });
+      }
     }
   }
 
@@ -3987,22 +4432,24 @@ export class AppController {
    * or a cause of its own leave no reconnection due now: nothing is attempted.
    */
   private async reconnectAfterExpiry(observer?: ConnectionRecorder): Promise<void> {
+    if (this.takeExpiryReconnection()) await this.retryConnection(true, observer);
+  }
+
+  private takeExpiryReconnection(): boolean {
     // Only the expiry which this event caused: a reconnection due for another reason
     // keeps its own time.
-    if (!this.expiryReconnection) return;
+    if (!this.expiryReconnection) return false;
     this.expiryReconnection = false;
     const due = this.security.nextRetryAt;
-    if (
-      due === null ||
-      due > this.dependencies.now() + EXPIRY_RECONNECT_DELAY_MS ||
-      !this.security.protectionRequested ||
-      this.security.retrySuspended ||
-      this.security.proxyCreationUncertain ||
-      this.activeSession ||
-      this.snapshot.status !== "error"
-    )
-      return;
-    await this.retryConnection(true, observer);
+    return (
+      due !== null &&
+      due <= this.dependencies.now() + EXPIRY_RECONNECT_DELAY_MS &&
+      this.security.protectionRequested &&
+      !this.security.retrySuspended &&
+      !this.security.proxyCreationUncertain &&
+      !this.activeSession &&
+      this.snapshot.status === "error"
+    );
   }
 
   private refreshResumeAt(session: ProxySession, transient: TransientState): number | null {
@@ -4018,9 +4465,7 @@ export class AppController {
     await this.enterFailure(new LocalError(error), this.operationId);
   }
 
-  private async clearInvalidAccount(error: AppErrorCode | null = null): Promise<void> {
-    this.beginDiagnosticAccountChange();
-    const operation = this.startOperation();
+  private forgetInvalidAccount(error: AppErrorCode | null): void {
     this.cancelAccountRefreshes();
     this.credentialsAllowed = false;
     this.activeSession = null;
@@ -4031,6 +4476,12 @@ export class AppController {
     // removal superseded for instance, must already find the account gone.
     this.snapshot = { ...EMPTY_SNAPSHOT, error };
     this.emit();
+  }
+
+  private async clearInvalidAccount(error: AppErrorCode | null = null): Promise<void> {
+    this.beginDiagnosticAccountChange();
+    const operation = this.startOperation();
+    this.forgetInvalidAccount(error);
     let failure: unknown = null;
     await this.withStateMutation(async () => {
       this.assertCurrent(operation.id);
@@ -4173,6 +4624,7 @@ export class AppController {
 
   /** Only called under stateMutation, after transient credentials have been installed. */
   private async authorizeSession(session: ProxySession, id: number): Promise<void> {
+    if (!this.preferencesReady()) throw new LocalError("storage_unavailable");
     this.assertCurrent(id);
     this.assertNoStartupStop();
     this.assertNoProxyRefusal(session);
@@ -4250,6 +4702,7 @@ export class AppController {
       // An explicit stop received during the final awaits still forbids authorization.
       this.assertNoStartupStop();
       this.assertNoProxyRefusal(session);
+      if (this.isProxyExpired(session)) throw new LocalError("session_expired");
       this.authorizedSessionId = session.id;
       this.deviceQuotaError = null;
     } catch (error) {
@@ -4441,7 +4894,12 @@ export class AppController {
   }
 
   private requiresBlockingGuard(killSwitchEnabled = this.security.killSwitchEnabled): boolean {
-    return killSwitchEnabled || this.exclusions.pending || this.exclusions.getState().error;
+    return (
+      killSwitchEnabled ||
+      this.exclusions.pending ||
+      this.exclusions.getState().error ||
+      (this.security.protectionRequested && !this.preferencesReady())
+    );
   }
 
   private requiresTemporaryWebRtcProtection(): boolean {
@@ -4733,10 +5191,10 @@ export class AppController {
       this.assertNoProxyRefusal(session);
   }
 
-  /** Whether an earlier worker recorded its guard as armed for unreadable stores. */
+  /** A failed read leaves the origin unknown. Retry before inferring user intent. */
   private async temporaryGuardRecorded(): Promise<boolean> {
     this.temporaryGuardMarker ??=
-      (await this.dependencies.securityStorage.readTemporaryGuard?.().catch(() => false)) ?? false;
+      (await this.dependencies.securityStorage.readTemporaryGuard?.()) ?? false;
     return this.temporaryGuardMarker;
   }
 
@@ -4747,21 +5205,23 @@ export class AppController {
       () => false,
     );
     // An unrecorded guard stays unknown: the next worker reads it as before.
-    if (written) this.temporaryGuardMarker = true;
+    this.temporaryGuardMarker = written ? true : null;
   }
 
   /** The guard was released, or protection now owns it: the record no longer applies. */
   private async forgetTemporaryGuard(): Promise<void> {
-    if (!(await this.temporaryGuardRecorded())) return;
+    if (!(await this.temporaryGuardRecorded().catch(() => false))) return;
     const cleared = await this.dependencies.securityStorage.writeTemporaryGuard?.(false).then(
       () => true,
       () => false,
     );
-    if (cleared) this.temporaryGuardMarker = false;
+    // A clear may have reached disk even if its verification failed. Do not reuse
+    // the old marker for a later disconnected transaction.
+    this.temporaryGuardMarker = cleared ? false : null;
   }
 
   private async writeSecurity(): Promise<void> {
-    // A guard which protection now owns is no longer the one of unreadable stores.
+    // A guard which protection now owns is no longer temporary.
     if (this.security.protectionRequested) await this.forgetTemporaryGuard();
     try {
       await this.persistSecurity();
@@ -5004,7 +5464,10 @@ export class AppController {
         if (error.code === "not_found" && deviceId) {
           const listing = await this.dependencies.api.getDevices(token, signal);
           assertOwner();
-          rejectedIdentity = !listing.devices.some((device) => device.deviceId === deviceId);
+          // A display-only omission or an unreadable ID cannot prove removal.
+          rejectedIdentity =
+            !listing.devices.some((device) => device.deviceId === deviceId) &&
+            !listing.omittedDeviceIds?.some((omitted) => omitted === null || omitted === deviceId);
           if (!rejectedIdentity) throw new LocalError("proxy_unavailable");
         }
         if (!rejectedIdentity) throw error;
@@ -5473,12 +5936,52 @@ export class AppController {
     await this.writeSecurity();
   }
 
+  /** Under stateMutation. Only a failed local cleanup needs a durable retry. */
+  private async clearDeletedDevice(userId: string, deviceId: string): Promise<boolean> {
+    const retry = this.persisted.pendingDeviceCleanup === deviceId;
+    // A concurrent refresh will wait on this mutation instead of reusing the old id.
+    const marked = { ...this.persisted, pendingDeviceCleanup: deviceId };
+    if (this.persisted.profile?.userId === userId) this.persisted = marked;
+    try {
+      if ((await this.dependencies.identity.getDeviceId(userId)) === deviceId)
+        await this.dependencies.identity.clear(userId);
+    } catch {
+      if (this.persisted === marked)
+        await this.dependencies.storage.writePersisted(marked).catch(() => undefined);
+      return false;
+    }
+    if (this.persisted === marked) {
+      const persisted: PersistedState = { ...marked };
+      delete persisted.pendingDeviceCleanup;
+      if (retry) {
+        try {
+          await this.dependencies.storage.writePersisted(persisted);
+        } catch {
+          return false;
+        }
+      }
+      // Logout may already have removed this account while the write was pending.
+      if (this.persisted === marked) this.persisted = persisted;
+    }
+    return true;
+  }
+
   private async findBrowserDevice(
     userId: string,
     token: string,
     signal?: AbortSignal,
     devices?: Device[],
   ): Promise<string | null> {
+    if (this.persisted.pendingDeviceCleanup) {
+      await this.withStateMutation(async () => {
+        if (signal) assertNotAborted(signal);
+        if (this.persisted.profile?.userId !== userId)
+          throw new DOMException("Device cleanup superseded", "AbortError");
+        const removed = this.persisted.pendingDeviceCleanup;
+        if (removed && !(await this.clearDeletedDevice(userId, removed)))
+          throw new LocalError("storage_unavailable");
+      });
+    }
     const existing = await this.dependencies.identity.getDeviceId(userId);
     if (signal) assertNotAborted(signal);
     if (existing) return existing;
@@ -5516,9 +6019,20 @@ export class AppController {
     );
     await this.withStateMutation(async () => {
       if (signal) assertNotAborted(signal);
+      if (this.persisted.profile?.userId !== userId)
+        throw new DOMException("Device enrollment superseded", "AbortError");
       await this.dependencies.identity.setDeviceId(userId, enrolled.deviceId, publicKey);
       if (signal) assertNotAborted(signal);
-      this.publish({ currentDeviceId: enrolled.deviceId });
+      // A list started before enrollment no longer reflects the occupied quota.
+      // An existing row may already have the server's full metadata and profiles.
+      ++this.deviceListRevision;
+      const { devices, deviceLimit } = this.snapshot;
+      this.publish({
+        currentDeviceId: enrolled.deviceId,
+        ...(deviceLimit !== null && !devices.some((device) => device.deviceId === enrolled.deviceId)
+          ? { devices: [...devices, { ...enrolled, profiles: [] }] }
+          : {}),
+      });
     });
     return enrolled.deviceId;
   }
@@ -5578,9 +6092,65 @@ export class AppController {
     );
   }
 
-  /** A renewable session lasts as long as its right to be renewed. */
+  private accountRefusalPending(): boolean {
+    const auth = this.persisted.auth;
+    return !!auth && this.dependencies.accountSessions?.status(auth).kind === "refused";
+  }
+
+  /** The old session has expired, so no ordinary account read can confirm a refusal.
+   * Only a repeated unsupported conversion warrants this read. Keep the pending
+   * request on every inconclusive result, including a stop or a timeout. */
+  private async reconcileExpiredRotation(handle: string, signal: AbortSignal): Promise<void> {
+    const { api, accountSessions } = this.dependencies;
+    if (!api.prepareSession) {
+      accountSessions?.touch(handle);
+      return;
+    }
+    await api.prepareSession(handle, signal);
+    if (
+      !signal.aborted &&
+      this.persisted.auth?.accessToken === handle &&
+      accountSessions?.takeConversionCheck(handle)
+    )
+      await api.getProfile(handle, signal);
+  }
+
+  /** The old expiry may also pass while this worker is awake. Never use it to
+   * discard a rotation whose response may have extended the session. */
+  private retryPendingRotation(): boolean {
+    const auth = this.persisted.auth;
+    const sessions = this.dependencies.accountSessions;
+    if (!auth || sessions?.status(auth).kind !== "pending") return false;
+    void this.reconcileExpiredRotation(auth.accessToken, this.accountAbort.signal).catch(
+      () => undefined,
+    );
+    return true;
+  }
+
+  private async accountRefused(handle: string): Promise<void> {
+    // Let startup migrate the cleanup ledger before it clears any credentials.
+    if (this.startupInProgress) await this.initialization;
+    if (
+      this.persisted.auth?.accessToken !== handle ||
+      !this.accountRefusalPending() ||
+      !this.startupSecondaryStorageLoaded ||
+      this.startupStopRequests > 0 ||
+      this.logoutInProgress
+    )
+      return;
+    const cleanup = {
+      handle,
+      done: this.clearInvalidAccount("unauthorized").catch(() => undefined),
+    };
+    this.refusalCleanup = cleanup;
+    await cleanup.done;
+    if (this.refusalCleanup === cleanup) this.refusalCleanup = undefined;
+  }
+
+  /** A refused conversion never falls back to the original sign-in deadline. */
   private apiSessionExpiry(auth: AuthSession): number {
-    return this.dependencies.accountSessionExpiry?.(auth) ?? Date.parse(auth.expiresAt);
+    const status = this.dependencies.accountSessions?.status(auth);
+    return status?.kind === "refused" ? 0 : (status?.expiresAt ?? Date.parse(auth.expiresAt));
   }
 
   /** Loaded account context only: no restoration, refresh or storage migration. */
@@ -5607,7 +6177,7 @@ export class AppController {
       // The validity was checked above. Where sessions are renewable no deadline is
       // reported: it moves with every rotation, and a conversion or a renewal must not
       // be taken for a change of account.
-      expiresAt: this.dependencies.accountSessionExpiry
+      expiresAt: this.dependencies.accountSessions
         ? Number.MAX_SAFE_INTEGER
         : Date.parse(auth.expiresAt),
       generation: this.diagnosticAccountGeneration,
@@ -5664,8 +6234,11 @@ export class AppController {
 
   private requireToken(): string {
     if (!this.persisted.auth) throw new LocalError("unauthorized");
-    if (this.apiSessionExpiry(this.persisted.auth) <= this.dependencies.now())
+    if (this.apiSessionExpiry(this.persisted.auth) <= this.dependencies.now()) {
+      if (this.retryPendingRotation()) throw new NetworkError("network");
+      if (this.accountRefusalPending()) throw new LocalError("unauthorized");
       throw new LocalError("api_token_expired");
+    }
     return this.persisted.auth.accessToken;
   }
 
@@ -5682,7 +6255,11 @@ export class AppController {
   }
 
   private canUseCredentials(): boolean {
-    return this.credentialsAllowed && this.startupStopRequests === 0;
+    if (this.dependencies.preferences && (!this.persisted.profile || !this.preferencesReady()))
+      return false;
+    return (
+      this.credentialsAllowed && this.startupStopRequests === 0 && !this.accountRefusalPending()
+    );
   }
 
   private assertNoStartupStop(): void {
@@ -5691,6 +6268,7 @@ export class AppController {
   }
 
   private cancelAccountRefreshes(): void {
+    this.pendingProfile = null;
     this.locationsRevision += 1;
     this.locationsRequest = null;
     this.accountAbort.abort();
@@ -5940,6 +6518,7 @@ export class AppController {
     this.snapshot = {
       ...this.snapshot,
       webLoginPending: this.webLoginAttempt !== null,
+      webLoginFinalizing: this.webLoginAttempt !== null && this.webLoginCancel === null,
       siteExclusions: {
         ...this.exclusions.getState(),
         pending: this.exclusions.pending || this.exclusionsApplying,

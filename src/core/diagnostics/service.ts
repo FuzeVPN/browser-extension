@@ -17,8 +17,14 @@ import type {
   DiagnosticConsentContext,
 } from "../shared/diagnostics-ui";
 import { isDiagnosticRequest } from "../shared/diagnostics-ui";
-import { DiagnosticDelivery, DiagnosticDeliveryError, type DiagnosticAccount } from "./delivery";
+import {
+  DiagnosticDelivery,
+  DiagnosticDeliveryError,
+  type DiagnosticAccount,
+  type DiagnosticFetch,
+} from "./delivery";
 import { DiagnosticHistory } from "./history";
+import { withReadDeadline } from "../shared/read-deadline";
 import { canSendDiagnostics } from "../shared/data-consent";
 import {
   collectDiagnostic,
@@ -36,6 +42,13 @@ export const DIAGNOSTIC_HISTORY_KEY = "fuzevpnDiagnosticHistory";
 export const DIAGNOSTIC_DRAFTS_KEY = "fuzevpnDiagnosticDrafts";
 export const DIAGNOSTIC_DELIVERY_KEY = "fuzevpnDiagnosticDelivery";
 const TTL = 86_400_000;
+const HISTORY_CONFIRMATION_MS = 5_000;
+// Drafts are retained for their owner across sign-out. Bound both each owner's
+// share and the whole session, without discarding another owner's drafts.
+const DRAFTS_PER_OWNER = 20;
+const DRAFT_BYTES_PER_OWNER = 1_048_576;
+const MAX_DRAFTS = 4 * DRAFTS_PER_OWNER;
+const MAX_DRAFT_BYTES = 4 * DRAFT_BYTES_PER_OWNER;
 /** Lifetime of a repeated-error counter, measured from its first occurrence. */
 const INCIDENT_WINDOW_MS = 600_000;
 /** Commands a page repeats on a timer: their success is no event of the technical history. */
@@ -77,10 +90,11 @@ interface ServiceDependencies extends CollectorDependencies {
   environment?(): Promise<DiagnosticEnvironment>;
   canSendDiagnostics?(): Promise<boolean>;
   /** Sends reports; the worker supplies one which presents the current account token. */
-  fetch?: typeof fetch;
+  fetch?: DiagnosticFetch;
   connectionHistory?: {
     initialize(): Promise<void>;
     clear(): void;
+    confirmPersistence(): Promise<void>;
     /** Drops what was restored without an owner, and keeps what this worker recorded. */
     establish?(): void;
     count(): number;
@@ -96,12 +110,23 @@ export class DiagnosticService {
   private initialization: Promise<void> | null = null;
   private loaded = false;
   private owner: string | null = null;
+  private ownerEstablished = false;
   private drafts: Draft[] = [];
+  private draftsLoaded = false;
+  // Only the first successful read can overflow. The pending batch and the
+  // restored one were each admitted under the same owner and session quotas.
+  private readonly memoryOnly = new WeakSet<Draft>();
+  private readonly deleting = new Set<Draft>();
+  private readonly draftSizes = new WeakMap<Draft, number>();
   private incidents: Incident[] = [];
   /** What the last start-up left, for the account it was restored for. */
   private startup: { owner: string | null; outcome: string } | null = null;
   private preparing = false;
   private epoch = 0;
+  // Clearing history invalidates work that may include it. A withdrawal never
+  // includes history, so only a new account boundary invalidates that decision.
+  private ownerSinceEpoch = 0;
+  private historyClearPending = false;
   /** Bumped by every automatic consent decision; older automatic work is void. */
   private automaticGeneration = 0;
   private revision = 0;
@@ -166,109 +191,133 @@ export class DiagnosticService {
     await configureTrustedStorage();
     // Firefox does not expose setAccessLevel. Session storage is trusted-only;
     // the manifest and package audit prohibit content scripts and injection.
+    if (this.ownerEstablished && this.owner !== this.currentOwner()) this.syncAccount();
     this.owner = this.currentOwner();
+    this.ownerEstablished = true;
     let historyEpoch = this.epoch;
     try {
       await this.history.initialize(this.owner);
-      const stored: unknown = (await extensionApi.storage.session.get(DIAGNOSTIC_DRAFTS_KEY))[
-        DIAGNOSTIC_DRAFTS_KEY
-      ];
-      if (stored && typeof stored === "object") {
-        const data = stored as { drafts?: unknown; incidents?: unknown; startup?: unknown };
-        if (data.startup && typeof data.startup === "object") {
-          const { owner, outcome } = data.startup as { owner?: unknown; outcome?: unknown };
-          if (
-            (owner === null || (typeof owner === "string" && owner.length <= 256)) &&
-            typeof outcome === "string" &&
-            outcome.length <= 256
-          )
-            this.startup = { owner, outcome };
-        }
-        if (Array.isArray(data.drafts))
-          for (const value of data.drafts.slice(-20)) {
-            try {
+      if (!this.draftsLoaded) {
+        const stored: unknown = (await extensionApi.storage.session.get(DIAGNOSTIC_DRAFTS_KEY))[
+          DIAGNOSTIC_DRAFTS_KEY
+        ];
+        // Local exports may have been prepared while the store was inaccessible.
+        // Restore existing drafts first so a partial view can never evict another owner.
+        const localDrafts = this.drafts;
+        this.drafts = [];
+        if (stored && typeof stored === "object") {
+          const data = stored as { drafts?: unknown; incidents?: unknown; startup?: unknown };
+          if (data.startup && typeof data.startup === "object") {
+            const { owner, outcome } = data.startup as { owner?: unknown; outcome?: unknown };
+            if (
+              (owner === null || (typeof owner === "string" && owner.length <= 256)) &&
+              typeof outcome === "string" &&
+              outcome.length <= 256
+            )
+              this.startup = { owner, outcome };
+          }
+          if (Array.isArray(data.drafts))
+            for (const value of data.drafts.slice(-MAX_DRAFTS)) {
+              try {
+                if (!value || typeof value !== "object") continue;
+                const item = value as Draft;
+                if (
+                  item.owner !== null &&
+                  (typeof item.owner !== "string" || item.owner.length > 256)
+                )
+                  continue;
+                const report = parseDiagnosticReport(item.report);
+                const candidate = { owner: item.owner, report };
+                if (
+                  report.report_type === "full" &&
+                  this.isFresh(report) &&
+                  !this.drafts.some(
+                    (draft) =>
+                      draft.owner === item.owner && draft.report.report_id === report.report_id,
+                  ) &&
+                  this.hasDraftSpace(candidate)
+                )
+                  this.drafts.push(candidate);
+              } catch {
+                /* Invalid diagnostic drafts never affect the account. */
+              }
+            }
+          if (Array.isArray(data.incidents))
+            for (const value of data.incidents.slice(-100)) {
               if (!value || typeof value !== "object") continue;
-              const item = value as Draft;
+              const item = value as Incident;
               if (
-                item.owner !== null &&
-                (typeof item.owner !== "string" || item.owner.length > 256)
+                historyEpoch !== this.epoch ||
+                item.owner !== this.owner ||
+                typeof item.owner !== "string" ||
+                typeof item.code !== "string" ||
+                typeof item.operation !== "string" ||
+                !Number.isSafeInteger(item.count) ||
+                item.count < 1 ||
+                !Number.isFinite(item.first) ||
+                typeof item.reported !== "boolean" ||
+                item.history !== this.history.id() ||
+                item.first > this.dependencies.now() ||
+                item.first < this.dependencies.now() - INCIDENT_WINDOW_MS
               )
                 continue;
-              const report = parseDiagnosticReport(item.report);
+              const safe = diagnosticError(
+                item.code,
+                item.operation as DiagnosticError["operation"],
+              );
               if (
-                report.report_type === "full" &&
-                this.isFresh(report) &&
-                this.drafts.length < 20 &&
-                !this.drafts.some(
-                  (draft) =>
-                    draft.owner === item.owner && draft.report.report_id === report.report_id,
-                ) &&
-                new TextEncoder().encode(
-                  JSON.stringify([...this.drafts, { owner: item.owner, report }]),
-                ).length <= 1_048_576
+                safe.code !== item.code ||
+                ![
+                  "unknown",
+                  "startup",
+                  "authenticate",
+                  "register",
+                  "connect",
+                  "disconnect",
+                  "refresh",
+                  "probe",
+                  "restore",
+                  "renew",
+                  "update",
+                  "repair",
+                ].includes(item.operation)
               )
-                this.drafts.push({ owner: item.owner, report });
-            } catch {
-              /* Invalid diagnostic drafts never affect the account. */
+                continue;
+              if (
+                this.incidents.some(
+                  (incident) =>
+                    incident.owner === item.owner &&
+                    incident.code === item.code &&
+                    incident.operation === item.operation,
+                )
+              )
+                continue;
+              this.incidents.push({
+                owner: item.owner,
+                code: safe.code,
+                operation: item.operation,
+                count: Math.min(item.count, 1_000_000),
+                first: item.first,
+                reported: item.reported,
+                history: item.history,
+              });
             }
-          }
-        if (Array.isArray(data.incidents))
-          for (const value of data.incidents.slice(-100)) {
-            if (!value || typeof value !== "object") continue;
-            const item = value as Incident;
-            if (
-              historyEpoch !== this.epoch ||
-              item.owner !== this.owner ||
-              typeof item.owner !== "string" ||
-              typeof item.code !== "string" ||
-              typeof item.operation !== "string" ||
-              !Number.isSafeInteger(item.count) ||
-              item.count < 1 ||
-              !Number.isFinite(item.first) ||
-              typeof item.reported !== "boolean" ||
-              item.history !== this.history.id() ||
-              item.first > this.dependencies.now() ||
-              item.first < this.dependencies.now() - INCIDENT_WINDOW_MS
+        }
+        for (const draft of localDrafts) {
+          if (
+            !this.isFresh(draft.report) ||
+            this.drafts.some(
+              (item) =>
+                item.owner === draft.owner && item.report.report_id === draft.report.report_id,
             )
-              continue;
-            const safe = diagnosticError(item.code, item.operation as DiagnosticError["operation"]);
-            if (
-              safe.code !== item.code ||
-              ![
-                "unknown",
-                "startup",
-                "authenticate",
-                "register",
-                "connect",
-                "disconnect",
-                "refresh",
-                "probe",
-                "restore",
-                "renew",
-                "update",
-                "repair",
-              ].includes(item.operation)
-            )
-              continue;
-            if (
-              this.incidents.some(
-                (incident) =>
-                  incident.owner === item.owner &&
-                  incident.code === item.code &&
-                  incident.operation === item.operation,
-              )
-            )
-              continue;
-            this.incidents.push({
-              owner: item.owner,
-              code: safe.code,
-              operation: item.operation,
-              count: Math.min(item.count, 1_000_000),
-              first: item.first,
-              reported: item.reported,
-              history: item.history,
-            });
-          }
+          )
+            continue;
+          // A report already promised to the user stays available for export
+          // until removal or expiry, even if the restored store has no room.
+          if (!this.hasDraftSpace(draft)) this.memoryOnly.add(draft);
+          this.drafts.push(draft);
+        }
+        this.draftsLoaded = true;
       }
       // Rewrite the accepted drafts as well: an overdue alarm may have been
       // missed while this worker was suspended, so filtering memory is not enough.
@@ -305,7 +354,10 @@ export class DiagnosticService {
     const owner = this.currentOwner();
     if (force || owner !== this.owner) {
       this.owner = owner;
+      this.ownerEstablished = true;
       this.epoch += 1;
+      this.ownerSinceEpoch = this.epoch;
+      this.historyClearPending = false;
       this.incidents = [];
       const history = this.dependencies.connectionHistory;
       if (establishing && history?.establish) history.establish();
@@ -316,7 +368,7 @@ export class DiagnosticService {
           .finally(() => this.scheduleHousekeeping())
           .catch(() => undefined);
         void this.persist().catch(() => undefined);
-      }
+      } else this.history.reset(owner);
     }
     this.delivery.syncAccount();
     // Called at every state publication: pages are told only what they do not know.
@@ -343,7 +395,12 @@ export class DiagnosticService {
     const queued = this.owner === null ? [] : this.delivery.list(this.owner);
     const queuedIds = new Set(queued.map((report) => report.id));
     const drafts: DiagnosticReportSummary[] = this.drafts
-      .filter((item) => item.owner === this.owner && !queuedIds.has(item.report.report_id))
+      .filter(
+        (item) =>
+          item.owner === this.owner &&
+          !this.deleting.has(item) &&
+          !queuedIds.has(item.report.report_id),
+      )
       .map((item) => ({
         id: item.report.report_id,
         type: "full",
@@ -358,11 +415,14 @@ export class DiagnosticService {
       workerId: this.workerId,
       revision: this.revision,
       accountEpoch: this.epoch,
+      ownerEpoch: this.ownerSinceEpoch,
       language: this.dependencies.language(),
       signedIn: account !== null,
       autoReporting: account !== null && this.delivery.getAuto(account.ownerId),
+      ...(account && !this.delivery.isInitialized() ? { autoReportingUnavailable: true } : {}),
       preparing: this.preparing,
       historyCount: this.history.snapshot().events.length,
+      ...(this.historyClearPending ? { historyClearPending: true } : {}),
       ...(this.dependencies.connectionHistory
         ? { connectionHistoryCount: this.dependencies.connectionHistory.count() }
         : {}),
@@ -373,21 +433,32 @@ export class DiagnosticService {
   async handle(request: unknown): Promise<DiagnosticResponse> {
     try {
       if (!isDiagnosticRequest(request)) throw new DiagnosticDeliveryError("invalid_report");
-      await this.initialize().catch(() => {
-        if (!["diagnostics_state", "diagnostics_run", "diagnostics_report"].includes(request.type))
-          throw new DiagnosticDeliveryError("storage_unavailable");
-      });
+      const generationAtRequest = this.automaticGeneration;
+      // A withdrawal only needs the delivery store. Even a stalled session read
+      // must not postpone suspension of pending automatic uploads.
+      if (request.type !== "diagnostics_set_auto" || request.enabled) {
+        await this.initialize().catch(() => {
+          if (
+            !["diagnostics_state", "diagnostics_run", "diagnostics_report"].includes(request.type)
+          )
+            throw new DiagnosticDeliveryError("storage_unavailable");
+        });
+      }
       this.syncAccount();
       let report: DiagnosticReport | undefined;
       let reportId: string | undefined;
       switch (request.type) {
         case "diagnostics_state":
+          if (this.dependencies.getAccount() && !this.delivery.isInitialized())
+            throw new DiagnosticDeliveryError("storage_unavailable");
           break;
         case "diagnostics_set_auto": {
-          const account = this.requireConsentContext(request);
+          const account = this.requireConsentContext(request, !request.enabled);
+          if (request.enabled && generationAtRequest !== this.automaticGeneration)
+            throw new DiagnosticDeliveryError("invalid_report");
           // An opt-in covers only incidents counted under it: OFF/ON must not
           // revive pending automatic work or repeated-error counts of an older one.
-          this.automaticGeneration += 1;
+          const generation = ++this.automaticGeneration;
           if (request.enabled) {
             // A restart restores stored counts, and the purge by OFF may have failed
             // to persist: ON is accepted only once a purge has reached storage.
@@ -403,7 +474,11 @@ export class DiagnosticService {
             void this.persist().catch(() => undefined);
           }
           await this.delivery.setAuto(account.ownerId, request.enabled, () => {
-            this.requireConsentContext(request);
+            this.requireConsentContext(request, !request.enabled);
+            // An earlier grant may still be waiting for its incident purge or
+            // permission lookup when a later withdrawal reaches the queue.
+            if (request.enabled && generation !== this.automaticGeneration)
+              throw new DiagnosticDeliveryError("invalid_report");
           });
           break;
         }
@@ -416,14 +491,20 @@ export class DiagnosticService {
         case "diagnostics_send": {
           const account = this.requireConsentContext(request);
           report = this.findReport(request.reportId);
-          const draft = this.drafts.find((item) => item.report.report_id === request.reportId);
+          const draft = this.drafts.find(
+            (item) => item.owner === account.ownerId && item.report.report_id === request.reportId,
+          );
           if (draft?.owner !== account.ownerId)
             throw new DiagnosticDeliveryError("session_required");
           await this.delivery.enqueue(report, account.ownerId, () => {
             this.requireConsentContext(request);
             // The request keeps a parsed copy across permission/storage waits.
             // Only the original, still-retained draft can authorize its enqueue.
-            if (!this.drafts.includes(draft) || !this.isFresh(draft.report))
+            if (
+              !this.drafts.includes(draft) ||
+              this.deleting.has(draft) ||
+              !this.isFresh(draft.report)
+            )
               throw new DiagnosticDeliveryError("not_found");
           });
           this.drafts = this.drafts.filter((item) => item !== draft);
@@ -437,21 +518,30 @@ export class DiagnosticService {
           await this.delivery.cancel(request.reportId, this.owner);
           break;
         case "diagnostics_delete": {
-          this.drafts = this.drafts.filter(
-            (item) => !(item.owner === this.owner && item.report.report_id === request.reportId),
+          const owner = this.owner;
+          const draft = this.drafts.find(
+            (item) => item.owner === owner && item.report.report_id === request.reportId,
           );
-          if (this.owner !== null) await this.delivery.remove(request.reportId, this.owner);
-          await this.persist();
+          // Invalidate a concurrent send immediately. Only retire the draft
+          // from memory once its deletion is acknowledged by storage.
+          if (draft && this.deleting.has(draft)) throw new DiagnosticDeliveryError("unavailable");
+          if (draft) this.deleting.add(draft);
+          try {
+            if (owner !== null) await this.delivery.remove(request.reportId, owner);
+            if (draft) await this.persist(draft);
+          } catch (error) {
+            if (error instanceof DiagnosticDeliveryError) throw error;
+            throw new DiagnosticDeliveryError("storage_unavailable");
+          } finally {
+            if (draft) this.deleting.delete(draft);
+            this.changed(true);
+          }
           break;
         }
         case "diagnostics_clear_history":
-          // Invalidate completions that started before the user's deletion.
-          this.epoch += 1;
-          this.incidents = [];
-          this.dependencies.connectionHistory?.clear();
-          // If this write fails, the awaited history reset still voids stored incidents.
-          void this.persist().catch(() => undefined);
-          await this.history.clear(this.owner).finally(() => this.scheduleHousekeeping());
+          if (request.workerId !== this.workerId || request.accountEpoch !== this.epoch)
+            throw new DiagnosticDeliveryError("invalid_report");
+          await this.clearHistory();
           break;
       }
       // The answer carries the state. The other pages are told when it differs from what
@@ -471,6 +561,38 @@ export class DiagnosticService {
         state: this.state(),
         error: error instanceof DiagnosticDeliveryError ? error.code : "unavailable",
       };
+    }
+  }
+
+  private async clearHistory(): Promise<void> {
+    // Invalidate completions that started before the user's deletion.
+    const epoch = ++this.epoch;
+    this.incidents = [];
+    this.dependencies.connectionHistory?.clear();
+    // If this write fails, a durable history reset still voids stored incidents.
+    void this.persist().catch(() => undefined);
+    try {
+      // Only bound the wait for confirmation. Keep the writes serialized even if
+      // a storage operation finishes late, so it cannot overwrite a later purge.
+      const writes = await withReadDeadline(HISTORY_CONFIRMATION_MS, (wait) =>
+        wait(
+          Promise.allSettled([
+            this.history.clear(this.owner),
+            this.dependencies.connectionHistory?.confirmPersistence(),
+          ]),
+        ),
+      );
+      if (writes.some((write) => write.status === "rejected"))
+        throw new DiagnosticDeliveryError("storage_unavailable");
+      if (this.epoch === epoch) this.historyClearPending = false;
+    } catch {
+      if (this.epoch === epoch) {
+        this.historyClearPending = true;
+        this.changed(true);
+      }
+      throw new DiagnosticDeliveryError("storage_unavailable");
+    } finally {
+      void this.scheduleHousekeeping().catch(() => undefined);
     }
   }
 
@@ -604,13 +726,9 @@ export class DiagnosticService {
         throw new DiagnosticDeliveryError("session_required");
       this.pruneDrafts();
       serializeDiagnosticReport(report);
-      if (
-        this.drafts.length >= 20 ||
-        new TextEncoder().encode(JSON.stringify([...this.drafts, { owner, report }])).length >
-          1_048_576
-      )
-        throw new DiagnosticDeliveryError("queue_full");
-      this.drafts.push({ owner, report });
+      const draft = { owner, report };
+      if (!this.hasDraftSpace(draft)) throw new DiagnosticDeliveryError("queue_full");
+      this.drafts.push(draft);
       // A storage failure still leaves a sanitized in-memory report available to export.
       await this.persist().catch(() => undefined);
       return report.report_id;
@@ -623,14 +741,14 @@ export class DiagnosticService {
   private async maybeAutomatic(error: DiagnosticError, generation: number): Promise<void> {
     const epoch = this.epoch;
     const account = this.dependencies.getAccount();
-    if (!account || !this.delivery.getAuto(account.ownerId)) return;
+    if (!account || !this.delivery.allowsAutomatic(account.ownerId)) return;
     const assertContext = () => {
       if (
         epoch !== this.epoch ||
         generation !== this.automaticGeneration ||
         this.currentOwner() !== account.ownerId ||
         this.dependencies.getAccount()?.ownerId !== account.ownerId ||
-        !this.delivery.getAuto(account.ownerId)
+        !this.delivery.allowsAutomatic(account.ownerId)
       )
         throw new DiagnosticDeliveryError("invalid_report");
     };
@@ -702,7 +820,8 @@ export class DiagnosticService {
 
   private findReport(id: string): DiagnosticReport {
     const draft = this.drafts.find(
-      (item) => item.owner === this.owner && item.report.report_id === id,
+      (item) =>
+        item.owner === this.owner && !this.deleting.has(item) && item.report.report_id === id,
     );
     const report =
       draft?.report ?? (this.owner === null ? null : this.delivery.getReport(id, this.owner));
@@ -714,10 +833,17 @@ export class DiagnosticService {
     if (!account) throw new DiagnosticDeliveryError("session_required");
     return account;
   }
-  private requireConsentContext(context: DiagnosticConsentContext): DiagnosticAccount {
+  private requireConsentContext(
+    context: DiagnosticConsentContext,
+    withdrawing = false,
+  ): DiagnosticAccount {
     this.syncAccount();
     const account = this.requireAccount();
-    if (context.workerId !== this.workerId || context.accountEpoch !== this.epoch)
+    if (
+      context.workerId !== this.workerId ||
+      context.accountEpoch > this.epoch ||
+      context.accountEpoch < (withdrawing ? this.ownerSinceEpoch : this.epoch)
+    )
       throw new DiagnosticDeliveryError("invalid_report");
     return account;
   }
@@ -731,6 +857,22 @@ export class DiagnosticService {
   private isFresh(report: DiagnosticReport): boolean {
     const created = Date.parse(report.created_at);
     return created <= this.dependencies.now() && created > this.dependencies.now() - TTL;
+  }
+  private hasDraftSpace(draft: Draft): boolean {
+    const stored = this.drafts.filter((item) => !this.memoryOnly.has(item));
+    const own = stored.filter((item) => item.owner === draft.owner);
+    // Drafts are immutable. Count each UTF-8 body once during restoration,
+    // with two array brackets and one comma for every preceding draft.
+    const size = new TextEncoder().encode(JSON.stringify(draft)).length;
+    this.draftSizes.set(draft, size);
+    const bytes = (items: Draft[]) =>
+      items.reduce((total, item) => total + 1 + (this.draftSizes.get(item) ?? Infinity), 2 + size);
+    return (
+      stored.length < MAX_DRAFTS &&
+      own.length < DRAFTS_PER_OWNER &&
+      bytes(own) <= DRAFT_BYTES_PER_OWNER &&
+      bytes(stored) <= MAX_DRAFT_BYTES
+    );
   }
   private pruneDrafts(): void {
     const fresh = this.drafts.filter((item) => this.isFresh(item.report));
@@ -761,8 +903,11 @@ export class DiagnosticService {
       return false;
     }
   }
-  private persist(): Promise<void> {
+  private persist(remove?: Draft): Promise<void> {
     this.draftRevision++;
+    // Unknown contents are never equivalent to an empty store. Housekeeping
+    // retries initialization while a report remains exportable in memory.
+    if (!this.draftsLoaded) return this.scheduleHousekeeping();
     this.writes = this.writes
       .catch(() => undefined)
       .then(async () => {
@@ -770,11 +915,14 @@ export class DiagnosticService {
         try {
           await extensionApi.storage.session.set({
             [DIAGNOSTIC_DRAFTS_KEY]: {
-              drafts: structuredClone(this.drafts),
+              drafts: structuredClone(
+                this.drafts.filter((item) => item !== remove && !this.memoryOnly.has(item)),
+              ),
               incidents: structuredClone(this.incidents),
               ...(this.startup ? { startup: { ...this.startup } } : {}),
             },
           });
+          if (remove) this.drafts = this.drafts.filter((item) => item !== remove);
           this.persistedDraftRevision = revision;
         } finally {
           await this.scheduleHousekeeping();

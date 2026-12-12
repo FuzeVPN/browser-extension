@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { ApiError, NetworkError, type ApiService, type SessionRenewalService } from "../api/client";
+import { bearerToken } from "../api/types";
 import type {
   AdBlockingChoice,
   AuthSession,
@@ -14,6 +15,8 @@ import type {
   ProxySession,
   RenewableSession,
 } from "../api/types";
+import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
+import { withReadDeadline } from "../shared/read-deadline";
 import type { AccountSessionStorage } from "../storage/account-session-storage";
 
 /** The access token is renewed once it expires within this margin. */
@@ -67,6 +70,10 @@ interface SessionView {
   pending: PendingRotation | null;
 }
 
+/** A pending conversion or renewal may already have extended the previous deadline. */
+export type AccountSessionStatus =
+  { kind: "classic" | "renewable" | "pending"; expiresAt: number } | { kind: "refused" };
+
 interface RuntimeState {
   failures: number;
   /** On the monotonic clock: a change of the system time neither shortens nor extends it. */
@@ -79,6 +86,8 @@ interface RuntimeState {
   doubt: boolean;
   /** When this worker last received the answer which `unknownSince` dates. */
   unknownAt: number | null;
+  /** At most one account read for that answer, even while callers retry during backoff. */
+  checkedAt: number | null;
 }
 
 interface AccountSessionsOptions {
@@ -105,6 +114,7 @@ export class SessionRenewalUnavailableError extends Error {
  * renewal and a logout of one session never overlap.
  */
 export class AccountSessions {
+  private refusalObserver?: (handle: string) => void;
   private readonly records = new Map<string, SessionRecord>();
   private readonly runtime = new Map<string, RuntimeState>();
   private readonly now: () => number;
@@ -129,7 +139,7 @@ export class AccountSessions {
 
   /** Rejects while the stored sessions cannot be read; a later call reads them again. */
   initialize(): Promise<void> {
-    this.initialization ??= this.options.storage.read().then(
+    this.initialization ??= this.readStorage().then(
       (stored) => {
         const decoded = decodeStored(stored);
         this.revision = decoded.revision;
@@ -151,12 +161,44 @@ export class AccountSessions {
     return this.initialization;
   }
 
+  private readStorage(): Promise<unknown> {
+    // Race only the read. An abandoned answer can never overwrite a later restoration.
+    return withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+      wait(this.options.storage.read()),
+    );
+  }
+
   /** When the right to renew this account's session ends, once it is renewable. */
   expiryOf(handle: string): number | null {
     const record = this.records.get(handle);
     return record?.credentials && !record.refused
       ? Date.parse(record.credentials.refreshExpiresAt)
       : null;
+  }
+
+  status(auth: AuthSession): AccountSessionStatus {
+    const record = this.records.get(auth.accessToken);
+    if (record?.refused) return { kind: "refused" };
+    return {
+      kind: record?.pending ? "pending" : record?.credentials ? "renewable" : "classic",
+      expiresAt: this.expiryOf(auth.accessToken) ?? Date.parse(auth.expiresAt),
+    };
+  }
+
+  /** Only a fresh, repeated unsupported-conversion response warrants an account check. */
+  takeConversionCheck(handle: string): boolean {
+    const record = this.records.get(handle);
+    if (record?.pending?.route !== "upgrade") return false;
+    const runtime = this.state(handle);
+    if (runtime.checkedAt === runtime.unknownAt || !this.unconvertible(record, runtime))
+      return false;
+    runtime.checkedAt = runtime.unknownAt;
+    return true;
+  }
+
+  /** Background rotations have no API caller to report a definitive refusal to. */
+  onRefused(observer: (handle: string) => void): void {
+    this.refusalObserver = observer;
   }
 
   /**
@@ -239,8 +281,10 @@ export class AccountSessions {
       // The sign-in token of a classic session: nothing can replace it.
       if (!session.credentials) {
         // Whatever session an unanswered conversion left on the server ends with it.
-        if (session.pending && runtime.doubt)
+        if (session.pending && runtime.doubt) {
           void this.options.api.logout(handle).catch(() => undefined);
+          await this.recordRefusal(record, runtime);
+        }
         return null;
       }
       // Expired for the server, or revoked: one renewal tells which, and its own
@@ -338,14 +382,28 @@ export class AccountSessions {
    * A fetch which presents the current access token in place of the account's sign-in
    * token, and sends the request once more after a renewal when the token is refused.
    */
-  fetcher(base: typeof fetch): typeof fetch {
-    return async (input, init) => {
+  fetcher(base: typeof fetch) {
+    return async (
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+      expiresAt = Infinity,
+      upload?: { dispatched: boolean },
+    ) => {
+      if (upload) upload.dispatched = false;
+      // Check at the transport boundary, after each possible credential wait.
+      const dispatch = (options?: RequestInit) => {
+        options?.signal?.throwIfAborted();
+        if (this.now() >= expiresAt) throw new DOMException("Request expired", "AbortError");
+        // A 401 followed by an expired retry still counts the first dispatch.
+        if (upload) upload.dispatched = true;
+        return base(input, options);
+      };
       const handle = /^Bearer (\S+)$/.exec(new Headers(init?.headers).get("Authorization") ?? "");
-      if (!handle?.[1]) return base(input, init);
+      if (!handle?.[1]) return dispatch(init);
       const send = (token: string) => {
         const headers = new Headers(init?.headers);
         headers.set("Authorization", `Bearer ${token}`);
-        return base(input, { ...init, headers });
+        return dispatch({ ...init, headers });
       };
       const refusal = () =>
         new Response(JSON.stringify({ error: "unauthorized" }), {
@@ -423,6 +481,7 @@ export class AccountSessions {
         detached: this.account !== undefined && handle !== this.account,
         doubt: false,
         unknownAt: null,
+        checkedAt: null,
       };
       this.runtime.set(handle, runtime);
     }
@@ -540,6 +599,7 @@ export class AccountSessions {
     if (!(error instanceof ApiError)) {
       // No answer, or an unreadable one: the server may have applied the rotation.
       runtime.doubt = true;
+      runtime.unknownAt = null;
       this.defer(record, runtime);
       await this.persist().catch(() => undefined);
       return;
@@ -550,13 +610,7 @@ export class AccountSessions {
     ) {
       // Refused, unless another instance of the extension stored a newer result.
       if (await this.adoptStored(record)) return;
-      record.refused = true;
-      record.credentials = null;
-      record.pending = null;
-      record.classicUntil = null;
-      record.retryAt = null;
-      record.unknownSince = runtime.unknownAt = null;
-      await this.persist().catch(() => undefined);
+      await this.recordRefusal(record, runtime);
       throw unauthorized();
     }
     // These two answers settle a request only if no earlier attempt may have been
@@ -597,12 +651,24 @@ export class AccountSessions {
     await this.persist().catch(() => undefined);
   }
 
+  private async recordRefusal(record: SessionRecord, runtime: RuntimeState): Promise<void> {
+    record.refused = true;
+    record.credentials = null;
+    record.pending = null;
+    record.classicUntil = null;
+    record.retryAt = null;
+    record.unknownSince = runtime.unknownAt = null;
+    await this.persist().catch(() => undefined);
+    this.refusalObserver?.(record.handle);
+  }
+
   private async adoptStored(record: SessionRecord): Promise<boolean> {
     let stored: StoredSessions;
     try {
-      stored = decodeStored(await this.options.storage.read());
+      stored = decodeStored(await this.readStorage());
     } catch {
-      return false;
+      // We cannot tell whether another worker has already stored a newer result.
+      throw new SessionRenewalUnavailableError();
     }
     const other = stored.sessions.find((candidate) => candidate.handle === record.handle);
     if (
@@ -617,7 +683,9 @@ export class AccountSessions {
     record.pending = other.pending;
     record.classicUntil = other.classicUntil;
     record.unknownSince = other.unknownSince;
-    this.state(record.handle).doubt = other.pending !== null;
+    const runtime = this.state(record.handle);
+    runtime.doubt = other.pending !== null;
+    runtime.unknownAt = runtime.checkedAt = null;
     return true;
   }
 
@@ -891,14 +959,14 @@ function decodeStored(stored: unknown): StoredSessions {
 }
 
 function decodeRecord(entry: unknown): SessionRecord | null {
-  if (!isRecord(entry) || !isToken(entry.handle)) return null;
+  if (!isRecord(entry) || !bearerToken(entry.handle)) return null;
   const credentials = decodeCredentials(entry.credentials);
   const pending = decodePending(entry.pending);
   // A stored field which cannot be read leaves a session nothing can renew safely.
   if ((entry.credentials != null && !credentials) || (entry.pending != null && !pending))
     return null;
   if (pending?.route === "upgrade" && pending.token !== entry.handle) return null;
-  if (pending?.route === "refresh" && !credentials) return null;
+  if (pending?.route === "refresh" && pending.token !== credentials?.refreshToken) return null;
   return {
     handle: entry.handle,
     credentials,
@@ -920,8 +988,8 @@ function decodeRecord(entry: unknown): SessionRecord | null {
 function decodeCredentials(value: unknown): RenewableSession | null {
   if (
     !isRecord(value) ||
-    !isToken(value.accessToken) ||
-    !isToken(value.refreshToken) ||
+    !bearerToken(value.accessToken) ||
+    !bearerToken(value.refreshToken) ||
     !isDate(value.expiresAt) ||
     !isDate(value.refreshExpiresAt)
   )
@@ -938,7 +1006,7 @@ function decodePending(value: unknown): PendingRotation | null {
   if (
     !isRecord(value) ||
     (value.route !== "upgrade" && value.route !== "refresh") ||
-    !isToken(value.token) ||
+    !bearerToken(value.token) ||
     typeof value.requestId !== "string" ||
     !/^[A-Za-z0-9_-]{43}$/.test(value.requestId)
   )
@@ -952,10 +1020,6 @@ function timestamp(value: unknown): number | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isToken(value: unknown): value is string {
-  return typeof value === "string" && /^[\x21-\x7e]{1,512}$/.test(value);
 }
 
 function isDate(value: unknown): value is string {

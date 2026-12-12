@@ -14,6 +14,7 @@ import { createConnection } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 const require = createRequire(import.meta.url);
@@ -303,7 +304,7 @@ async function verify() {
   await popup.goto(`chrome-extension://${worker.url().split("/")[2]}/popup/popup.html`);
   async function message(request, expectedError = null) {
     if (request.type === "web_login") await installSyntheticWebAuth(context);
-    const response = await popup.evaluate((value) => chrome.runtime.sendMessage(value), request);
+    const response = await sendChromiumCommand(popup, request);
     if (!response?.ok && !expectedError) {
       report.failedCommandDiagnostics = await popup.evaluate(async () => ({
         proxy: await chrome.proxy.settings.get({ incognito: false }),

@@ -29,11 +29,25 @@ Before submitting:
 ```sh
 npm run validate
 npm run audit:publication
+node scripts/release-inputs.mjs --check
+npm run audit:dependencies
+node scripts/validate-browser.mjs --verify-only
 ```
+
+Stage any new source paths before checking the inventory. For additions, renames
+or removals, run `node scripts/release-inputs.mjs --write`, review the diff and
+stage `scripts/release-inputs.json` with the change. Editing existing files
+leaves the list of paths unchanged. The dependency audit requires online npm
+access. The last command checks the three distributions built by `validate`.
 
 Run the relevant native browser suites for changes to routing, authentication,
 permissions or platform adapters. The native runners require the tools described
 in BUILDING.md and never use a personal browser profile.
+
+Before publication, qualify a clean, built checkout with
+`node scripts/validate-browser.mjs --qualify`. Match the resulting commit and
+distribution hashes to the candidate. Keep the report outside the Git history.
+See BUILDING.md for the release inventory update procedure.
 
 Packaging creates immutable versioned archives. A documentation update does not
 replace an existing source ZIP; package a new version when delivering changed

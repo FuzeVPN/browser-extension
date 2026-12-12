@@ -54,6 +54,69 @@ function dependencies(overrides: Partial<ProxyAuthDependencies> = {}): ProxyAuth
 describe("late proxy authentication", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it.each(["first", "history", "last"] as const)(
+    "uses one deadline and ignores a late %s proxy check",
+    async (stage) => {
+      const read = deferred<boolean>();
+      const session = proxySession();
+      const ownership = vi.fn(async () => true);
+      const history = vi.fn(async () => true);
+      const getSession = vi.fn(async () => session);
+      const rejected = vi.fn(async () => undefined);
+      if (stage === "first") ownership.mockReturnValueOnce(read.promise);
+      else if (stage === "history") {
+        ownership.mockResolvedValueOnce(false);
+        history.mockReturnValueOnce(read.promise);
+      } else {
+        // The last read has only the remainder of the original deadline.
+        ownership
+          .mockImplementationOnce(
+            () =>
+              new Promise((resolve) => {
+                setTimeout(() => resolve(true), 4);
+              }),
+          )
+          .mockReturnValueOnce(read.promise);
+      }
+      const handler = new ProxyAuthHandler(
+        dependencies({
+          isConfiguredProxyChallenge: ownership,
+          wasUsedProxyChallenge: history,
+          restoreTimeoutMs: 5,
+          getSession,
+          onAuthenticationFailure: rejected,
+        }),
+      );
+      const { authListener } = await captureProxyAuthRequest(
+        handler,
+        "late-proxy-request",
+        session,
+      );
+      if (!authListener) throw new Error("authentication listener not registered");
+      vi.useFakeTimers();
+      try {
+        const reply = vi.fn();
+        void authListener(authDetails(), reply);
+        await vi.advanceTimersByTimeAsync(4);
+        expect(reply).not.toHaveBeenCalled();
+        expect(ownership).toHaveBeenCalledTimes(stage === "last" ? 2 : 1);
+        expect(history).toHaveBeenCalledTimes(stage === "history" ? 1 : 0);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(reply).toHaveBeenCalledExactlyOnceWith({ cancel: true });
+        read.resolve(true);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(reply).toHaveBeenCalledTimes(1);
+        expect(getSession).toHaveBeenCalledTimes(stage === "last" ? 1 : 0);
+        // No late result may have consumed this request's only attempt.
+        expect((await handler.handle(authDetails())).authCredentials).toBeDefined();
+        expect(rejected).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("cancels a remembered proxy challenge that starts after disconnect cleared the proxy", async () => {
     const handler = new ProxyAuthHandler(
       dependencies({
@@ -72,6 +135,17 @@ describe("late proxy authentication", () => {
         getSession: async () => Promise.reject(new Error("session storage unavailable")),
         isConfiguredProxyChallenge: async () => false,
         isSessionCurrent: () => false,
+      }),
+    );
+
+    await expect(handler.handle(authDetails())).resolves.toEqual({ cancel: true });
+  });
+
+  it("cancels the current request if the endpoint history read fails", async () => {
+    const handler = new ProxyAuthHandler(
+      dependencies({
+        isConfiguredProxyChallenge: async () => false,
+        wasUsedProxyChallenge: async () => Promise.reject(new Error("storage unavailable")),
       }),
     );
 

@@ -3,11 +3,19 @@
 import { settleWorker, watched } from "./worker-settle";
 import { NetworkError } from "../../src/core/api/client";
 import type { ConnectionEvent } from "../../src/core/background/connection-journal";
+import type { ExtensionResponse } from "../../src/core/shared/messages";
 import {
   DIAGNOSTIC_HISTORY_ALARM,
   DIAGNOSTIC_HISTORY_KEY,
 } from "../../src/core/diagnostics/service";
-import { authenticatedState, createHarness, LOCATIONS, NOW, PROFILE } from "./helpers";
+import {
+  authenticatedState,
+  clearDiagnosticHistory,
+  createHarness,
+  LOCATIONS,
+  NOW,
+  PROFILE,
+} from "./helpers";
 
 const shared = vi.hoisted<{ harness: ReturnType<typeof createHarness> | null }>(() => ({
   harness: null,
@@ -536,21 +544,23 @@ describe("the command which starts a worker", () => {
     ];
     const worker = await startWorker(kept);
 
-    // The first thing this worker receives: its restoration has only begun.
-    expect(await worker.send({ type: "connect", locationId: LOCATIONS[0]!.id })).toMatchObject({
+    // A read can be the first message, before this worker has issued a view.
+    expect(await worker.send({ type: "refresh_locations" })).toMatchObject({
       ok: true,
-      snapshot: { protected: true },
+      snapshot: { locationsStatus: "ready", locations: LOCATIONS },
     });
     await settle();
 
     const events = journal(kept);
     expect(events).toContainEqual(
-      expect.objectContaining({ event: "command", action: "connect", phase: "start" }),
+      expect.objectContaining({ event: "command", action: "refresh_locations", phase: "start" }),
     );
     expect(events).toContainEqual(
-      expect.objectContaining({ event: "command", action: "connect", phase: "end" }),
+      expect.objectContaining({ event: "command", action: "refresh_locations", phase: "end" }),
     );
-    expect(events).toContainEqual(expect.objectContaining({ event: "target" }));
+    expect(events).toContainEqual(
+      expect.objectContaining({ event: "catalog", count: LOCATIONS.length }),
+    );
     // What the earlier worker left is still dropped: nothing says whose it was.
     expect(events.every((entry) => entry.at === NOW)).toBe(true);
     // In the order they happened.
@@ -560,13 +570,60 @@ describe("the command which starts a worker", () => {
 
   it("loses them when the history is cleared while it runs", async () => {
     const kept = browserSession();
-    const worker = await startWorker(kept);
-    const connecting = worker.send({ type: "connect", locationId: LOCATIONS[0]!.id });
-    expect(await worker.send({ type: "diagnostics_clear_history" })).toMatchObject({ ok: true });
-    await connecting;
+    let release!: () => void;
+    const catalog = new Promise<typeof LOCATIONS>((resolve) => {
+      release = () => resolve(LOCATIONS);
+    });
+    const worker = await startWorker(kept, ({ api }) => {
+      // The explicit refresh can share the catalog request already started by restoration.
+      vi.spyOn(api, "getLocations").mockReturnValueOnce(catalog);
+    });
+    const refreshing = worker.send({ type: "refresh_locations" });
+    await vi.waitFor(() => expect(worker.harness.api.getLocations).toHaveBeenCalledOnce());
+    expect(await clearDiagnosticHistory(worker)).toMatchObject({ ok: true });
+    release();
+    expect(await refreshing).toMatchObject({ ok: true });
     await settle();
 
     expect(journal(kept).filter((entry) => entry.event === "command")).toEqual([]);
+  });
+
+  it("rejects a connect from the previous worker, then accepts the user's fresh choice", async () => {
+    const kept = browserSession();
+    const first = await startWorker(kept);
+    const view = await first.send<ExtensionResponse>({ type: "get_snapshot" });
+    expect(view.snapshot.accountContext).toEqual(expect.any(String));
+    await settle();
+
+    const worker = await startWorker(kept);
+    const connect = { type: "connect", locationId: LOCATIONS[0]!.id };
+    const stale = await worker.send<ExtensionResponse>({
+      ...connect,
+      accountContext: view.snapshot.accountContext,
+    });
+    expect(stale).toMatchObject({
+      ok: false,
+      superseded: true,
+      snapshot: { profile: PROFILE, protected: false },
+    });
+    expect(stale.snapshot.accountContext).not.toBe(view.snapshot.accountContext);
+    await settle();
+    expect(worker.harness.api.proofs).toHaveLength(0);
+    expect(journal(kept).filter((entry) => entry.event === "command")).toEqual([]);
+
+    expect(
+      await worker.send({ ...connect, accountContext: stale.snapshot.accountContext }),
+    ).toMatchObject({
+      ok: true,
+      snapshot: { protected: true },
+    });
+    await settle();
+    expect(worker.harness.api.proofs).toHaveLength(1);
+    expect(journal(kept)).toContainEqual(expect.objectContaining({ event: "target" }));
+    expect(journal(kept).filter((entry) => entry.event === "command")).toMatchObject([
+      { action: "connect", phase: "start" },
+      { action: "connect", phase: "end" },
+    ]);
   });
 });
 

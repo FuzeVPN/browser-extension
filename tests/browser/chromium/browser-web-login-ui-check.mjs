@@ -397,10 +397,22 @@ try {
     assert.equal(await cancellations(), 0);
     await page.locator("#webLoginCancelButton").click();
     assert.equal(await cancellations(), 1);
+    // The returned code can arrive just before the cancellation message. The popup
+    // follows the authoritative transition, including when Cancel had the focus.
+    await page.locator("#webLoginCancelButton").focus();
+    await page.evaluate(() => window.fixture.publish({ webLoginFinalizing: true }));
+    await page.locator("#webLoginCancelButton").waitFor({ state: "hidden" });
+    assert.equal(await page.locator("#webLoginCancelButton").isDisabled(), true);
+    assert.equal(await page.locator("#loginButton").isDisabled(), true);
+    assert.equal(await page.locator("#webLoginHelp").isVisible(), false);
+    assert.equal(await page.locator("#webLoginStatus").textContent(), catalog.signingIn.message);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "webLoginStatus");
+    assert.equal(await cancellations(), 1);
     check(`Restored sign-in pending state is visible and can be given up in ${language}`);
     for (const error of errors) {
       await page.evaluate(
-        (error) => window.fixture.publish({ webLoginPending: false, error }),
+        (error) =>
+          window.fixture.publish({ webLoginPending: false, webLoginFinalizing: false, error }),
         error,
       );
       await page.waitForFunction(

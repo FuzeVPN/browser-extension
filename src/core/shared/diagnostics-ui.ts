@@ -51,12 +51,17 @@ export interface DiagnosticUiState {
   version: 1;
   workerId: string;
   revision: number;
+  /** Includes history invalidations, which also revoke in-flight manual consents. */
   accountEpoch?: number;
+  /** First accountEpoch of the current owner. Stable when only history changes. */
+  ownerEpoch?: number;
   language: Language;
   signedIn: boolean;
   autoReporting: boolean;
+  autoReportingUnavailable?: boolean;
   preparing: boolean;
   historyCount: number;
+  historyClearPending?: boolean;
   connectionHistoryCount?: number;
   reports: DiagnosticReportSummary[];
 }
@@ -77,10 +82,12 @@ export interface DiagnosticConsentContext {
   accountEpoch: number;
 }
 
+interface ContextBoundAction {
+  type: "diagnostics_set_auto" | "diagnostics_send" | "diagnostics_clear_history";
+}
 export type DiagnosticWorkerRequest =
-  | Exclude<DiagnosticRequest, { type: "diagnostics_set_auto" | "diagnostics_send" }>
-  | (Extract<DiagnosticRequest, { type: "diagnostics_set_auto" | "diagnostics_send" }> &
-      DiagnosticConsentContext);
+  | Exclude<DiagnosticRequest, ContextBoundAction>
+  | (Extract<DiagnosticRequest, ContextBoundAction> & DiagnosticConsentContext);
 
 export interface DiagnosticResponse {
   diagnosticsVersion: 1;
@@ -110,8 +117,9 @@ export function isDiagnosticRequest(value: unknown): value is DiagnosticWorkerRe
   switch (candidate.type) {
     case "diagnostics_state":
     case "diagnostics_run":
-    case "diagnostics_clear_history":
       return noExtra("type");
+    case "diagnostics_clear_history":
+      return noExtra("type", "workerId", "accountEpoch") && hasConsentContext();
     case "diagnostics_set_auto":
       return (
         noExtra("type", "enabled", "workerId", "accountEpoch") &&

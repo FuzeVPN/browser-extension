@@ -58,6 +58,8 @@ describe("public Git publication safety", () => {
     "docs/PRODUCTION-TESTS.fr.md",
     ".env",
     "assets/.env.production",
+    "assets/Thumbs.db",
+    "tests/.DS_Store",
     ".env.example",
     ".npmrc",
     "key.pem",
@@ -114,6 +116,26 @@ describe("public Git publication safety", () => {
     expect(result.findings.some((finding) => finding.rule === "github_token")).toBe(true);
     expect(JSON.stringify(result)).not.toContain(token);
   });
+
+  it("inspects history beyond 64 MiB and checks the final batch", () => {
+    const f = fixture();
+    // Distinct, highly compressible historical blobs keep the Git fixture small.
+    const bytes = Buffer.alloc(7 * 1024 * 1024, 0);
+    for (let n = 0; n < 10; n++) {
+      bytes[0] = n;
+      if (n === 9) bytes.write("ghp_" + "Z".repeat(36), bytes.length - 40);
+      writeFileSync(resolve(f.directory, `data-${String(n)}.bin`), bytes);
+    }
+    f.git("add", ".");
+    f.git("commit", "-m", "Large synthetic history");
+    f.git("rm", "-q", "--", "*.bin");
+    f.git("commit", "-m", "Retire synthetic inputs");
+    const result = auditPublication(f.directory, { history: true });
+    expect(result.gitBlobs).toBe(10);
+    expect(result.findings).toEqual([
+      expect.objectContaining({ file: "data-9.bin", rule: "github_token" }),
+    ]);
+  }, 60000);
 
   it("rejects a Git symlink even when its working-tree file is ordinary", () => {
     const f = fixture();

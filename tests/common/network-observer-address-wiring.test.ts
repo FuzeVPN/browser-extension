@@ -158,6 +158,26 @@ describe("the remembered VPN address across measurements and workers", () => {
     expect(w.shown.at(-1)).toBe("8.8.4.4");
   });
 
+  it("does not publish the remembered address if the route changed before its publication", async () => {
+    const connected = { ...EMPTY_SNAPSHOT, ...VPN };
+    let current = connected;
+    const recall = vi
+      .fn<() => string | null>()
+      .mockReturnValueOnce(null)
+      .mockReturnValue("8.8.4.4");
+    const observer = new NetworkObserver({
+      getSnapshot: () => current,
+      verifyRoute: async () => true,
+      recall,
+      onChanged: () => undefined,
+    });
+    observer.observe(connected);
+    current = { ...connected, trafficBlocked: true };
+    observer.remind();
+    expect(recall).toHaveBeenCalledTimes(1);
+    expect(observer.getState().ip).toBeNull();
+  });
+
   it("is not recalled by a reminder once the route was measured or failed", async () => {
     const f = setup({
       version: 1,

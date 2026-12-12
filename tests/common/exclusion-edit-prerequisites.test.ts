@@ -4,6 +4,7 @@ import { ApiError } from "../../src/core/api/client";
 import { SafetyError } from "../../src/core/background/network-safety";
 import { SiteExclusionController } from "../../src/core/background/site-exclusion-controller";
 import { AppController } from "../../src/core/background/state-machine";
+import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../src/core/shared/config";
 import type { SiteExclusion } from "../../src/core/shared/site-exclusions";
 import {
   emptySiteExclusionRecord,
@@ -169,21 +170,24 @@ function realHarness(platform: Platform, obstacle: Obstacle, record?: SiteExclus
   const policies = new Policies();
   if (record) policies.record = record;
   const h = createHarness({ persisted: authenticatedState() });
-  const proxy = platform === "chromium" ? new ChromiumProxy() : new FirefoxProxy();
-  const safety = platform === "chromium" ? new ChromiumSafety() : new FirefoxSafety();
-  const controller = new AppController({
-    api: h.api,
-    storage: h.storage,
-    identity: h.identity,
-    alarms: h.alarms,
-    securityStorage: h.securityStorage,
-    proxy,
-    safety,
-    siteExclusionStorage: policies,
-    now: () => NOW,
-    onStateChanged: (snapshot) => h.snapshots.push(snapshot),
-  });
-  return { ...h, native, policies, proxy, safety, controller };
+  const worker = () => {
+    const proxy = platform === "chromium" ? new ChromiumProxy() : new FirefoxProxy();
+    const safety = platform === "chromium" ? new ChromiumSafety() : new FirefoxSafety();
+    const controller = new AppController({
+      api: h.api,
+      storage: h.storage,
+      identity: h.identity,
+      alarms: h.alarms,
+      securityStorage: h.securityStorage,
+      proxy,
+      safety,
+      siteExclusionStorage: policies,
+      now: () => NOW,
+      onStateChanged: (snapshot) => h.snapshots.push(snapshot),
+    });
+    return { proxy, safety, controller };
+  };
+  return { ...h, native, policies, ...worker(), restart: () => worker().controller };
 }
 
 /** Nothing of this extension is left in the browser. */
@@ -197,6 +201,56 @@ function expectReleased(h: ReturnType<typeof realHarness>) {
 
 describe("an exclusion change where the blocking route cannot be written", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["firefox", "privacy", "webrtc_control_unavailable"],
+    ["chromium", "privacy", "webrtc_control_unavailable"],
+    ["firefox", "prediction", "traffic_guard_failed"],
+  ] as const)(
+    "refuses a pre-existing %s %s conflict before journaling",
+    async (platform, key, code) => {
+      const h = realHarness(platform, "none");
+      h.native[key].levelOfControl = THEIRS;
+      await h.controller.initialize();
+      expectReleased(h);
+      const before = structuredClone(h.native);
+      const arm = vi.spyOn(h.safety, "setExclusionGuard");
+
+      await expect(h.controller.updateSiteExclusions(0, true, [ENTRY])).rejects.toMatchObject({
+        code,
+      });
+
+      expect(arm).not.toHaveBeenCalled();
+      expect(h.policies.writes).toBe(0);
+      expect(h.native).toEqual(before);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: "disconnected",
+        protectionRequested: false,
+        blockingScope: "none",
+        siteExclusions: { pending: false, error: false },
+      });
+    },
+  );
+
+  it.each(["firefox", "chromium"] as const)(
+    "keeps the guard if %s loses WebRTC after staging",
+    async (platform) => {
+      const h = realHarness(platform, "none");
+      await h.controller.initialize();
+      const write = h.policies.write.bind(h.policies);
+      vi.spyOn(h.policies, "write").mockImplementationOnce(async (record) => {
+        await write(record);
+        h.native.privacy.levelOfControl = THEIRS;
+      });
+      await expect(h.controller.updateSiteExclusions(0, true, [ENTRY])).rejects.toMatchObject({
+        code: "webrtc_control_unavailable",
+      });
+      expect(h.policies.record.pending).toBe(true);
+      expect(h.native.dynamic.some((rule) => rule.id === SAFETY_EXCLUSION_GUARD_ID)).toBe(true);
+      expect(await h.controller.disconnect()).toMatchObject({ ok: true });
+      expectReleased(h);
+    },
+  );
 
   const refused: { platform: Platform; obstacle: Obstacle; level: ProxyControlError["level"] }[] = [
     { platform: "firefox", obstacle: "private windows", level: "private_browsing_required" },
@@ -246,6 +300,162 @@ describe("an exclusion change where the blocking route cannot be written", () =>
     // Nothing was requested: the guards of the transaction are gone with it.
     expectReleased(h);
   });
+});
+
+describe("restarting a disconnected exclusion edit", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function expectDisconnected(h: ReturnType<typeof realHarness>, next: AppController) {
+    await next.initialize();
+    await next.startupConnectionSettled();
+    expect(next.getSnapshot()).toMatchObject({
+      status: "disconnected",
+      autoConnect: false,
+      protectionRequested: false,
+      protected: false,
+      siteExclusions: { pending: false, error: false, applied: { entries: [ENTRY] } },
+    });
+    expect(h.securityStorage.temporaryGuard).toBe(false);
+    expect(h.api.proofs).toHaveLength(0);
+    expectReleased(h);
+  }
+
+  it.each(["firefox", "chromium"] as const)(
+    "keeps the original intent after %s loses and regains WebRTC control",
+    async (platform) => {
+      const h = realHarness(platform, "none");
+      await h.controller.initialize();
+      const write = h.policies.write.bind(h.policies);
+      vi.spyOn(h.policies, "write").mockImplementationOnce(async (record) => {
+        expect(h.securityStorage.temporaryGuard).toBe(true);
+        await write(record);
+        h.native.privacy.levelOfControl = THEIRS;
+      });
+      await expect(h.controller.updateSiteExclusions(0, true, [ENTRY])).rejects.toMatchObject({
+        code: "webrtc_control_unavailable",
+      });
+      const next = h.restart();
+      await next.initialize();
+      expect(h.policies.record.pending).toBe(true);
+      expect(h.securityStorage.state?.protectionRequested).toBe(false);
+      expect(h.securityStorage.temporaryGuard).toBe(true);
+      expect(h.api.proofs).toHaveLength(0);
+      h.native.privacy.levelOfControl = FREE;
+      await expectDisconnected(h, next);
+      await expectDisconnected(h, h.restart());
+    },
+  );
+
+  it.each(["firefox", "chromium"] as const)(
+    "finishes the %s release after a restart between policy commit and proxy release",
+    async (platform) => {
+      const h = realHarness(platform, "none");
+      await h.controller.initialize();
+      const clearing = vi.spyOn(h.proxy, "clear").mockReturnValueOnce(new Promise<void>(() => {}));
+      void h.controller.updateSiteExclusions(0, true, [ENTRY]);
+      await vi.waitFor(() => expect(clearing).toHaveBeenCalledOnce());
+      expect(h.policies.record).toMatchObject({
+        pending: false,
+        saved: { revision: 1, entries: [ENTRY] },
+      });
+      expect(h.securityStorage.temporaryGuard).toBe(true);
+      expect(h.native.dynamic.length).toBeGreaterThan(0);
+      await expectDisconnected(h, h.restart());
+      await expectDisconnected(h, h.restart());
+    },
+  );
+
+  it("marks a recovery begun from a legacy journal before installing its guard", async () => {
+    const h = realHarness("firefox", "foreign WebRTC policy", interrupted());
+    await h.controller.initialize();
+    expect(h.policies.record.pending).toBe(true);
+    expect(h.securityStorage.temporaryGuard).toBe(true);
+    expect(h.securityStorage.state?.protectionRequested).toBe(false);
+    h.native.privacy.levelOfControl = FREE;
+    await expectDisconnected(h, h.restart());
+  });
+
+  it("does not infer a connection if the temporary marker cannot be read at first", async () => {
+    const h = realHarness("firefox", "none");
+    await h.controller.initialize();
+    const clearing = vi.spyOn(h.proxy, "clear").mockReturnValueOnce(new Promise<void>(() => {}));
+    void h.controller.updateSiteExclusions(0, true, [ENTRY]);
+    await vi.waitFor(() => expect(clearing).toHaveBeenCalledOnce());
+    vi.spyOn(h.securityStorage, "readTemporaryGuard").mockRejectedValueOnce(
+      new Error("unavailable"),
+    );
+    const next = h.restart();
+    await next.initialize();
+    expect(next.getSnapshot().error).toBe("storage_unavailable");
+    expect(h.api.proofs).toHaveLength(0);
+    expect(h.securityStorage.state?.protectionRequested).toBe(false);
+    expect(h.securityStorage.temporaryGuard).toBe(true);
+    await expectDisconnected(h, next);
+  });
+
+  it("refuses to stage when the origin of the temporary guard cannot be recorded", async () => {
+    const h = realHarness("chromium", "none");
+    await h.controller.initialize();
+    vi.spyOn(h.securityStorage, "writeTemporaryGuard").mockRejectedValueOnce(new Error("quota"));
+    await expect(h.controller.updateSiteExclusions(0, true, [ENTRY])).rejects.toMatchObject({
+      code: "storage_unavailable",
+    });
+    expect(h.policies.writes).toBe(0);
+    expectReleased(h);
+    await h.controller.updateSiteExclusions(0, true, [ENTRY]);
+    await expectDisconnected(h, h.restart());
+  });
+
+  it("writes a fresh marker if the previous clear was not confirmed", async () => {
+    const h = realHarness("firefox", "none");
+    await h.controller.initialize();
+    const write = h.securityStorage.writeTemporaryGuard.bind(h.securityStorage);
+    const marker = vi
+      .spyOn(h.securityStorage, "writeTemporaryGuard")
+      .mockImplementation(async (armed) => {
+        await write(armed);
+        if (!armed) throw new Error("verification failed");
+      });
+    await h.controller.updateSiteExclusions(0, true, [ENTRY]);
+    expect(h.securityStorage.temporaryGuard).toBe(false);
+    await h.controller.updateSiteExclusions(1, true, [{ ...ENTRY, includeSubdomains: false }]);
+    expect(marker.mock.calls).toEqual([[true], [false], [true], [false]]);
+    expectReleased(h);
+  });
+});
+
+describe("standing allowance and WebRTC at worker startup", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["firefox", "chromium"] as const)(
+    "closes %s before identity lookup when required WebRTC control was lost",
+    async (platform) => {
+      const h = realHarness(platform, "none");
+      expect(await h.controller.connect("frankfurt-01")).toMatchObject({ ok: true });
+      expect(h.controller.getSnapshot().securityPreferences.webRtcProtectionEnabled).toBe(true);
+      expect(h.native.session.some((r) => r.id === 2001)).toBe(true);
+      h.native.privacy = { value: "default", levelOfControl: THEIRS };
+      const next = h.restart();
+      let release!: (value: string) => void;
+      const hold = new Promise<string>((resolve) => {
+        release = resolve;
+      });
+      const read = vi.spyOn(h.identity, "getDeviceId").mockReturnValueOnce(hold);
+      const restore = next.initialize();
+      try {
+        await vi.waitFor(() => expect(read).toHaveBeenCalled());
+        expect(h.native.session.some((r) => r.id === 2001)).toBe(false);
+      } finally {
+        release("browser-device-1");
+        await restore;
+      }
+      expect(next.getSnapshot().protected).toBe(false);
+      expect(h.native.session.some((r) => r.id === 2001)).toBe(false);
+    },
+  );
 });
 
 describe("Disconnect after an exclusion change which could not finish", () => {
@@ -882,5 +1092,94 @@ describe("Retry on a settled exclusion policy", () => {
       pending: false,
       error: false,
     });
+  });
+});
+
+describe("exclusion preflight deadlines", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["firefox", "privacy"],
+    ["chromium", "privacy"],
+    ["firefox", "prediction"],
+    ["firefox", "proxy"],
+    ["chromium", "proxy"],
+    ["firefox", "rules"],
+    ["chromium", "rules"],
+  ] as const)("releases Disconnect after a silent %s %s check", async (platform, check) => {
+    const h = realHarness(platform, "none");
+    expect(await h.controller.connect("frankfurt-01")).toMatchObject({ ok: true });
+    vi.useFakeTimers();
+    let resume!: () => void;
+    const held = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    let started!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const pause = () => {
+      started();
+      return held;
+    };
+    if (check === "proxy") vi.spyOn(h.proxy, "assertControllable").mockImplementationOnce(pause);
+    if (check === "privacy" || check === "prediction") {
+      const setting: { get(details: { incognito?: boolean }): Promise<unknown> } =
+        check === "prediction"
+          ? browser.privacy.network.networkPredictionEnabled
+          : (platform === "chromium" ? chrome : browser).privacy.network.webRTCIPHandlingPolicy;
+      vi.spyOn(setting, "get").mockImplementationOnce(async () => {
+        const answer = structuredClone(h.native[check]);
+        await pause();
+        return answer;
+      });
+    }
+    if (check === "rules") vi.spyOn(h.safety, "validateExclusions").mockImplementationOnce(pause);
+    const refused = expect(h.controller.updateSiteExclusions(0, true, [ENTRY])).rejects.toThrow(
+      "native_read_timeout",
+    );
+    await waiting;
+    const stop = h.controller.disconnect();
+    await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS);
+    await refused;
+    expect(await stop).toMatchObject({ ok: true });
+    expect(h.policies.writes).toBe(0);
+    expectReleased(h);
+
+    // A late positive answer cannot open a transaction behind the completed stop.
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.policies.writes).toBe(0);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "disconnected",
+      siteExclusions: { pending: false, error: false, saved: { revision: 0 } },
+    });
+    expectReleased(h);
+    await h.controller.updateSiteExclusions(0, true, [ENTRY]);
+    expect(h.policies.record).toMatchObject({ pending: false, applied: { entries: [ENTRY] } });
+  });
+
+  it("does not commit a timed-out rule check when disabling exclusions", async () => {
+    const h = realHarness("firefox", "none");
+    await h.controller.initialize();
+    vi.useFakeTimers();
+    let resume!: () => void;
+    const held = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    vi.spyOn(h.safety, "validateExclusions").mockReturnValueOnce(held);
+    const refused = expect(h.controller.updateSiteExclusions(0, false, [ENTRY])).rejects.toThrow(
+      "native_read_timeout",
+    );
+    await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS);
+    await refused;
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.policies.writes).toBe(0);
+    expectReleased(h);
   });
 });

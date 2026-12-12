@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { API_BASE_URL } from "../../core/shared/config";
+import { API_BASE_URL, ROUTE_GUARD_RESTORE_TIMEOUT_MS } from "../../core/shared/config";
 import { normalizeSiteExclusion, type SiteExclusion } from "../../core/shared/site-exclusions";
 import { requestUsesProxy } from "./proxy-controller";
 
@@ -57,7 +57,7 @@ export class PlatformRouteGuard {
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error("route_restore_timeout")),
-            this.dependencies.restoreTimeoutMs ?? 10_000,
+            this.dependencies.restoreTimeoutMs ?? ROUTE_GUARD_RESTORE_TIMEOUT_MS,
           );
         }),
       ]);

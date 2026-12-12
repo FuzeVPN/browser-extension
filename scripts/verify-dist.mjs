@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { createHash } from "node:crypto";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build, runnerImport } from "vite";
-import { assertInsideProject, projectRoot, sourceHashes } from "./validation-common.mjs";
+import {
+  assertInsideProject,
+  canonical,
+  projectRoot,
+  sha256 as digest,
+  sourceHashes,
+} from "./validation-common.mjs";
 import { distributionDirectory, manifestBytes, manifestFor, selectTargets } from "./targets.mjs";
 import { readPublicSources, readPublicTree } from "./public-inputs.mjs";
 
-export const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+export { canonical, digest };
 
 export async function inventory(directory) {
   directory = assertInsideProject(directory);
@@ -29,12 +34,6 @@ export async function inventory(directory) {
     else throw new Error(`Unsupported distribution entry: ${file}`);
   }
   return result;
-}
-
-export function canonical(value) {
-  return JSON.stringify(
-    Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
-  );
 }
 
 export async function verifyDist(target) {

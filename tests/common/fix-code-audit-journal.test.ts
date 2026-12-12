@@ -2,8 +2,16 @@
 
 import type { ConnectionEvent } from "../../src/core/background/connection-journal";
 import type { DiagnosticResponse } from "../../src/core/shared/diagnostics-ui";
+import type { ExtensionResponse as SnapshotResponse } from "../../src/core/shared/messages";
 import type { PersistedState } from "../../src/core/storage/storage";
-import { authenticatedState, createHarness, LOCATIONS, NOW, PROFILE } from "./helpers";
+import {
+  authenticatedState,
+  clearDiagnosticHistory,
+  createHarness,
+  LOCATIONS,
+  NOW,
+  PROFILE,
+} from "./helpers";
 
 const shared = vi.hoisted<{ harness: ReturnType<typeof createHarness> | null }>(() => ({
   harness: null,
@@ -69,10 +77,6 @@ interface JournalResponse {
   ok: boolean;
   error?: string;
   journal?: { schemaVersion: number; events: ConnectionEvent[] };
-}
-interface SnapshotResponse {
-  ok: boolean;
-  snapshot: { profile: { userId: string } | null; error: string | null };
 }
 type MessageListener = (
   message: unknown,
@@ -248,13 +252,14 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
     "does not admit erased %s traces when location preparation completes after clear",
     async (type) => {
       const worker = await startWorker({ session: {}, persisted: ACCOUNT_B });
-      await worker.send({ type: "get_snapshot" });
+      const { snapshot } = await worker.send<SnapshotResponse>({ type: "get_snapshot" });
       await worker.send({ type: "diagnostics_state" });
       if (type !== "connect") {
         expect(
           (
             await worker.send<SnapshotResponse>({
               type: "connect",
+              accountContext: snapshot.accountContext,
               locationId: LOCATIONS[0]!.id,
             })
           ).ok,
@@ -269,10 +274,11 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
         .mockImplementationOnce(() => prepared.promise);
       const pending = worker.send<SnapshotResponse>({
         type,
+        accountContext: snapshot.accountContext,
         ...(type !== "select_automatic_location" ? { locationId: LOCATIONS[1]!.id } : {}),
       });
       await vi.waitFor(() => expect(preparation).toHaveBeenCalled());
-      const cleared = await worker.send<{ ok: boolean }>({ type: "diagnostics_clear_history" });
+      const cleared = await clearDiagnosticHistory(worker);
       expect(cleared.ok).toBe(true);
       prepared.resolve(undefined);
       expect((await pending).ok).toBe(true);
@@ -292,7 +298,7 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
 
   it("does not admit an API failure from a connect erased during worker preparation", async () => {
     const worker = await startWorker({ session: {}, persisted: ACCOUNT_B });
-    await worker.send({ type: "get_snapshot" });
+    const { snapshot } = await worker.send<SnapshotResponse>({ type: "get_snapshot" });
     await worker.send({ type: "diagnostics_state" });
     await settle();
     const { LocationPreferences } = await import("../../src/core/background/location-preferences");
@@ -306,12 +312,11 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
     );
     const connecting = worker.send<SnapshotResponse>({
       type: "connect",
+      accountContext: snapshot.accountContext,
       locationId: LOCATIONS[0]!.id,
     });
     await vi.waitFor(() => expect(preparation).toHaveBeenCalled());
-    expect((await worker.send<{ ok: boolean }>({ type: "diagnostics_clear_history" })).ok).toBe(
-      true,
-    );
+    expect((await clearDiagnosticHistory(worker)).ok).toBe(true);
     prepared.resolve(undefined);
     expect((await connecting).ok).toBe(false);
     const completed = await worker.send<JournalResponse>({ type: "get_connection_journal" });
@@ -320,6 +325,7 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
       (
         await worker.send<SnapshotResponse>({
           type: "connect",
+          accountContext: snapshot.accountContext,
           locationId: LOCATIONS[0]!.id,
         })
       ).ok,
@@ -332,24 +338,23 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
     "keeps an erased %s recorder when preferences finish before the catalog changes",
     async (type) => {
       const worker = await startWorker({ session: {}, persisted: ACCOUNT_B });
-      await worker.send({ type: "get_snapshot" });
+      const { snapshot } = await worker.send<SnapshotResponse>({ type: "get_snapshot" });
       await worker.send({ type: "diagnostics_state" });
       await settle();
       const { LocationPreferences } =
         await import("../../src/core/background/location-preferences");
       const { AppController } = await import("../../src/core/background/state-machine");
       const preferences = deferred<undefined>();
-      const writing = vi
-        .spyOn(LocationPreferences.prototype, "setAutomatic")
+      const preparing = vi
+        .spyOn(LocationPreferences.prototype, "initialize")
         .mockImplementationOnce(() => preferences.promise);
       const selecting = worker.send<SnapshotResponse>({
         type,
+        accountContext: snapshot.accountContext,
         ...(type === "select_location" ? { locationId: LOCATIONS[0]!.id } : {}),
       });
-      await vi.waitFor(() => expect(writing).toHaveBeenCalled());
-      expect((await worker.send<{ ok: boolean }>({ type: "diagnostics_clear_history" })).ok).toBe(
-        true,
-      );
+      await vi.waitFor(() => expect(preparing).toHaveBeenCalled());
+      expect((await clearDiagnosticHistory(worker)).ok).toBe(true);
       const initialized = deferred<undefined>();
       const initialization = vi
         .spyOn(AppController.prototype, "initialize")

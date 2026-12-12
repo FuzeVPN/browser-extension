@@ -47,9 +47,16 @@ async function setup(recorded?: unknown) {
     token: () => `00000000-0000-4000-8000-${String(++tokens).padStart(12, "0")}`,
     now: () => now,
   };
+  const restart = () => {
+    const owner = new PreferenceOwner(options);
+    return {
+      adopt: (id: string) => owner.adopt(id, options),
+      ready: (id: string) => owner.isSettled(id),
+    };
+  };
   return {
-    owner: new PreferenceOwner(options),
-    restart: () => new PreferenceOwner(options),
+    owner: restart(),
+    restart,
     read,
     write,
     resetLocations,
@@ -67,6 +74,31 @@ async function setup(recorded?: unknown) {
 }
 
 describe("the account which owns the preferences kept in the profile", () => {
+  it("rechecks A after a reset failed with B recorded", async () => {
+    const h = await setup();
+    await h.owner.adopt(A);
+    h.resetExclusions.mockRejectedValueOnce(new Error("storage"));
+    await expect(h.owner.adopt(B)).rejects.toThrow("storage");
+    expect(h.owner.ready(A)).toBe(false);
+    h.exclusions.content = "B's choice";
+    await h.owner.adopt(A);
+    expect(h.stored()).toEqual({ owner: h.a });
+    expect(h.exclusions.content).toBe("");
+  });
+
+  it("queues a return to A while B is pending and never trusts B's late result", async () => {
+    const h = await setup();
+    await h.owner.adopt(A);
+    const b = h.owner.adopt(B);
+    const a = h.owner.adopt(A);
+    expect(h.owner.ready(A)).toBe(false);
+    await b;
+    expect(h.owner.ready(B)).toBe(false);
+    await a;
+    expect(h.owner.ready(A)).toBe(true);
+    expect(h.stored()).toEqual({ owner: h.a });
+  });
+
   it("is recorded without a reset when none was recorded before", async () => {
     const h = await setup();
     await h.owner.adopt(A);
@@ -258,12 +290,13 @@ describe("the account which owns the preferences kept in the profile", () => {
       "remaining steps of an earlier format",
       { owner: "a".repeat(64), pending: { locations: true, exclusions: 3 } },
     ],
-  ])("treats %s as no recorded owner", async (_label, recorded) => {
+  ])("resets preferences when the stored owner is invalid (%s)", async (_label, recorded) => {
     const h = await setup(recorded);
     await h.owner.adopt(A);
 
-    expect(h.resetLocations).not.toHaveBeenCalled();
-    expect(h.resetExclusions).not.toHaveBeenCalled();
+    expect(h.resetLocations).toHaveBeenCalledOnce();
+    expect(h.resetExclusions).toHaveBeenCalledOnce();
+    expect(h.exclusions.content).toBe("");
     expect(h.stored()).toEqual({ owner: h.a });
   });
 

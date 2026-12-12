@@ -6,13 +6,20 @@ import { ExtensionWebAuthService } from "../auth/web-auth";
 import { IndexedDbDeviceIdentityService } from "../device/device-identity";
 import {
   isExtensionRequest,
+  requiresAccountContext,
   type ExtensionRequest,
   type CommandResult,
   type ExtensionResponse,
   type StateChangedMessage,
 } from "../shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot, type MachineState } from "../shared/state";
-import { PROXY_AUTH_RESTORE_TIMEOUT_MS, SITE_URLS } from "../shared/config";
+import {
+  PROXY_AUTH_RESTORE_TIMEOUT_MS,
+  ROUTE_GUARD_RESTORE_TIMEOUT_MS,
+  STARTUP_PREFLIGHT_TIMEOUT_MS,
+  SITE_URLS,
+} from "../shared/config";
+import { withReadDeadline } from "../shared/read-deadline";
 import { ExtensionStorageService } from "../storage/storage";
 import { ExtensionAccountSessionStorage } from "../storage/account-session-storage";
 import { AccountSessions, RenewingApi } from "./account-sessions";
@@ -50,8 +57,25 @@ const language = new LanguageController(new ExtensionLanguageStorage(), () =>
 let publicationRequested = false;
 let publicationScheduled = false;
 let locationIntent = 0;
+// Before the controller takes over, a sign-in may still be waiting for its language.
+let cancelLoginPreparation: (() => void) | null = null;
 const snapshotWorkerId = crypto.randomUUID();
 let snapshotRevision = 0;
+let viewOwner: string | null = null;
+let viewGeneration = 0;
+
+function accountContext(snapshot: AppSnapshot): string {
+  const owner = snapshot.profile?.userId ?? null;
+  if (owner !== viewOwner) {
+    viewOwner = owner;
+    viewGeneration++;
+  }
+  return `${snapshotWorkerId}:${String(viewGeneration)}`;
+}
+
+function isCurrentView(message: ExtensionRequest): boolean {
+  return message.accountContext === accountContext(controller.getSnapshot());
+}
 /** Moves whenever something a route decision rests on has changed. */
 let routingRevision = 0;
 /** What the last published state means for routing: its changes move the revision. */
@@ -125,13 +149,20 @@ const controller = new AppController({
       accountSessions.follow(auth?.accessToken ?? null);
     },
   }),
-  accountSessionExpiry: (auth) => accountSessions.expiryOf(auth.accessToken),
+  accountSessions,
   identity: new IndexedDbDeviceIdentityService(),
   proxy,
   alarms: new ExtensionAlarmService(),
   safety,
   securityStorage: new ExtensionSecurityStorage(),
   siteExclusionStorage: new ExtensionSiteExclusionStorage(),
+  preferences: {
+    matches: (userId) => preferenceOwner.matches(userId),
+    invalidate: () => preferenceOwner.invalidate(),
+    ready: (userId) => preferenceOwner.isSettled(userId),
+    adopt: (userId, state, reset) => preferenceOwner.adopt(userId, exclusionReset(state, reset)),
+    selectLocation: (automatic, commit) => locations.select(automatic, commit),
+  },
   cleanupStorage: new ExtensionProxyCleanupStorage(),
   accountCache: new ExtensionAccountCacheStorage(preferenceOwnerDigest),
   now: Date.now,
@@ -147,6 +178,8 @@ const controller = new AppController({
     };
   },
   onDiagnosticAccountChanged: () => {
+    // A replacement session can have the same owner, including A → B → A.
+    viewGeneration++;
     lastConnectionState = "";
     if (diagnosticObserver.current) diagnosticObserver.current.syncAccount(true);
     else connectionJournal.clear();
@@ -185,27 +218,33 @@ const network = new NetworkObserver({
     queuePublication();
   },
 });
-// Read once per worker, before any popup asks: a connection handled first still finds
-// the address of its location.
-void vpnAddresses.initialize().then(() => network.remind());
+// Warm up the optional cache once per worker and retry failed reads on demand.
+// Neither the popup nor an actual measurement waits for a remembered address.
+function loadVpnAddresses(): void {
+  void vpnAddresses.initialize().then(() => network.remind());
+}
+loadVpnAddresses();
 const LOCATION_PREFERENCES_KEY = "fuzevpnLocationPreferences";
 const locations = new LocationPreferences({
   storage: {
     async read() {
-      const stored = await extensionApi.storage.local.get(LOCATION_PREFERENCES_KEY);
+      const stored = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+        wait(extensionApi.storage.local.get(LOCATION_PREFERENCES_KEY)),
+      ).catch(() => {
+        throw new Error("storage_unavailable");
+      });
       const preferences: unknown = stored[LOCATION_PREFERENCES_KEY];
       return preferences;
     },
-    async write(value) {
-      await extensionApi.storage.local.set({ [LOCATION_PREFERENCES_KEY]: value });
+    async write(value, selection) {
+      await extensionApi.storage.local.set({ ...selection, [LOCATION_PREFERENCES_KEY]: value });
     },
   },
   onChanged: queuePublication,
 });
 const PREFERENCE_OWNER_KEY = "fuzevpnPreferenceOwner";
 /** The saved site exclusions, once nothing can change them but a new choice. */
-function settledSiteExclusions() {
-  const { saved, pending } = controller.getSnapshot().siteExclusions;
+function settledSiteExclusions({ saved, pending }: AppSnapshot["siteExclusions"]) {
   // Unread, or changed without the change being applied yet: cancelled, it gives way
   // to what was applied before it.
   if (pending) throw new Error("site_exclusions_unsettled");
@@ -223,7 +262,9 @@ function siteExclusionsMark(saved: ReturnType<typeof settledSiteExclusions>): Pr
 const preferenceOwner = new PreferenceOwner({
   storage: {
     async read() {
-      const stored = await extensionApi.storage.local.get(PREFERENCE_OWNER_KEY);
+      const stored = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+        wait(extensionApi.storage.local.get(PREFERENCE_OWNER_KEY)),
+      );
       const owner: unknown = stored[PREFERENCE_OWNER_KEY];
       return owner;
     },
@@ -233,17 +274,25 @@ const preferenceOwner = new PreferenceOwner({
   },
   digest: preferenceOwnerDigest,
   resetLocations: (token) => locations.reset(token),
-  exclusionsMark: async () => siteExclusionsMark(settledSiteExclusions()),
-  async resetExclusions(mark) {
-    const saved = settledSiteExclusions();
-    // Another content was saved by the account now signed in: it is not the previous
-    // one's. The revision does not tell, which a failed attempt of this reset moves too.
-    if ((await siteExclusionsMark(saved)) !== mark) return;
-    if (!saved.enabled && saved.entries.length === 0) return;
-    // A change made meanwhile is refused by its revision, and the reset tried again.
-    await controller.updateSiteExclusions(saved.revision, false, []);
-  },
 });
+
+function exclusionReset(
+  state: AppSnapshot["siteExclusions"],
+  reset: (revision: number) => Promise<void>,
+) {
+  return {
+    exclusionsMark: async () => siteExclusionsMark(settledSiteExclusions(state)),
+    async resetExclusions(mark: string) {
+      const saved = settledSiteExclusions(state);
+      // Another content was saved by the account now signed in: it is not the previous
+      // one's. The revision does not tell, which a failed attempt of this reset moves too.
+      if ((await siteExclusionsMark(saved)) !== mark) return;
+      if (!saved.enabled && saved.entries.length === 0) return;
+      // A change made meanwhile is refused by its revision, and the reset tried again.
+      await reset(saved.revision);
+    },
+  };
+}
 
 const diagnosticController: Partial<
   Pick<AppController, "getDiagnosticAccount" | "getDiagnosticReadState" | "verifyDiagnosticProxy">
@@ -253,6 +302,7 @@ const diagnostics = new DiagnosticService({
   connectionHistory: {
     initialize: () => connectionJournal.initialize(),
     clear: () => connectionJournal.clear(),
+    confirmPersistence: () => connectionJournal.confirmPersistence(),
     establish: () => connectionJournal.establish(),
     // A restored journal has no trusted owner until account restoration and purge finish.
     count: () =>
@@ -286,8 +336,6 @@ const diagnostics = new DiagnosticService({
 });
 diagnosticObserver.current = diagnostics;
 void diagnostics.initialize().catch(() => undefined);
-// A rotation which a previous worker left unanswered is sent again, unchanged.
-accountSessions.resume();
 
 /** The popup is in the foreground: the access token its account needs next is renewed. */
 function renewAccountSession(): void {
@@ -344,6 +392,18 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
     return true;
   }
   if (!isExtensionRequest(message)) return false;
+  if (requiresAccountContext(message.type) && !isCurrentView(message)) {
+    // Reject before a stale logout can clear the new owner's histories, or a stale
+    // location command can cancel an operation. Never replay a mutation on refresh.
+    const reject = () =>
+      sendResponse({
+        ok: false,
+        superseded: true,
+        snapshot: localizedSnapshot(),
+      } satisfies ExtensionResponse);
+    void controller.ready().then(reject, reject);
+    return true;
+  }
   if (message.type === "logout") diagnostics.syncAccount(true);
   const recordConnection = connectionJournal.capture();
   traceConnectionCommand(message, "start", recordConnection);
@@ -568,6 +628,11 @@ async function handleMessage(
   message: ExtensionRequest,
   recordConnection: (event: ConnectionTrace) => void,
 ): Promise<CommandResult> {
+  if (
+    message.type === "web_login" &&
+    (cancelLoginPreparation || controller.getSnapshot().webLoginPending)
+  )
+    return { ok: false, commandError: "web_login_busy" };
   const changesConnection = [
     "web_login",
     "logout",
@@ -590,24 +655,25 @@ async function handleMessage(
         message.expectedRevision,
         message.enabled,
         message.entries,
+        message.expectedUserId,
       );
       break;
     case "retry_site_exclusions":
-      await controller.retrySiteExclusions();
+      await controller.retrySiteExclusions(message.expectedUserId);
       break;
     case "get_snapshot":
+      loadVpnAddresses();
       await Promise.all([
-        controller.ready(),
+        controller.ready({ retryProfile: true }),
         initializeLanguageForPublication(),
         locations.initialize(),
-        vpnAddresses.initialize(),
       ]);
-      // A route restored before the memory was read gets its address in this reply.
       network.remind();
       renewAccountSession();
       break;
     case "refresh_network":
-      await Promise.all([controller.ready(), vpnAddresses.initialize()]);
+      loadVpnAddresses();
+      await controller.ready();
       network.observe(controller.getSnapshot());
       network.remind();
       // Publish the IP later without holding the command response open.
@@ -618,24 +684,53 @@ async function handleMessage(
       publishSnapshot(controller.getSnapshot());
       break;
     case "cancel_web_login":
+      if (cancelLoginPreparation) {
+        cancelLoginPreparation();
+        return { ok: true };
+      }
+      // An older popup can still show Cancel while the returned code is being exchanged.
+      if (controller.getSnapshot().webLoginFinalizing) return { ok: false, superseded: true };
       return controller.cancelWebLogin();
-    case "web_login":
-      await initializeLanguageForPublication();
+    case "web_login": {
+      const preparation = { cancelled: false };
+      const cancellation = new Promise<void>((resolve) => {
+        cancelLoginPreparation = () => {
+          preparation.cancelled = true;
+          resolve();
+        };
+      });
+      try {
+        await Promise.race([initializeLanguageForPublication(), cancellation]);
+      } finally {
+        cancelLoginPreparation = null;
+      }
+      // Hand over synchronously. A late language read must never release protection
+      // or open a window after a cancellation has been accepted.
+      if (preparation.cancelled) return { ok: false, commandError: "web_login_cancelled" };
       assertLocationIntent(intent);
       return controller.webLogin(message.disconnectFirst, language.getState().effectiveLanguage);
+    }
     case "set_location_favorite":
       await controller.initialize(recordConnection);
+      if (!isCurrentView(message)) return { ok: false, superseded: true };
       if (!controller.getSnapshot().profile) throw new Error("unauthorized");
+      requirePreferences();
       if (message.favorite) assertAvailableLocation(message.locationId, recordConnection);
-      await locations.setFavorite(message.locationId, message.favorite);
+      await locations.setFavorite(message.locationId, message.favorite, () =>
+        isCurrentView(message),
+      );
       break;
     case "select_automatic_location": {
       await prepareLocationAction(intent, recordConnection);
-      await locations.setAutomatic(true);
-      assertLocationIntent(intent);
+      if (!isCurrentView(message)) return { ok: false, superseded: true };
       const snapshot = controller.getSnapshot();
+      if (snapshot.protected) {
+        await locations.setAutomatic(true, () => isCurrentView(message));
+        assertLocationIntent(intent);
+        if (!isCurrentView(message)) return { ok: false, superseded: true };
+        return controller.connect(null, recordConnection);
+      }
       const recommended = locations.getState(snapshot.locations).recommendedLocationId;
-      if (snapshot.protected) return controller.connect(null, recordConnection);
       if (!recommended) {
         recordConnection({
           event: "failure",
@@ -647,24 +742,26 @@ async function handleMessage(
         });
         throw new Error("invalid_location");
       }
-      return controller.selectLocation(recommended, recordConnection);
+      return controller.selectLocation(recommended, recordConnection, true);
     }
     case "select_location":
       await prepareLocationAction(intent, recordConnection);
+      if (!isCurrentView(message)) return { ok: false, superseded: true };
       assertAvailableLocation(message.locationId, recordConnection);
-      await locations.setAutomatic(false);
-      assertLocationIntent(intent);
-      return controller.selectLocation(message.locationId, recordConnection);
+      return controller.selectLocation(message.locationId, recordConnection, false);
     case "connect": {
       await prepareLocationAction(intent, recordConnection);
+      if (!isCurrentView(message)) return { ok: false, superseded: true };
       const state = locations.getState(controller.getSnapshot().locations);
       return controller.connect(state.automatic ? null : message.locationId, recordConnection);
     }
     case "change_location":
       await prepareLocationAction(intent, recordConnection);
+      if (!isCurrentView(message)) return { ok: false, superseded: true };
       assertAvailableLocation(message.locationId, recordConnection);
-      await locations.setAutomatic(false);
+      await locations.setAutomatic(false, () => isCurrentView(message));
       assertLocationIntent(intent);
+      if (!isCurrentView(message)) return { ok: false, superseded: true };
       return controller.changeLocation(message.locationId, recordConnection);
     case "disconnect":
       return controller.disconnect();
@@ -701,7 +798,11 @@ async function handleMessage(
 function messageFailure(error: unknown): CommandResult {
   if (error instanceof Error) {
     if (error.message === "location_selection_superseded") return { ok: false, superseded: true };
-    if (error.message === "unauthorized" || error.message === "invalid_location")
+    if (
+      error.message === "unauthorized" ||
+      error.message === "invalid_location" ||
+      error.message === "storage_unavailable"
+    )
       return { ok: false, commandError: error.message };
   }
   return failedCommand(error);
@@ -728,6 +829,13 @@ async function prepareLocationAction(
   if (controller.getSnapshot().locations.length === 0) await controller.startupConnectionSettled();
   assertLocationIntent(intent);
   if (!controller.getSnapshot().profile) throw new Error("unauthorized");
+  requirePreferences();
+}
+
+function requirePreferences(): void {
+  const userId = controller.getSnapshot().profile?.userId;
+  if (!userId) throw new Error("unauthorized");
+  if (!preferenceOwner.isSettled(userId)) throw new Error("storage_unavailable");
 }
 
 function assertLocationIntent(intent: number): void {
@@ -802,12 +910,27 @@ function traceConnectionCommand(
 
 function localizedSnapshot(): AppSnapshot {
   const snapshot = controller.getSnapshot();
+  const ready = snapshot.profile && preferenceOwner.isSettled(snapshot.profile.userId);
   return {
     ...snapshot,
     ...language.getState(),
     snapshotVersion: { workerId: snapshotWorkerId, revision: ++snapshotRevision },
+    accountContext: accountContext(snapshot),
     network: network.getState(),
-    locationPreferences: locations.getState(snapshot.locations),
+    siteExclusions:
+      ready || !snapshot.profile
+        ? snapshot.siteExclusions
+        : {
+            ...EMPTY_SNAPSHOT.siteExclusions,
+            pending: snapshot.siteExclusions.pending,
+            error: true,
+            ...(snapshot.siteExclusions.recoveryNotice
+              ? { recoveryNotice: snapshot.siteExclusions.recoveryNotice }
+              : {}),
+          },
+    locationPreferences: ready
+      ? locations.getState(snapshot.locations)
+      : EMPTY_SNAPSHOT.locationPreferences,
   };
 }
 
@@ -832,6 +955,7 @@ function recordConnectionState(snapshot: AppSnapshot): void {
 }
 
 function publishSnapshot(snapshot: AppSnapshot): void {
+  accountContext(snapshot);
   // First, and whatever follows fails: a route decision must not outlive this state.
   noteRouting(snapshot);
   try {
@@ -839,8 +963,6 @@ function publishSnapshot(snapshot: AppSnapshot): void {
   } catch {
     /* A failing history observer cannot interrupt state publication. */
   }
-  // Preferences kept in the profile follow the account: another one starts from defaults.
-  if (snapshot.profile) void preferenceOwner.adopt(snapshot.profile.userId).catch(() => undefined);
   recordConnectionState(snapshot);
   try {
     diagnosticObserver.current?.syncAccount();
@@ -849,31 +971,36 @@ function publishSnapshot(snapshot: AppSnapshot): void {
     /* Diagnostics cannot interrupt state publication. */
   }
   network.observe(snapshot);
-  if (snapshot.protected && snapshot.activeLocationId && snapshot.status === "connected") {
+  if (
+    snapshot.profile &&
+    preferenceOwner.isSettled(snapshot.profile.userId) &&
+    snapshot.protected &&
+    snapshot.activeLocationId &&
+    snapshot.status === "connected"
+  ) {
     void locations.recordConnected(snapshot.activeLocationId).catch(() => undefined);
   }
   queuePublication();
 }
 
-async function readRouteGuardState(): Promise<RouteGuardState> {
-  await controller.ready();
-  // A request which arrives while the connection of a start-up is being made is held
-  // for it, within the deadline of the guard, and then leaves through the VPN: the tabs
-  // which a browser restores are not failed for arriving a moment too early.
-  await controller.startupConnectionSettled();
-  const memo = routeGuardMemo;
-  if (memo?.state.isCurrent() && performance.now() - memo.readAt < ROUTE_GUARD_MEMO_MS)
-    return memo.state;
+function readRouteGuardState(): Promise<RouteGuardState> {
   // Requests which arrive together share one read. One begun before a change answers a
   // state which is no longer current: its callers read again.
-  routeGuardRead ??= computeRouteGuardState()
-    .then((state) => {
-      routeGuardMemo = { state, readAt: performance.now() };
-      return state;
-    })
-    .finally(() => {
-      routeGuardRead = null;
-    });
+  // The per-request timer alone cannot release a stuck shared read. Only a result
+  // that won this race may fill the memo, even if a later read finished first.
+  routeGuardRead ??= withReadDeadline(ROUTE_GUARD_RESTORE_TIMEOUT_MS, async (wait) => {
+    await wait(controller.ready());
+    // Let tabs restored at startup wait for the connection within this same deadline.
+    await wait(controller.startupConnectionSettled());
+    const memo = routeGuardMemo;
+    if (memo?.state.isCurrent() && performance.now() - memo.readAt < ROUTE_GUARD_MEMO_MS)
+      return memo.state;
+    const state = await wait(computeRouteGuardState());
+    routeGuardMemo = { state, readAt: performance.now() };
+    return state;
+  }).finally(() => {
+    routeGuardRead = null;
+  });
   return routeGuardRead;
 }
 

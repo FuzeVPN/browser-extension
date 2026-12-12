@@ -52,10 +52,14 @@ export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState 
     value.workerId.length > 200 ||
     !integer(value.revision) ||
     (value.accountEpoch !== undefined && !integer(value.accountEpoch)) ||
+    (value.ownerEpoch !== undefined && !integer(value.ownerEpoch)) ||
+    (value.historyClearPending !== undefined && typeof value.historyClearPending !== "boolean") ||
     !isLanguagePreference(value.language) ||
     value.language === "auto" ||
     typeof value.signedIn !== "boolean" ||
     typeof value.autoReporting !== "boolean" ||
+    (value.autoReportingUnavailable !== undefined &&
+      typeof value.autoReportingUnavailable !== "boolean") ||
     typeof value.preparing !== "boolean" ||
     !integer(value.historyCount, 200) ||
     (value.connectionHistoryCount !== undefined && !integer(value.connectionHistoryCount, 200)) ||
@@ -105,6 +109,18 @@ export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState 
   });
 }
 
+// A history reset advances accountEpoch, but leaves the owner of the view unchanged.
+// Older workers only expose accountEpoch, so retain their stricter boundary.
+function sameOwner(current: DiagnosticUiState | null, next: DiagnosticUiState): boolean {
+  return (
+    current !== null &&
+    current.workerId === next.workerId &&
+    current.signedIn === next.signedIn &&
+    current.ownerEpoch === next.ownerEpoch &&
+    (current.ownerEpoch !== undefined || current.accountEpoch === next.accountEpoch)
+  );
+}
+
 /** Isolated from the popup's VPN request/error handling. */
 export class DiagnosticConnection {
   state: DiagnosticUiState | null = null;
@@ -114,6 +130,7 @@ export class DiagnosticConnection {
   private readonly retiredWorkers = new Set<string>();
   private accountBoundary = 0;
   private actionGeneration = 0;
+  private refreshGeneration = 0;
 
   constructor(
     private readonly changed: () => void,
@@ -148,11 +165,7 @@ export class DiagnosticConnection {
       if (this.retiredWorkers.has(next.workerId)) return false;
       if (this.state) this.retiredWorkers.add(this.state.workerId);
     }
-    if (
-      this.state?.workerId !== next.workerId ||
-      this.state.signedIn !== next.signedIn ||
-      this.state.accountEpoch !== next.accountEpoch
-    ) {
+    if (!sameOwner(this.state, next)) {
       this.accountBoundary += 1;
       if (this.state) this.error = null;
     }
@@ -172,7 +185,7 @@ export class DiagnosticConnection {
     const context = this.state;
     const boundary = this.accountBoundary;
     if (!this.available || !context?.signedIn) return null;
-    const bound = this.bindConsentContext(request, context);
+    const bound = this.bindContext(request, context);
     if (!bound) return null;
     // Invoked synchronously in the user gesture; no prior permission lookup or await.
     const granted = await requestConsent();
@@ -200,18 +213,35 @@ export class DiagnosticConnection {
   async request(request: DiagnosticRequest): Promise<DiagnosticResponse | null> {
     const generation = ++this.actionGeneration;
     const errorGeneration = this.errorGeneration;
-    const bound = this.bindConsentContext(request, this.state);
+    const bound = this.bindContext(request, this.state);
     return bound ? this.transmit(bound, generation, errorGeneration) : null;
   }
 
-  private bindConsentContext(
+  /** Automatic reads update state and content without acknowledging a user's command. */
+  refresh(
+    request: Extract<DiagnosticRequest, { type: "diagnostics_state" | "diagnostics_report" }>,
+  ): Promise<DiagnosticResponse | null> {
+    return this.transmit(
+      request,
+      this.actionGeneration,
+      this.errorGeneration,
+      ++this.refreshGeneration,
+    );
+  }
+
+  private bindContext(
     request: DiagnosticRequest,
     context: DiagnosticUiState | null,
   ): DiagnosticWorkerRequest | null {
-    if (request.type !== "diagnostics_set_auto" && request.type !== "diagnostics_send")
+    const clearing = request.type === "diagnostics_clear_history";
+    if (request.type !== "diagnostics_set_auto" && request.type !== "diagnostics_send" && !clearing)
       return request;
-    if (!this.available || !context?.signedIn || context.accountEpoch === undefined) {
-      this.error = "session_required";
+    if (
+      !this.available ||
+      context?.accountEpoch === undefined ||
+      (!clearing && !context.signedIn)
+    ) {
+      this.error = clearing ? "invalid_report" : "session_required";
       this.changed();
       return null;
     }
@@ -222,10 +252,14 @@ export class DiagnosticConnection {
     request: DiagnosticWorkerRequest,
     generation: number,
     errorGeneration: number,
+    refresh?: number,
   ): Promise<DiagnosticResponse | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const previous = this.state;
     const boundary = this.accountBoundary;
+    const allowHistoryReset =
+      request.type === "diagnostics_clear_history" ||
+      (request.type === "diagnostics_set_auto" && !request.enabled);
     try {
       const response: unknown = await Promise.race([
         this.send(request),
@@ -253,10 +287,7 @@ export class DiagnosticConnection {
       )
         return null;
       const sameContext = (state: DiagnosticUiState | null) =>
-        state !== null &&
-        state.workerId === next.workerId &&
-        state.accountEpoch === next.accountEpoch &&
-        state.signedIn === next.signedIn;
+        sameOwner(state, next) && (allowHistoryReset || state?.accountEpoch === next.accountEpoch);
       const currentContext = previous
         ? boundary === this.accountBoundary && sameContext(previous) && sameContext(this.state)
         : !this.state || sameContext(this.state);
@@ -266,22 +297,56 @@ export class DiagnosticConnection {
         generation === this.actionGeneration &&
         errorGeneration === this.errorGeneration &&
         currentContext
-      )
-        this.error = response.ok
-          ? null
-          : ((response.error as DiagnosticUiError | undefined) ?? "unavailable");
+      ) {
+        if (refresh === undefined) {
+          // A temporarily unreadable setting is shown directly from the state.
+          // The next successful broadcast must be able to remove this warning.
+          const unknownSetting =
+            request.type === "diagnostics_state" &&
+            next.autoReportingUnavailable &&
+            response.error === "storage_unavailable";
+          this.error =
+            response.ok || unknownSetting
+              ? null
+              : ((response.error as DiagnosticUiError | undefined) ?? "unavailable");
+        } else if (!this.available && this.error === "unavailable") {
+          this.currentError = null;
+        }
+      }
       this.accept(next);
+      // A page can outlive its worker. Its old consent may not be replayed,
+      // but the user needs to know to confirm the setting again. A more recent
+      // action or a newer error still owns the feedback.
+      if (
+        (request.type === "diagnostics_set_auto" ||
+          request.type === "diagnostics_send" ||
+          request.type === "diagnostics_clear_history") &&
+        !response.ok &&
+        response.error === "invalid_report" &&
+        (request.workerId !== next.workerId || request.type === "diagnostics_clear_history") &&
+        generation === this.actionGeneration &&
+        sameContext(this.state) &&
+        this.error === null
+      )
+        this.error = "invalid_report";
       this.changed();
       return response as unknown as DiagnosticResponse;
     } catch {
       if (
         generation !== this.actionGeneration ||
         errorGeneration !== this.errorGeneration ||
-        boundary !== this.accountBoundary
+        boundary !== this.accountBoundary ||
+        (!allowHistoryReset && previous?.accountEpoch !== this.state?.accountEpoch) ||
+        (refresh !== undefined &&
+          (refresh !== this.refreshGeneration ||
+            this.error !== null ||
+            (request.type === "diagnostics_report" &&
+              !this.state?.reports.some((item) => item.id === request.reportId))))
       )
         return null;
       this.available = false;
-      this.error = "unavailable";
+      if (refresh !== undefined) this.currentError = "unavailable";
+      else this.error = "unavailable";
       this.changed();
       return null;
     } finally {
@@ -296,6 +361,9 @@ export function diagnosticErrorKey(error: DiagnosticUiError): string {
   if (error === "consent_required") return "diagnosticsConsent";
   if (error === "data_collection_required") return "diagnosticsDataCollectionRequired";
   if (error === "queue_full") return "diagnosticsQueueFull";
+  // This generic message asks the user to check their settings and try again.
+  if (error === "invalid_report" || error === "storage_unavailable")
+    return "siteExclusionsSaveError";
   if (["not_found", "content_unavailable", "expired"].includes(error))
     return "diagnosticsContentUnavailable";
   return "diagnosticsFailure";

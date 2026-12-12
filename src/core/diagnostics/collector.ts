@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { detectBrowserEnvironment } from "../shared/browser-environment";
+import { withReadDeadline } from "../shared/read-deadline";
 import { extensionApi } from "@platform/bridge";
 import type { AppSnapshot } from "../shared/state";
 import type { SecurityStatus } from "../shared/security";
@@ -18,6 +19,9 @@ import {
   type DiagnosticSnapshot,
   type FirefoxDiagnosticDetails,
 } from "../shared/diagnostic-report";
+
+// Two parallel-read batches plus the 8 s probe fit inside the client's 15 s deadline.
+const NATIVE_BATCH_MS = 2_000;
 
 export interface DiagnosticReadModel {
   snapshot: AppSnapshot;
@@ -144,12 +148,16 @@ export async function collectDiagnostic(
 ): Promise<DiagnosticReport> {
   const started = dependencies.now();
   const initial = dependencies.read();
-  const [guardResult, webRtcResult, controlResult, proxyResult] = await Promise.allSettled([
-    dependencies.inspectSafety(),
-    dependencies.inspectWebRtc(),
-    dependencies.getProxyControl(),
-    dependencies.verifyProxy(),
-  ]);
+  const [guardResult, webRtcResult, controlResult, proxyResult] = await withReadDeadline(
+    NATIVE_BATCH_MS,
+    (wait) =>
+      Promise.allSettled([
+        wait(Promise.resolve().then(() => dependencies.inspectSafety())),
+        wait(Promise.resolve().then(() => dependencies.inspectWebRtc())),
+        wait(Promise.resolve().then(() => dependencies.getProxyControl())),
+        wait(Promise.resolve().then(() => dependencies.verifyProxy())),
+      ]),
+  );
   const checks: DiagnosticCheck[] = [];
   const snapshot: DiagnosticSnapshot = {};
   const details: FirefoxDiagnosticDetails = {};
@@ -315,15 +323,21 @@ function duration(value: number): number | undefined {
 }
 
 export async function diagnosticEnvironment(): Promise<DiagnosticEnvironment> {
-  const browserEnvironment = await detectBrowserEnvironment();
+  const [browserResult, platformResult] = await withReadDeadline(NATIVE_BATCH_MS, (wait) =>
+    Promise.allSettled([
+      wait(detectBrowserEnvironment()),
+      wait(Promise.resolve().then(() => extensionApi.runtime.getPlatformInfo())),
+    ]),
+  );
+  const browserEnvironment = browserResult.status === "fulfilled" ? browserResult.value : null;
   const environment: DiagnosticEnvironment = {
-    browser_name: browserEnvironment.browserName,
-    ...(browserEnvironment.browserVersion
+    browser_name: browserEnvironment?.browserName ?? "unknown",
+    ...(browserEnvironment?.browserVersion
       ? { browser_version: browserEnvironment.browserVersion }
       : {}),
   };
-  try {
-    const platform = await extensionApi.runtime.getPlatformInfo();
+  const platform = platformResult.status === "fulfilled" ? platformResult.value : null;
+  if (platform) {
     const systems: Record<string, NonNullable<DiagnosticEnvironment["os_family"]>> = {
       win: "windows",
       mac: "macos",
@@ -339,8 +353,6 @@ export async function diagnosticEnvironment(): Promise<DiagnosticEnvironment> {
       arm64: "arm64",
     };
     environment.architecture = architectures[platform.arch] ?? "unknown";
-  } catch {
-    /* Optional environment data remains absent. */
   }
   return environment;
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { ApiError, NetworkError } from "../../src/core/api/client";
+import { ApiClient, ApiError, NetworkError } from "../../src/core/api/client";
 import { AppController } from "../../src/core/background/state-machine";
 import { ALARM_RECONNECT, ALARM_REFRESH } from "../../src/core/shared/config";
 import { authenticatedState, createHarness, NOW, PROFILE, proxySession } from "./helpers";
@@ -86,6 +86,43 @@ describe("automatic device recovery", () => {
     expect(h.controller.getSnapshot().error).toBe("proxy_unavailable");
   });
 
+  it.each([
+    ["an invalid display date", "old-device"],
+    ["an unreadable identifier", null],
+  ])("keeps the existing identity after not_found and %s", async (_reason, deviceId) => {
+    const h = await staleDevice("not_found");
+    const transport = vi.fn(async () =>
+      Response.json({
+        limit: 1,
+        devices: [
+          {
+            device_id: deviceId,
+            name: "Browser",
+            kind: "browser_extension",
+            profiles: [],
+            created_at: null,
+          },
+        ],
+      }),
+    );
+    const client = new ApiClient(transport, "https://api.example.invalid");
+    vi.spyOn(h.api, "getDevices").mockImplementation(() => client.getDevices("test"));
+    h.api.enrollError = new ApiError("device_limit", 409);
+
+    expect(await h.controller.connect("frankfurt-01")).toEqual({
+      ok: false,
+      commandError: "proxy_unavailable",
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(h.identity.deviceId).toBe("old-device");
+    expect(h.identity.keyGenerations).toBe(1);
+    expect(h.api.enrollCalls).toBe(0);
+    expect(await h.identity.getRecovery(PROFILE.userId)).toEqual({
+      pending: false,
+      exhausted: false,
+    });
+  });
+
   it("preserves identity and reports the network problem when missing-device verification fails", async () => {
     const h = await staleDevice("not_found");
     vi.spyOn(h.api, "getDevices").mockRejectedValue(new NetworkError("network"));
@@ -93,6 +130,14 @@ describe("automatic device recovery", () => {
     expect(h.identity.deviceId).toBe("old-device");
     expect(h.api.enrollCalls).toBe(0);
     expect(h.controller.getSnapshot().error).toBe("network_error");
+  });
+
+  it("can establish absence when only another device's display data is unavailable", async () => {
+    const h = await staleDevice("not_found");
+    h.api.devices = { limit: 2, devices: [], omittedDeviceIds: ["another-device"] };
+    expect(await h.controller.connect("frankfurt-01")).toEqual({ ok: true });
+    expect(h.identity.deviceId).toBe("browser-device-1");
+    expect(h.api.enrollCalls).toBe(1);
   });
 
   it("retains one replacement key after a lost enrollment response, including across worker restart", async () => {

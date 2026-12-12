@@ -3,6 +3,7 @@
 import type { Location } from "../api/types";
 import type { LocationPreferencesState } from "../shared/location-preferences";
 import type { NetworkObservation } from "../shared/network";
+import type { LocalCommit } from "../storage/storage";
 
 const MAX_FAVORITES = 100;
 const MAX_RECENT = 5;
@@ -26,7 +27,7 @@ interface StoredLocationPreferences {
 interface LocationPreferencesOptions {
   storage: {
     read(): Promise<unknown>;
-    write(value: StoredLocationPreferences): Promise<void>;
+    write(value: StoredLocationPreferences, selection?: Record<string, unknown>): Promise<void>;
   };
   onChanged(): void;
   now?: () => number;
@@ -99,8 +100,9 @@ export class LocationPreferences {
     };
   }
 
-  setFavorite(locationId: string, favorite: boolean): Promise<void> {
+  setFavorite(locationId: string, favorite: boolean, stillCurrent = () => true): Promise<void> {
     return this.update((current) => {
+      if (!stillCurrent()) throw new Error("location_selection_superseded");
       assertLocationId(locationId);
       if (typeof favorite !== "boolean") throw new Error("invalid_location_preference");
       if (current.favoriteIds.includes(locationId) === favorite) return current;
@@ -115,11 +117,34 @@ export class LocationPreferences {
     });
   }
 
-  setAutomatic(automatic: boolean): Promise<void> {
+  setAutomatic(automatic: boolean, stillCurrent = () => true): Promise<void> {
     return this.update((current) => {
+      if (!stillCurrent()) throw new Error("location_selection_superseded");
       if (typeof automatic !== "boolean") throw new Error("invalid_location_preference");
       return { ...current, automatic };
     });
+  }
+
+  /**
+   * Serialize the disconnected selection with favourites, recents and account resets.
+   * Even an unchanged mode can have a new target. The controller publishes the pair.
+   */
+  select(
+    automatic: boolean,
+    commit: (save: LocalCommit, restore: LocalCommit) => Promise<void>,
+  ): Promise<void> {
+    const pending = this.changes.then(async () => {
+      await this.initialize();
+      const previous = this.state;
+      const next = { ...previous, automatic };
+      await commit(
+        (entries) => this.options.storage.write(next, entries),
+        (entries) => this.options.storage.write(previous, entries),
+      );
+      this.state = next;
+    });
+    this.changes = pending.catch(() => undefined);
+    return pending;
   }
 
   /**

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { AppErrorCode, MachineState } from "../shared/state";
+import { withReadDeadline } from "../shared/read-deadline";
 
 const ACTIONS = [
   "connect",
@@ -94,6 +95,7 @@ export interface ConnectionEvent extends ConnectionTrace {
 const LIMIT = 200;
 const WINDOW_MS = 600_000;
 const MAX_SEQUENCE = 1_000_000_000;
+const RESTORE_TIMEOUT_MS = 1_000;
 
 /** Local, bounded observations only. Storage failures never reach VPN operations. */
 export class ConnectionJournal {
@@ -177,6 +179,15 @@ export class ConnectionJournal {
     this.changed();
   }
 
+  /** Automatic recording is best effort. A user-initiated purge needs a durable result. */
+  async confirmPersistence(): Promise<void> {
+    const revision = this.revision;
+    if (!this.initialized) await this.ready;
+    await this.writes;
+    // A coalesced write may include later events but still confirm the requested purge.
+    if (this.persistedRevision < revision) throw new Error("journal_write_unconfirmed");
+  }
+
   /**
    * Starts the history of the owner which a worker has just established. What storage
    * restored is dropped, as nothing says whose it was. What this worker has recorded
@@ -213,7 +224,9 @@ export class ConnectionJournal {
 
   private async restore(): Promise<void> {
     try {
-      const stored = await this.options.storage.read();
+      const stored = await withReadDeadline(RESTORE_TIMEOUT_MS, (wait) =>
+        wait(this.options.storage.read()),
+      );
       if (!this.cleared && Array.isArray(stored)) {
         const now = this.options.now();
         for (const candidate of stored.slice(-LIMIT) as unknown[]) {

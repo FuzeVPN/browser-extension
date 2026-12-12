@@ -113,7 +113,7 @@ function setup(initial = state()) {
     EMPTY_SNAPSHOT,
     expandedLocationCountries: new Set(),
     expandedLocationCities: new Set(),
-    elements: { confirmationDialog: { close: vi.fn() } },
+    elements: { confirmationDialog: { close: vi.fn() }, devicesDialog: { open: false } },
     extensionApi: {
       runtime: {
         sendMessage: vi.fn((message: ExtensionRequest) => {

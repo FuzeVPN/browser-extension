@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { expandAllLocations } from "./browser-location-ui.mjs";
@@ -140,7 +141,7 @@ function record(name) {
 
 async function command(page, request) {
   if (request.type === "web_login") await installSyntheticWebAuth(context);
-  const response = await page.evaluate((value) => chrome.runtime.sendMessage(value), request);
+  const response = await sendChromiumCommand(page, request);
   assert.equal(response?.ok, true, `Command failed: ${request.type}`);
   return response.snapshot;
 }
@@ -917,9 +918,7 @@ try {
     };
   });
   try {
-    const pendingAutomatic = page.evaluate(() =>
-      chrome.runtime.sendMessage({ type: "select_automatic_location" }),
-    );
+    const pendingAutomatic = sendChromiumCommand(page, { type: "select_automatic_location" });
     await withTimeout(
       worker.evaluate(() => globalThis.experienceStorageArrived),
       "Automatic preference storage did not start",

@@ -42,13 +42,27 @@ const STATE: DiagnosticUiState = {
 
 /** The diagnostics control of the popup, against a worker which may not answer. */
 function setup() {
-  const worker = { reachable: false, requests: [] as string[] };
+  const worker = { reachable: false, requests: [] as string[], state: STATE };
   const send = async (request: DiagnosticWorkerRequest) => {
     worker.requests.push(request.type);
     if (!worker.reachable) throw new Error("message channel closed");
-    return { diagnosticsVersion: 1, ok: true, state: STATE };
+    if (worker.state.autoReportingUnavailable)
+      return {
+        diagnosticsVersion: 1,
+        ok: false,
+        error: "storage_unavailable",
+        state: worker.state,
+      };
+    return { diagnosticsVersion: 1, ok: true, state: worker.state };
   };
-  const toggle = { checked: false, disabled: true };
+  const attributes = new Map<string, string>();
+  const toggle = {
+    checked: false,
+    disabled: true,
+    indeterminate: false,
+    getAttribute: (name: string) => attributes.get(name) ?? null,
+    setAttribute: vi.fn((name: string, value: string) => attributes.set(name, value)),
+  };
   const error = { hidden: true, textContent: "" };
   const hiddenClass = (node: { hidden: boolean }) => ({
     toggle: (_name: string, force: boolean) => {
@@ -83,6 +97,11 @@ function setup() {
   return {
     subject,
     worker,
+    toggle,
+    accountRequired,
+    publish(state: DiagnosticUiState) {
+      context.diagnostics.receive({ type: "diagnostics_changed", state });
+    },
     settle,
     document: context.document,
     shown: () => ({
@@ -93,6 +112,57 @@ function setup() {
 }
 
 describe("the automatic-reporting control of a popup opened while the worker starts", () => {
+  it("only describes the login requirement while signed out", () => {
+    const { publish, toggle, accountRequired } = setup();
+    publish(STATE);
+    expect(accountRequired.hidden).toBe(true);
+    expect(toggle.setAttribute).toHaveBeenLastCalledWith(
+      "aria-describedby",
+      "diagnosticsAutoHelp diagnosticsError",
+    );
+    publish(STATE);
+    expect(toggle.setAttribute).toHaveBeenCalledOnce();
+    publish({ ...STATE, revision: 2, signedIn: false, autoReporting: false });
+    expect(accountRequired.hidden).toBe(false);
+    expect(toggle.setAttribute).toHaveBeenLastCalledWith(
+      "aria-describedby",
+      "diagnosticsAutoHelp diagnosticsAccountRequired diagnosticsError",
+    );
+  });
+
+  it("clears an unavailable-choice warning when a broadcast recovers the choice", async () => {
+    const { subject, publish, worker, toggle, shown, settle } = setup();
+    worker.state = { ...STATE, autoReporting: false, autoReportingUnavailable: true };
+    worker.reachable = true;
+    subject.refreshDiagnosticsState();
+    await settle();
+    expect(toggle.indeterminate).toBe(true);
+    expect(shown().error).toBe(diagnosticErrorKey("storage_unavailable"));
+    publish({ ...STATE, revision: 2 });
+    expect(toggle.indeterminate).toBe(false);
+    expect(toggle.checked).toBe(true);
+    expect(shown()).toEqual({ toggleDisabled: false, error: null });
+  });
+
+  it("shows an unreadable choice as unknown and polls until the saved choice returns", async () => {
+    const { subject, publish, worker, toggle, shown, settle } = setup();
+    publish({ ...STATE, autoReporting: false, autoReportingUnavailable: true });
+    expect(toggle.indeterminate).toBe(true);
+    expect(shown()).toEqual({
+      toggleDisabled: true,
+      error: diagnosticErrorKey("storage_unavailable"),
+    });
+    worker.state = { ...STATE, revision: 2 };
+    worker.reachable = true;
+    subject.pollVisiblePopup();
+    await settle();
+    expect(toggle.indeterminate).toBe(false);
+    expect(toggle.checked).toBe(true);
+    expect(shown()).toEqual({ toggleDisabled: false, error: null });
+    subject.pollVisiblePopup();
+    expect(worker.requests).toEqual(["diagnostics_state"]);
+  });
+
   it("is disabled, with its reason, after the first read found no worker", async () => {
     const { subject, worker, settle, shown } = setup();
     subject.refreshDiagnosticsState();

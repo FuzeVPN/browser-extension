@@ -371,6 +371,26 @@ describe("the failure of a device deletion in the devices dialog", () => {
     expect(shownFailure()).toBe(FAILURE);
   });
 
+  it.each(["refusal", "success"])("survives overlapping deletions, %s first", async (first) => {
+    const { subject, pressDelete, answer, shownFailure, sent } = setup();
+    await pressDelete(LAPTOP);
+    await pressDelete(PHONE);
+    expect(sent).toEqual([remove(LAPTOP), remove(PHONE)]);
+    const refuse = () => answer(remove(LAPTOP), refused, FAILED);
+    const succeed = () =>
+      answer(remove(PHONE), { ok: true }, { devices: [CURRENT, LAPTOP], error: null });
+    if (first === "refusal") {
+      await refuse();
+      expect(shownFailure()).toBe(FAILURE);
+      await succeed();
+    } else {
+      await succeed();
+      await refuse();
+    }
+    expect(subject.snapshot.devices).toEqual([CURRENT, LAPTOP]);
+    expect(shownFailure()).toBe(FAILURE);
+  });
+
   it("is said once when two deletions are refused for the same reason", async () => {
     const { pressDelete, answer, shownFailure } = setup();
     await pressDelete(LAPTOP);

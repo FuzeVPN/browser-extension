@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -261,7 +262,7 @@ async function verify() {
   await popup.goto(`chrome-extension://${worker.url().split("/")[2]}/popup/popup.html`);
   async function message(request) {
     if (request.type === "web_login") await installSyntheticWebAuth(context);
-    const response = await popup.evaluate((value) => chrome.runtime.sendMessage(value), request);
+    const response = await sendChromiumCommand(popup, request);
     assert(response?.ok, JSON.stringify(response));
     return response.snapshot;
   }

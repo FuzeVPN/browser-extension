@@ -202,4 +202,60 @@ export async function firefoxProxyConflictCheck({
   assert.equal(after.why, false);
   assert.equal(after.open, false);
   record("Firefox: the other extension removed, the retry of the warning resumes the protection");
+
+  assert.equal((await send({ type: "disconnect" })).ok, true);
+  for (const [key, value, error] of [
+    ["webRTCIPHandlingPolicy", "proxy_only", "webrtc_control_unavailable"],
+    ["networkPredictionEnabled", false, "traffic_guard_failed"],
+  ]) {
+    const id = key.toLowerCase() + "@validation.invalid";
+    const directory = join(output, key);
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      join(directory, "manifest.json"),
+      JSON.stringify({
+        manifest_version: 2,
+        name: "Privacy rival (validation fixture)",
+        version: "1.0",
+        browser_specific_settings: { gecko: { id } },
+        permissions: ["privacy"],
+        background: { scripts: ["background.js"] },
+      }),
+    );
+    await writeFile(
+      join(directory, "background.js"),
+      `browser.privacy.network.${key}.set({value:${JSON.stringify(value)}});\n`,
+    );
+    assert.equal(await driver.installAddon(directory, true), id);
+    await waitFor(
+      () =>
+        driver.executeAsyncScript(
+          "const done=arguments[arguments.length-1];browser.privacy.network[arguments[0]].get({}).then(result=>done(result.levelOfControl));",
+          key,
+        ),
+      (level) => level === "controlled_by_other_extensions",
+      `Firefox rival holds ${key}`,
+    );
+    const before = (await snapshot()).siteExclusions;
+    const change = await send({
+      type: "update_site_exclusions",
+      expectedRevision: before.saved.revision,
+      enabled: true,
+      entries: [{ domain: "excluded.example.com", includeSubdomains: true }],
+    });
+    assert.equal(change.ok, false);
+    assert.equal(change.commandError, error);
+    assert.deepEqual(change.snapshot.siteExclusions, before);
+    assert.equal(change.snapshot.blockingScope, "none");
+    const released = await driver.executeAsyncScript(
+      `const done=arguments[arguments.length-1];
+       Promise.all([browser.proxy.settings.get({}),browser.declarativeNetRequest.getDynamicRules(),browser.declarativeNetRequest.getSessionRules()])
+        .then(([proxy,dynamic,session])=>done(proxy.levelOfControl==="controllable_by_this_extension" && !dynamic.length && !session.length));`,
+    );
+    assert.equal(released, true);
+    await driver.uninstallAddon(id);
+    record(
+      `Firefox: a rival holding ${key} prevents an exclusion change without blocking the browser`,
+    );
+  }
 }

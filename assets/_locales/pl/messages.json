@@ -495,7 +495,7 @@
     "message": "Wyjątki wyłączone"
   },
   "siteExclusionsSummary": {
-    "message": "$1 witryn poza VPN"
+    "message": "Witryny poza VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Stosowanie wyjątków…"

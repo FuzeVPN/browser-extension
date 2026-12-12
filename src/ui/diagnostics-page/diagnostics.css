@@ -597,6 +597,13 @@ select {
   background: #f3efe6;
 }
 
+.auto-check input:indeterminate::before {
+  inset-inline-start: 9px;
+  top: 7px;
+  height: 4px;
+  border-radius: 2px;
+}
+
 .account-notice {
   padding: 12px 14px;
   border: 1px solid var(--line);

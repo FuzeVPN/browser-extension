@@ -140,7 +140,9 @@ await context.route("**/*", async (route) => {
 await context.exposeBinding("diagnosticFixtureRequest", async (_source, request) => {
   requests.push(clone(request));
   if (legacy) return undefined;
-  if (["diagnostics_set_auto", "diagnostics_send"].includes(request.type)) {
+  if (
+    ["diagnostics_set_auto", "diagnostics_send", "diagnostics_clear_history"].includes(request.type)
+  ) {
     assert.equal(request.workerId, state.workerId, "Consent must target the current worker");
     assert.equal(
       request.accountEpoch,
@@ -192,6 +194,7 @@ await context.exposeBinding("diagnosticFixtureRequest", async (_source, request)
       else error = "session_required";
       break;
     case "diagnostics_clear_history":
+      assert.deepEqual(Object.keys(request).sort(), ["accountEpoch", "type", "workerId"]);
       state.historyCount = 0;
       state.connectionHistoryCount = 0;
       break;
@@ -374,9 +377,14 @@ try {
   await page.screenshot({ path: join(output, "diagnostics-privacy-fr.png"), fullPage: true });
   assert.equal(await page.locator("#autoReporting").isChecked(), false);
   assert.equal(await page.locator("#autoReporting").isDisabled(), true);
+  assert.equal(
+    await page.locator("#autoReporting").getAttribute("aria-describedby"),
+    "autoHelp accountRequired",
+  );
   await page.locator("#runButton").click();
   await reportLoaded(page);
   const anonymousId = state.reports[0].id;
+  assert.equal(requests.filter((request) => request.type === "diagnostics_report").length, 1);
   assert.equal(await page.locator("#checkList li").count(), 3);
   assert.equal(await page.locator("#sendConsent").isChecked(), false);
   assert.equal(await page.locator("#sendButton").isDisabled(), true);
@@ -395,7 +403,22 @@ try {
     "Without an account: local report, check summary and validated Blob export; no sending or opt-in",
   );
 
-  await publish({ signedIn: true });
+  await publish({ signedIn: true, autoReportingUnavailable: true });
+  assert.equal(
+    await page.locator("#autoReporting").getAttribute("aria-describedby"),
+    "autoHelp pageError",
+  );
+  assert.equal(await page.locator("#autoReporting").isDisabled(), true);
+  assert.equal(await page.locator("#autoReporting").evaluate((input) => input.indeterminate), true);
+  assert.equal(await page.locator("#pageError").isVisible(), true);
+  assert.equal(await page.locator("#reloadButton").isVisible(), true);
+  await publish({ autoReportingUnavailable: false });
+  assert.equal(await page.locator("#autoReporting").getAttribute("aria-describedby"), "autoHelp");
+  assert.equal(
+    await page.locator("#autoReporting").evaluate((input) => input.indeterminate),
+    false,
+  );
+  assert.equal(await page.locator("#pageError").isVisible(), false);
   await page.locator("#autoReporting").check();
   await page.waitForFunction(
     () =>
@@ -417,6 +440,8 @@ try {
     signedInId,
   );
   await reportLoaded(page);
+  assert.equal(new Set(await page.locator("#reportSelect option").allTextContents()).size, 2);
+  assert.ok((await page.locator("#reportSummary").textContent()).includes(signedInId.slice(-8)));
   await page.locator("#sendConsent").check();
   await page.locator("#reportSelect").selectOption(anonymousId);
   await reportLoaded(page);

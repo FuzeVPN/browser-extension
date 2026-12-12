@@ -107,6 +107,8 @@ describe("an automatic-reporting opt-out while storage is failing", () => {
 
     // The worker stops; the next one starts from storage alone, at the retry deadline.
     f.state.now = f.retryAt;
+    await f.delivery.pump();
+    expect(f.fetcher).not.toHaveBeenCalled();
     const restarted = new DiagnosticDelivery(f.options);
     await restarted.pump();
     expect({

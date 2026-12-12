@@ -219,7 +219,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 const base = process.env.CHROME_VALIDATION_ROOT;
 const { inventory, canonical, digest } = await import(pathToFileURL(resolve(base, "scripts/verify-dist.mjs")));
-const { fileHashes, sourceHashes, assertInsideProject } = await import(pathToFileURL(resolve(base, "scripts/validation-common.mjs")));
+const { fileHashes, sourceHashes, inventorySha256, assertInsideProject } = await import(pathToFileURL(resolve(base, "scripts/validation-common.mjs")));
 const { publishArchive, verifyArchive } = await import(pathToFileURL(resolve(base, "scripts/package.mjs")));
 const { readZip } = await import(pathToFileURL(resolve(base, "scripts/zip.mjs")));
 const assets = resolve(base, "assets");
@@ -233,6 +233,17 @@ assert.equal(files.__proto__, digest("ROOT\\n"));
 assert.equal(files["nested/__proto__"], digest("NESTED\\n"));
 assert.equal(canonical(files), canonical(fileHashes(assets)));
 assert.equal(sourceHashes()["src/__proto__"], digest("SOURCE\\n"));
+// Native inventory traversal visits the nested directory before nested.txt.
+// Full-path ordering places the dot before the slash, even across locales.
+fs.writeFileSync(resolve(assets, "nested.txt"), "PEER\\n");
+for (const tree of [fileHashes(assets), sourceHashes()]) {
+  const reversed = Object.fromEntries(Object.entries(tree).reverse());
+  const expected = digest(canonical(tree));
+  assert.equal(inventorySha256(tree), expected);
+  assert.equal(inventorySha256(reversed), expected);
+  assert.notEqual(inventorySha256({...tree, changed:"file"}), expected);
+}
+assert.equal(inventorySha256(fileHashes(assets)), digest(canonical(await inventory(assets))));
 const entries = Object.keys(files).map(name => [name, fs.readFileSync(resolve(assets, name))]);
 const published = await publishArchive({directory: resolve(base, "releases"), name: "synthetic.zip", entries, expected: files});
 assert.equal(published.preserved, false);

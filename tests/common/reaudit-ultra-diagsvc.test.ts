@@ -196,7 +196,13 @@ describe("a successful history clear durably resets repeated-error counters", ()
       if (DIAGNOSTIC_DRAFTS_KEY in value) throw new Error("synthetic-storage-failure");
       await write(value);
     });
-    expect(await f.service.handle({ type: "diagnostics_clear_history" })).toMatchObject({
+    expect(
+      await f.service.handle({
+        type: "diagnostics_clear_history",
+        workerId: f.service.state().workerId,
+        accountEpoch: f.service.state().accountEpoch,
+      }),
+    ).toMatchObject({
       ok: true,
       state: { historyCount: 0 },
     });
@@ -263,7 +269,9 @@ describe("an automatic opt-in covers only incidents counted under it", () => {
     f.service.record("connect", { ok: false, commandError: "unknown_error" });
     await entered.promise;
     const off = f.requestAuto(false);
-    await vi.waitFor(() => expect(f.service.state().autoReporting).toBe(false));
+    await vi.waitFor(() => expect(f.service.delivery.allowsAutomatic(OWNER)).toBe(false));
+    // The lock still holds the durable write. The UI shows the last saved choice.
+    expect(f.service.state().autoReporting).toBe(true);
     const on = f.requestAuto(true);
     release.resolve(undefined);
     expect(await off).toMatchObject({ ok: true });

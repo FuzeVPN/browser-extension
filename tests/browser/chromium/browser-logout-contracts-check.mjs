@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
@@ -85,7 +86,7 @@ async function command(page, value) {
   let timer;
   try {
     return await Promise.race([
-      page.evaluate((request) => chrome.runtime.sendMessage(request), value),
+      sendChromiumCommand(page, value),
       new Promise((_, reject) => {
         timer = setTimeout(
           () => reject(new Error(`Worker command timed out: ${value.type}`)),
@@ -676,6 +677,19 @@ try {
     { message: "Another account kept the previous account's exclusions or favourites" },
   );
   assert.notEqual(successor.profile.userId, owner.profile.userId);
+  assert.equal(typeof owner.accountContext, "string");
+  assert.notEqual(successor.accountContext, owner.accountContext);
+  // The commands of a page which missed the account change must leave its successor intact.
+  for (const stale of [
+    { type: "set_location_favorite", locationId: location.id, favorite: true },
+    { type: "logout" },
+  ]) {
+    const rejected = await command(page, { ...stale, accountContext: owner.accountContext });
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.superseded, true);
+    assert.equal(rejected.snapshot.profile?.userId, successor.profile.userId);
+    assert.deepEqual(rejected.snapshot.locationPreferences.favoriteIds, []);
+  }
   assert.equal(successor.siteExclusions.saved.enabled, false);
   assert.equal(successor.siteExclusions.error, false);
   assert.deepEqual(successor.locationPreferences.recentIds, []);

@@ -207,7 +207,7 @@
     "message": "Verificați-vă adresa de e-mail înainte de a activa protecția."
   },
   "errorVerificationCooldown": {
-    "message": "Un nou e-mail poate fi solicitat în $1 secunde."
+    "message": "Un nou e-mail poate fi solicitat în $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Vă rugăm să așteptați înainte de a solicita un alt e-mail."
@@ -495,7 +495,7 @@
     "message": "Excepțiile sunt dezactivate"
   },
   "siteExclusionsSummary": {
-    "message": "$1 site-uri în afara VPN"
+    "message": "Site-uri în afara VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Se aplică excepții..."
@@ -519,7 +519,7 @@
     "message": "Limita de 100 de locații a fost atinsă. Eliminați un site pentru a adăuga altul."
   },
   "statusProtectedExceptions": {
-    "message": "VPN activă · $1 excepții"
+    "message": "VPN activă · Excepții ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Doar site-urile excluse rămân accesibile"
@@ -606,7 +606,7 @@
     "message": "Istoricul tehnic rămâne local: până la 200 de evenimente în fiecare jurnal, pe durata a 10 minute, chiar și fără trimitere automată. Nu conține istoricul de navigare și se șterge manual, la închiderea browserului sau la schimbarea contului."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 evenimente tehnice locale"
+    "message": "Evenimente tehnice locale ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Exportă jurnalul de conexiune"

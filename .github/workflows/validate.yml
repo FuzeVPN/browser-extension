@@ -34,15 +34,19 @@ jobs:
         run: npm ci
       - name: Audit public Git inputs and history
         run: npm run audit:publication
+      - name: Check release inventory against the Git index
+        run: node scripts/release-inputs.mjs --check
       - name: Validate and build Chrome, Edge and Firefox
         run: npm run validate
+      - name: Verify the native suite inputs without launching browsers
+        run: node scripts/validate-browser.mjs --verify-only
       - name: Audit development dependencies
         run: npm run audit:dependencies
       - name: Package all targets and sources
         run: npm run package
       - name: Reconstruct from the source archive
         run: npm run verify:sources
-      - name: Save validated packages
+      - name: Save candidate packages pending native qualification
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzevpn-extensions-${{ github.sha }}

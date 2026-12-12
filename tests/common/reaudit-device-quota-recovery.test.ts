@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { ApiError, NetworkError } from "../../src/core/api/client";
-import { AUTH, authenticatedState, createHarness, PROFILE } from "./helpers";
+import { AppController } from "../../src/core/background/state-machine";
+import { AUTH, authenticatedState, createHarness, NOW, PROFILE } from "./helpers";
 
 const REMOTE_DEVICE = {
   deviceId: "remote-device",
@@ -60,6 +61,81 @@ async function pendingDeletion(revoked: boolean) {
 }
 
 describe("quota recovery after a confirmed remote-device deletion", () => {
+  it.each([false, true])(
+    "remembers why retries stopped across restart and a failed DELETE (revoked=%s)",
+    async (revoked) => {
+      const h = await blockedByQuota(revoked);
+      const next = new AppController({
+        api: h.api,
+        storage: h.storage,
+        identity: h.identity,
+        proxy: h.proxy,
+        alarms: h.alarms,
+        safety: h.safety,
+        securityStorage: h.securityStorage,
+        now: () => NOW,
+        onStateChanged: (snapshot) => h.snapshots.push(snapshot),
+      });
+      await next.initialize();
+      await next.startupConnectionSettled();
+      expect(await next.refreshDevices()).toEqual({ ok: true });
+      expect(next.getSnapshot().error).toBe(revoked ? "device_revoked_limit" : "device_limit");
+      vi.spyOn(h.api, "deleteDevice").mockRejectedValueOnce(new NetworkError("network"));
+      expect(await next.deleteDevice(REMOTE_DEVICE.deviceId)).toMatchObject({
+        commandError: "network_error",
+      });
+      const before = h.api.enrollCalls;
+      expect(await next.deleteDevice(REMOTE_DEVICE.deviceId)).toEqual({ ok: true });
+      expect(h.api.enrollCalls).toBe(before + 1);
+      expect(next.getSnapshot()).toMatchObject({
+        error: null,
+        protected: true,
+        trafficBlocked: false,
+        nextRetryAt: null,
+      });
+    },
+  );
+
+  it("counts a confirmed enrollment immediately and ignores a pre-enrollment device list", async () => {
+    const h = await blockedByQuota(false);
+    h.api.devices.limit = 1;
+    const entered = deferred<undefined>();
+    const release = deferred<undefined>();
+    const enroll = h.api.enrollBrowserDevice.bind(h.api);
+    vi.spyOn(h.api, "enrollBrowserDevice").mockImplementation(async (...args) => {
+      entered.resolve(undefined);
+      await release.promise;
+      const enrolled = await enroll(...args);
+      h.api.devices.devices.push({ ...enrolled, profiles: [] });
+      return enrolled;
+    });
+    const deleting = h.controller.deleteDevice(REMOTE_DEVICE.deviceId);
+    await entered.promise;
+    const oldList = deferred<typeof h.api.devices>();
+    const read = deferred<undefined>();
+    vi.spyOn(h.api, "getDevices").mockImplementationOnce(() => {
+      read.resolve(undefined);
+      return oldList.promise;
+    });
+    const refreshing = h.controller.refreshDevices();
+    await read.promise;
+    release.resolve(undefined);
+    expect(await deleting).toEqual({ ok: true });
+    const updated = {
+      currentDeviceId: h.identity.deviceId,
+      deviceLimit: 1,
+      devices: h.api.devices.devices,
+      protected: true,
+    };
+    expect(updated.devices).toHaveLength(1);
+    expect(h.controller.getSnapshot()).toMatchObject(updated);
+    oldList.resolve({ limit: 1, devices: [] });
+    await expect(refreshing).resolves.toEqual({ ok: false, superseded: true });
+    expect(h.controller.getSnapshot()).toMatchObject(updated);
+    expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+    expect(h.controller.getSnapshot()).toMatchObject(updated);
+  });
+
   it.each([false, true])(
     "resumes once even when the follow-up device list fails (revoked=%s)",
     async (revoked) => {

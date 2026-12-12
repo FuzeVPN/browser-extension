@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
   cp,
   lstat,
@@ -24,6 +25,12 @@ const cache = join(root, "audit/local/fixes-2026-10-19/build_supply_chain/pipeli
 const PIPELINE_TIMEOUT = 180_000;
 let fixture: string;
 let project: string;
+function git(...args: string[]) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  execFileSync("git", args, { cwd: project, env, windowsHide: true, stdio: "pipe" });
+}
 let releaseHashes = new Map<string, string>();
 function run(script: string, args: string[] = [], env: NodeJS.ProcessEnv = {}) {
   const result = spawnSync(process.execPath, [join(project, script), ...args], {
@@ -74,6 +81,14 @@ beforeAll(async () => {
     join(root, "tests/reconstruction/verify-source-rebuild.mjs"),
     join(project, "tests/reconstruction/verify-source-rebuild.mjs"),
   );
+  // Generate the fixture's reviewed inventory, then keep the project Git-free
+  // for every build, reconstruction and repackaging assertion below.
+  git("init", "--initial-branch=main");
+  git("add", ".");
+  const generated = run("scripts/release-inputs.mjs", ["--write"]);
+  expect(generated.status, generated.output).toBe(0);
+  expect(run("scripts/release-inputs.mjs", ["--check"]).status).toBe(0);
+  await rename(join(project, ".git"), join(fixture, "saved-git"));
   const result = run("scripts/build.mjs");
   if (result.status !== 0) throw new Error(`Synthetic fixture build failed: ${result.output}`);
   const { version } = JSON.parse(await readFile(join(project, "package.json"), "utf8")) as {
@@ -89,6 +104,46 @@ afterAll(async () => {
 }, PIPELINE_TIMEOUT);
 
 describe("exact publication pipeline rejects unsafe inputs before writing artifacts", () => {
+  it.each(["assets/Thumbs.db", "docs/notes-personnelles.txt"])(
+    "rejects ignored or unreviewed local file %s in both package types",
+    async (name) => {
+      const path = join(project, name);
+      await writeFile(path, "Synthetic local file");
+      try {
+        for (const script of ["scripts/package.mjs", "scripts/package-source.mjs"]) {
+          const result = run(script);
+          expect(result.status).toBe(1);
+          expect(result.output).toContain(name);
+        }
+        expect(await archives()).toEqual([]);
+      } finally {
+        await unlink(path);
+      }
+    },
+    PIPELINE_TIMEOUT,
+  );
+
+  it(
+    "checks source correspondence before native tooling even at the same version",
+    async () => {
+      const clean = run("scripts/validate-browser.mjs", ["--verify-only"]);
+      expect(clean.status, clean.output).toBe(0);
+      const path = join(project, "src/core/background/service-worker.ts");
+      const original = await readFile(path);
+      try {
+        await writeFile(path, 'console.log("Changed synthetic worker");\n');
+        for (const target of ["chrome", "edge", "firefox"]) {
+          const result = run("scripts/validate-browser.mjs", [target]);
+          expect(result.status).toBe(1);
+          expect(result.output).toContain(`Stale or unexpected ${target} files`);
+        }
+      } finally {
+        await writeFile(path, original);
+      }
+    },
+    PIPELINE_TIMEOUT,
+  );
+
   it(
     "rejects private assets before build, dist audit and the first installable ZIP",
     async () => {
@@ -193,6 +248,87 @@ describe("exact publication pipeline rejects unsafe inputs before writing artifa
         await unlink(output);
         await rename(saved, output);
       }
+    },
+    PIPELINE_TIMEOUT,
+  );
+
+  it(
+    "publishes nothing when the final browser has a stale worker at the same version",
+    async () => {
+      const path = join(project, "dist/firefox/background/service-worker.js");
+      const original = await readFile(path);
+      const directory = join(project, "releases");
+      await mkdir(directory, { recursive: true });
+      const previous = await readdir(directory);
+      try {
+        await writeFile(path, "\n// stale\n", { flag: "a" });
+        const result = run("scripts/package.mjs");
+        expect(result.status).toBe(1);
+        expect(result.output).toContain("Stale or unexpected firefox files");
+        expect(await readdir(directory)).toEqual(previous);
+      } finally {
+        await writeFile(path, original);
+      }
+    },
+    PIPELINE_TIMEOUT,
+  );
+
+  it(
+    "checks existing source artifacts before publishing any installable in the complete batch",
+    async () => {
+      const directory = join(project, "releases");
+      await mkdir(directory, { recursive: true });
+      const { version } = JSON.parse(await readFile(join(project, "package.json"), "utf8")) as {
+        version: string;
+      };
+      const incomplete = join(directory, `fuzevpn-extensions-v${version}-sources.sha256`);
+      await writeFile(incomplete, "preserve", { flag: "wx" });
+      try {
+        const previous = await readdir(directory);
+        const result = run("scripts/package.mjs", ["--all"]);
+        expect(result.status).toBe(1);
+        expect(result.output).toContain("Incomplete existing release");
+        expect(await readdir(directory)).toEqual(previous);
+        expect(await readFile(incomplete, "utf8")).toBe("preserve");
+      } finally {
+        await unlink(incomplete);
+      }
+    },
+    PIPELINE_TIMEOUT,
+  );
+
+  it(
+    "blocks both packaging commands while a publisher is alive and recovers after abrupt exit",
+    async () => {
+      const holder = spawn(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          `import { withPackageLock } from "./scripts/package.mjs";
+           await withPackageLock(async () => {
+             process.send("locked");
+             await new Promise(resolve => process.once("disconnect", resolve));
+           });`,
+        ],
+        { cwd: project, windowsHide: true, stdio: ["ignore", "ignore", "inherit", "ipc"] },
+      );
+      const closed = once(holder, "close");
+      try {
+        const ready: unknown[] = await Promise.race([once(holder, "message"), closed]);
+        expect(ready[0]).toBe("locked");
+        for (const script of ["scripts/package.mjs", "scripts/package-source.mjs"]) {
+          const result = run(script);
+          expect(result.status).toBe(1);
+          expect(result.output).toContain("Packaging is already running");
+        }
+      } finally {
+        holder.kill("SIGKILL");
+        await closed;
+      }
+      const retry = run("scripts/package.mjs", ["--all"]);
+      expect(retry.status, retry.output).toBe(0);
+      expect(await archives()).toHaveLength(5);
     },
     PIPELINE_TIMEOUT,
   );

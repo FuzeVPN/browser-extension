@@ -2,9 +2,17 @@
 
 import type { ConnectionEvent } from "../../src/core/background/connection-journal";
 import type { DiagnosticResponse } from "../../src/core/shared/diagnostics-ui";
+import type { ExtensionResponse as SnapshotResponse } from "../../src/core/shared/messages";
 import type { PersistedState } from "../../src/core/storage/storage";
 import { EMPTY_PERSISTED_STATE } from "../../src/core/storage/storage";
-import { authenticatedState, createHarness, LOCATIONS, NOW, PROFILE } from "./helpers";
+import {
+  authenticatedState,
+  clearDiagnosticHistory,
+  createHarness,
+  LOCATIONS,
+  NOW,
+  PROFILE,
+} from "./helpers";
 
 const shared = vi.hoisted<{ harness: ReturnType<typeof createHarness> | null }>(() => ({
   harness: null,
@@ -70,10 +78,6 @@ interface JournalResponse {
   ok: boolean;
   error?: string;
   journal?: { schemaVersion: number; events: ConnectionEvent[] };
-}
-interface SnapshotResponse {
-  ok: boolean;
-  snapshot: { profile: { userId: string } | null; error: string | null };
 }
 type MessageListener = (
   message: unknown,
@@ -339,7 +343,7 @@ describe("journal exports wait for an established account owner in the real work
 
   it("drops erased operation traces through the worker but records a new refresh with the same operation ID", async () => {
     const worker = await startWorker({ session: {}, persisted: ACCOUNT_B });
-    await worker.send({ type: "get_snapshot" });
+    const { snapshot } = await worker.send<SnapshotResponse>({ type: "get_snapshot" });
     await worker.send({ type: "diagnostics_state" });
     const catalog = deferred<typeof LOCATIONS>();
     const request = vi
@@ -347,10 +351,11 @@ describe("journal exports wait for an established account owner in the real work
       .mockReturnValueOnce(catalog.promise);
     const connecting = worker.send<SnapshotResponse>({
       type: "connect",
+      accountContext: snapshot.accountContext,
       locationId: LOCATIONS[0]!.id,
     });
     await vi.waitFor(() => expect(request).toHaveBeenCalled());
-    const cleared = await worker.send<{ ok: boolean }>({ type: "diagnostics_clear_history" });
+    const cleared = await clearDiagnosticHistory(worker);
     catalog.resolve(LOCATIONS);
     expect(cleared.ok).toBe(true);
     expect((await connecting).ok).toBe(true);
@@ -368,7 +373,7 @@ describe("journal exports wait for an established account owner in the real work
     expect(completed.journal?.events).toContainEqual(
       expect.objectContaining({ event: "state", status: "connected" }),
     );
-    await worker.send({ type: "diagnostics_clear_history" });
+    expect((await clearDiagnosticHistory(worker)).ok).toBe(true);
     expect((await worker.send<SnapshotResponse>({ type: "refresh_locations" })).ok).toBe(true);
     const refreshed = await worker.send<JournalResponse>({ type: "get_connection_journal" });
     expect(refreshed.journal?.events).toContainEqual(

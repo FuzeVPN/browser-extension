@@ -207,7 +207,7 @@
     "message": "Emeza aderesi ya imeri yawe mbere yo gutangiza uburinzi."
   },
   "errorVerificationCooldown": {
-    "message": "Imeri nshya ishobora gusabwa nyuma y'amasegonda $1."
+    "message": "Igihe gisigaye ngo usabe imeri nshya (mu masegonda) · $1"
   },
   "error_verification_email_cooldown": {
     "message": "Tegereza gato mbere yo gusaba indi imeri."

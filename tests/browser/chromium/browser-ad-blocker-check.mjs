@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 import { installSyntheticWebAuth, assertSyntheticTokenRequest } from "./synthetic-web-auth.mjs";
@@ -64,7 +65,7 @@ async function reply(route, status, body, headers = {}) {
 }
 async function command(page, request) {
   if (request.type === "web_login") await installSyntheticWebAuth(context);
-  return page.evaluate((value) => chrome.runtime.sendMessage(value), request);
+  return sendChromiumCommand(page, request);
 }
 async function snapshot(page) {
   return (await command(page, { type: "get_snapshot" })).snapshot;

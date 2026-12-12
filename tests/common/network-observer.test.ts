@@ -789,6 +789,77 @@ describe("network observation", () => {
     expect(f.observer.getState().status).toBe("ready");
   });
 
+  it.each([-2, 2])(
+    "keeps provider delays despite a %i-hour wall clock correction",
+    async (hours) => {
+      vi.useFakeTimers();
+      const start = Date.parse("2026-12-12T15:00:00Z");
+      vi.setSystemTime(start);
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        new Response("", {
+          status: 429,
+          headers: { "retry-after": new Date(start + 60_000).toUTCString() },
+        }),
+      );
+      fetcher.mockResolvedValueOnce(
+        new Response("", { status: 429, headers: { "retry-after": "30" } }),
+      );
+      fetcher.mockImplementation(async (url) =>
+        url === FALLBACK ? new Response("8.8.8.8\n") : ipResponse("8.8.4.4"),
+      );
+      const observer = new NetworkObserver({
+        getSnapshot: () => ({ ...EMPTY_SNAPSHOT, status: "disconnected" }),
+        verifyRoute: async () => true,
+        fetch: fetcher,
+        useFallback: true,
+        onChanged() {},
+      });
+      await observer.refresh();
+      expect(observer.getState()).toMatchObject({ status: "unavailable", checkedAt: start });
+      const corrected = start + hours * 3_600_000;
+      vi.setSystemTime(corrected);
+      await observer.refresh();
+      await vi.advanceTimersByTimeAsync(29_999);
+      await observer.refresh();
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await observer.refresh();
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual([PRIMARY, FALLBACK, FALLBACK]);
+      expect(observer.getState()).toMatchObject({ status: "ready", checkedAt: corrected + 30_000 });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await observer.refresh();
+      expect(fetcher.mock.calls.at(-1)?.[0]).toBe(PRIMARY);
+      expect(observer.getState()).toMatchObject({ status: "ready", checkedAt: corrected + 60_000 });
+    },
+  );
+
+  it("uses elapsed time for ordinary failure and success caches", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error("offline"));
+    fetcher.mockImplementation(async () => ipResponse("8.8.8.8"));
+    const observer = new NetworkObserver({
+      getSnapshot: () => ({ ...EMPTY_SNAPSHOT, status: "disconnected" }),
+      verifyRoute: async () => true,
+      fetch: fetcher,
+      onChanged() {},
+    });
+    await observer.refresh();
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await vi.advanceTimersByTimeAsync(4_999);
+    await observer.refresh();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await observer.refresh();
+    expect(observer.getState().status).toBe("ready");
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await vi.advanceTimersByTimeAsync(29_999);
+    await observer.refresh();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await observer.refresh();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
   it.each([
     ["ipv4.icanhazip.com", false, true, "vpn", false],
     ["icanhazip.com", true, true, "vpn", false],

@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
@@ -95,7 +96,7 @@ function record(name) {
 
 async function command(page, value) {
   if (value.type === "web_login") await installSyntheticWebAuth(context);
-  return page.evaluate((request) => chrome.runtime.sendMessage(request), value);
+  return sendChromiumCommand(page, value);
 }
 
 async function rendered(page) {

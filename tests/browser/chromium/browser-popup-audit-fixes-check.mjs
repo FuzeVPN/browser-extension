@@ -1080,6 +1080,9 @@ try {
   );
   const slow = await startView(page);
   await page.screenshot({ animations: "disabled", path: join(output, "first-read-slow.png") });
+  await page.locator("#settingsButton").click();
+  assert.equal(await page.locator("#accountSettings").isVisible(), false);
+  assert.equal(await page.locator("#logoutButton").isVisible(), false);
   assert.deepEqual(
     {
       waiting: slow.waiting,
@@ -1091,6 +1094,9 @@ try {
     { waiting: true, welcome: false, signInForm: false, mainView: false, failure: null },
   );
   await page.evaluate(() => window.fixture.held());
+  await page.locator("#accountSettings").waitFor({ state: "visible" });
+  await page.waitForFunction(() => window.fixture.commands.includes("refresh_ad_blocking"));
+  await page.locator("#closeSettingsButton").click();
   await page.waitForFunction(protectedStatus, catalog.statusProtected.message);
   assert.equal((await startView(page)).waiting, false);
   report.checks.push({
@@ -2481,12 +2487,14 @@ try {
     [
       {
         type: "update_site_exclusions",
+        expectedUserId: "synthetic",
         expectedRevision: 0,
         enabled: true,
         entries: [{ domain: "example.com", includeSubdomains: true }],
       },
       {
         type: "update_site_exclusions",
+        expectedUserId: "synthetic",
         expectedRevision: 0,
         enabled: true,
         entries: [{ domain: "example.com", includeSubdomains: true }],

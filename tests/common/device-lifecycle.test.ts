@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { ApiError, NetworkError } from "../../src/core/api/client";
-import { authenticatedState, createHarness, PROFILE } from "./helpers";
+import { AppController } from "../../src/core/background/state-machine";
+import { authenticatedState, createHarness, NOW, PROFILE } from "./helpers";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -13,7 +14,162 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const CURRENT = {
+  deviceId: "current-A",
+  name: "Browser A",
+  kind: "browser_extension",
+  profiles: [],
+  createdAt: "2026-08-26T12:00:00Z",
+};
+
+async function withListedDevice() {
+  const h = createHarness({ persisted: authenticatedState() });
+  h.identity.deviceId = CURRENT.deviceId;
+  h.api.devices = { limit: 2, devices: [CURRENT] };
+  await h.controller.initialize();
+  expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+  return h;
+}
+
 describe("device operations across account and connection changes", () => {
+  it("discards the previous device list and late reads when the profile owner changes", async () => {
+    const h = await withListedDevice();
+    const entered = deferred<undefined>();
+    const delayed = deferred<typeof h.api.devices>();
+    vi.spyOn(h.api, "getDevices").mockImplementationOnce(() => {
+      entered.resolve(undefined);
+      return delayed.promise;
+    });
+    const refreshing = h.controller.refreshDevices();
+    await entered.promise;
+    h.api.profile = { ...PROFILE, userId: "account-b", email: "b@example.invalid" };
+    h.api.devices = { limit: 5, devices: [] };
+    expect(await h.controller.refreshAccount()).toEqual({ ok: true });
+    const cleared = {
+      profile: { userId: "account-b" },
+      devices: [],
+      currentDeviceId: null,
+      deviceLimit: null,
+    };
+    expect(h.controller.getSnapshot()).toMatchObject(cleared);
+    delayed.resolve({ limit: 3, devices: [{ ...CURRENT, name: "Device A, delayed" }] });
+    expect(await refreshing).toEqual({ ok: false, superseded: true });
+    expect(h.controller.getSnapshot()).toMatchObject(cleared);
+    expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+    expect(h.controller.getSnapshot()).toMatchObject({ ...cleared, deviceLimit: 5 });
+    expect(h.identity.deviceId).toBe(CURRENT.deviceId);
+  });
+
+  it("drops a deletion waiting for identity during a profile correction and reversal", async () => {
+    const h = await withListedDevice();
+    const entered = deferred<undefined>();
+    const delayed = deferred<string>();
+    vi.spyOn(h.identity, "getDeviceId").mockImplementationOnce(() => {
+      entered.resolve(undefined);
+      return delayed.promise;
+    });
+    const deleting = h.controller.deleteDevice(CURRENT.deviceId);
+    await entered.promise;
+    h.api.profile = { ...PROFILE, userId: "account-b" };
+    expect(await h.controller.refreshAccount()).toEqual({ ok: true });
+    h.api.profile = PROFILE;
+    expect(await h.controller.refreshAccount()).toEqual({ ok: true });
+    delayed.resolve(CURRENT.deviceId);
+    expect(await deleting).toEqual({ ok: false, superseded: true });
+    expect(h.api.deletedDevices).toEqual([]);
+    expect(h.identity.deviceId).toBe(CURRENT.deviceId);
+  });
+
+  it.each(["refresh", "repeat", "restart", "replaced"])(
+    "keeps a confirmed deletion removed while local cleanup is retried (%s)",
+    async (action) => {
+      const h = await withListedDevice();
+      const entered = deferred<undefined>();
+      const refusal = deferred<undefined>();
+      vi.spyOn(h.identity, "clear").mockImplementationOnce(async () => {
+        entered.resolve(undefined);
+        await refusal.promise;
+        throw new Error("device_identity_storage_unavailable");
+      });
+      const deleting = h.controller.deleteDevice(CURRENT.deviceId);
+      await entered.promise;
+      const removed = { devices: [], currentDeviceId: null, protectionRequested: false };
+      expect(h.controller.getSnapshot()).toMatchObject(removed);
+      refusal.resolve(undefined);
+      expect(await deleting).toEqual({ ok: false, commandError: "storage_unavailable" });
+      expect(h.controller.getSnapshot()).toMatchObject(removed);
+      expect(h.identity.deviceId).toBe(CURRENT.deviceId);
+      expect(h.storage.persisted.pendingDeviceCleanup).toBe(CURRENT.deviceId);
+      if (action === "replaced") h.identity.deviceId = "replacement";
+      const next =
+        action === "restart"
+          ? new AppController({
+              api: h.api,
+              storage: h.storage,
+              identity: h.identity,
+              proxy: h.proxy,
+              alarms: h.alarms,
+              safety: h.safety,
+              securityStorage: h.securityStorage,
+              now: () => NOW,
+              onStateChanged: (snapshot) => h.snapshots.push(snapshot),
+            })
+          : h.controller;
+      await next.initialize();
+      expect(next.getSnapshot()).toMatchObject(removed);
+      const retry =
+        action === "repeat"
+          ? await next.deleteDevice(CURRENT.deviceId)
+          : await next.refreshDevices();
+      expect(retry).toEqual({ ok: true });
+      expect(h.api.deletedDevices).toEqual([CURRENT.deviceId]);
+      const currentDeviceId = action === "replaced" ? "replacement" : null;
+      expect(h.identity.deviceId).toBe(currentDeviceId);
+      expect(h.storage.persisted.pendingDeviceCleanup).toBeUndefined();
+      expect(next.getSnapshot()).toMatchObject({ ...removed, currentDeviceId, error: null });
+      expect(h.api.enrollCalls).toBe(0);
+    },
+  );
+
+  it("does not apply pending browser cleanup to a corrected profile", async () => {
+    const h = await withListedDevice();
+    vi.spyOn(h.identity, "clear").mockRejectedValueOnce(new Error("storage"));
+    expect(await h.controller.deleteDevice(CURRENT.deviceId)).toMatchObject({
+      commandError: "storage_unavailable",
+    });
+    h.api.profile = { ...PROFILE, userId: "account-b" };
+    h.identity.deviceIds.set("account-b", CURRENT.deviceId);
+    expect(await h.controller.refreshAccount()).toEqual({ ok: true });
+    expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+    expect(h.storage.persisted.pendingDeviceCleanup).toBeUndefined();
+    expect(h.identity.clear).toHaveBeenCalledOnce();
+    expect(await h.identity.getDeviceId("account-b")).toBe(CURRENT.deviceId);
+  });
+
+  it("does not restore the logged-out account after a delayed cleanup write", async () => {
+    const h = await withListedDevice();
+    vi.spyOn(h.identity, "clear").mockRejectedValueOnce(new Error("storage"));
+    await h.controller.deleteDevice(CURRENT.deviceId);
+    const entered = deferred<undefined>();
+    const release = deferred<undefined>();
+    const save = h.storage.writePersisted.bind(h.storage);
+    vi.spyOn(h.storage, "writePersisted").mockImplementationOnce(async (record) => {
+      entered.resolve(undefined);
+      await release.promise;
+      await save(record);
+    });
+    const refresh = h.controller.refreshDevices();
+    await entered.promise;
+    const logout = h.controller.logout();
+    await vi.waitFor(() => expect(h.controller.getSnapshot().status).toBe("disconnecting"));
+    release.resolve(undefined);
+    expect(await logout).toEqual({ ok: true });
+    await expect(refresh).resolves.toEqual({ ok: false, superseded: true });
+    expect(h.storage.persisted.auth).toBeNull();
+    expect(h.controller.getSnapshot().profile).toBeNull();
+    expect(h.api.deletedDevices).toEqual([CURRENT.deviceId]);
+  });
+
   it("does not restore a stale identity after its explicit reset completes", async () => {
     const harness = createHarness({ persisted: authenticatedState() });
     harness.identity.deviceId = "old-device";

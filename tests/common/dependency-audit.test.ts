@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   auditOutcome,
+  auditProcessOutcome,
   readExceptions,
   reportedAdvisories,
 } from "../../scripts/audit-dependencies.mjs";
@@ -18,19 +25,42 @@ const advisory = (name: string, id: string, severity: string) => ({
   range: "*",
 });
 /** A report as `npm audit --json` gives it: dependents name the package they inherit from. */
-const report = (...advisories: ReturnType<typeof advisory>[]) => ({
-  auditReportVersion: 2,
-  vulnerabilities: {
-    ...Object.fromEntries(
-      advisories.map((entry) => [
-        entry.name,
-        { name: entry.name, severity: entry.severity, via: [entry] },
-      ]),
-    ),
-    vite: { name: "vite", severity: "high", via: ["picomatch", "tinyglobby"] },
-    tinyglobby: { name: "tinyglobby", severity: "high", via: ["picomatch"] },
-  },
-});
+const report = (...advisories: ReturnType<typeof advisory>[]) => {
+  const vulnerabilities: Record<
+    string,
+    {
+      name: string;
+      severity: string;
+      via: (string | ReturnType<typeof advisory>)[];
+    }
+  > = {};
+  for (const entry of advisories) {
+    const item = (vulnerabilities[entry.name] ??= {
+      name: entry.name,
+      severity: entry.severity,
+      via: [],
+    });
+    item.via.push(entry);
+    if (entry.severity === "critical") item.severity = entry.severity;
+  }
+  if (vulnerabilities.picomatch) {
+    const { severity } = vulnerabilities.picomatch;
+    vulnerabilities.vite = { name: "vite", severity, via: ["picomatch", "tinyglobby"] };
+    vulnerabilities.tinyglobby = { name: "tinyglobby", severity, via: ["picomatch"] };
+  }
+  const items = Object.values(vulnerabilities);
+  const counts = Object.fromEntries(
+    ["info", "low", "moderate", "high", "critical"].map((level) => [
+      level,
+      items.filter((item) => item.severity === level).length,
+    ]),
+  );
+  return {
+    auditReportVersion: 2,
+    vulnerabilities,
+    metadata: { vulnerabilities: { ...counts, total: items.length } },
+  };
+};
 const exception = {
   advisory: PICOMATCH,
   package: "picomatch",
@@ -40,8 +70,78 @@ const exception = {
 const high = advisory("picomatch", PICOMATCH, "high");
 
 describe("the dependency gate of the workflow", () => {
+  it("audits the development lockfile even in production and refuses offline npm settings", async () => {
+    const root = resolve(import.meta.dirname, "../..");
+    const scratch = join(root, "audit/local");
+    await mkdir(scratch, { recursive: true });
+    const fixture = await mkdtemp(join(scratch, "dependency-audit-"));
+    const requests: unknown[] = [];
+    const registry = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const body = Buffer.concat(chunks);
+        const payload = request.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body;
+        requests.push(JSON.parse(payload.toString("utf8")));
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end("{}");
+      });
+    });
+    try {
+      for (const name of ["package.json", "package-lock.json"])
+        await copyFile(join(root, name), join(fixture, name));
+      await new Promise<void>((done, reject) => {
+        registry.once("error", reject);
+        registry.listen(0, "127.0.0.1", done);
+      });
+      const address = registry.address();
+      if (!address || typeof address === "string") throw new Error("Missing registry address");
+      const url = `http://127.0.0.1:${String(address.port)}/`;
+      const inherited = Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !/^npm_config_/i.test(name)),
+      );
+      const run = (extra: NodeJS.ProcessEnv) =>
+        promisify(execFile)(process.execPath, [join(root, "scripts/audit-dependencies.mjs")], {
+          cwd: fixture,
+          env: {
+            ...inherited,
+            NO_PROXY: "127.0.0.1",
+            npm_config_userconfig: join(fixture, "user.npmrc"),
+            npm_config_globalconfig: join(fixture, "global.npmrc"),
+            npm_config_cache: join(fixture, "cache"),
+            npm_config_registry: url,
+            npm_config_audit_registry: url,
+            npm_config_update_notifier: "false",
+            npm_config_fetch_retries: "0",
+            ...extra,
+          },
+          windowsHide: true,
+          timeout: 20_000,
+        });
+      for (const settings of [
+        { NODE_ENV: "production" },
+        { npm_config_omit: "dev", npm_config_audit: "false" },
+      ]) {
+        const result = await run(settings);
+        expect(JSON.parse(result.stdout)).toMatchObject({ passed: true });
+        expect(requests).toHaveLength(1);
+        const packages = requests.pop();
+        expect(packages).toHaveProperty("vite.0");
+        expect(packages).toHaveProperty("vitest.0");
+      }
+      await expect(run({ npm_config_offline: "true" })).rejects.toThrow("offline");
+      await writeFile(join(fixture, ".npmrc"), "offline=true\n");
+      await expect(run({})).rejects.toThrow("offline");
+      expect(requests).toEqual([]);
+    } finally {
+      registry.closeAllConnections();
+      registry.close();
+      await rm(fixture, { recursive: true, force: true });
+    }
+  }, 90_000);
+
   it("passes a lockfile with no advisory", () => {
-    expect(auditOutcome({ vulnerabilities: {} }, [], "2026-11-18")).toEqual({
+    expect(auditOutcome(report(), [], "2026-11-18")).toEqual({
       blocking: [],
       accepted: [],
       unused: [],
@@ -96,18 +196,7 @@ describe("the dependency gate of the workflow", () => {
       advisory("picomatch", "GHSA-zzzz-yyyy-xxxx", "critical"),
     );
     // picomatch itself carries two advisories: the one excepted, and another.
-    const outcome = auditOutcome(
-      {
-        vulnerabilities: {
-          ...others.vulnerabilities,
-          picomatch: {
-            via: [high, advisory("picomatch", "GHSA-zzzz-yyyy-xxxx", "critical")],
-          },
-        },
-      },
-      [exception],
-      "2026-11-18",
-    );
+    const outcome = auditOutcome(others, [exception], "2026-11-18");
     expect(outcome.accepted.map(({ id }) => id)).toEqual([PICOMATCH]);
     expect(outcome.blocking.map(({ id, package: name }) => [id, name]).sort()).toEqual([
       [PICOMATCH, "picomatch-fork"],
@@ -116,7 +205,7 @@ describe("the dependency gate of the workflow", () => {
   });
 
   it("names an exception which no longer accepts anything", () => {
-    const outcome = auditOutcome({ vulnerabilities: {} }, [exception], "2026-11-18");
+    const outcome = auditOutcome(report(), [exception], "2026-11-18");
     expect(outcome.unused).toEqual([expect.objectContaining({ advisory: PICOMATCH })]);
     expect(outcome.blocking).toEqual([]);
   });
@@ -134,6 +223,36 @@ describe("the dependency gate of the workflow", () => {
   it("refuses a report it cannot read rather than pass it", () => {
     expect(() => auditOutcome(null, [], "2026-11-18")).toThrow();
     expect(() => auditOutcome({ error: { code: "ENOTFOUND" } }, [], "2026-11-18")).toThrow();
+  });
+
+  it("rejects missing advisory details, cycles and inconsistent totals", () => {
+    const data = report(advisory("dependency", PICOMATCH, "critical"));
+    for (const vulnerabilities of [
+      null,
+      [],
+      ...[[], ["dependency"], ["unknown"], [{}]].map((via) => ({
+        dependency: { name: "dependency", severity: "critical", via },
+      })),
+    ])
+      expect(() => auditOutcome({ ...data, vulnerabilities }, [], "x")).toThrow();
+    expect(() => auditOutcome({ ...data, metadata: report().metadata }, [], "x")).toThrow();
+    expect(() => auditOutcome({ ...data, auditReportVersion: 3 }, [], "x")).toThrow();
+  });
+
+  it("requires a successful audit process or a status explained by the reported advisories", () => {
+    const clean = { status: 0, stdout: JSON.stringify(report()) };
+    const flagged = { status: 1, stdout: JSON.stringify(report(high)) };
+    expect(auditProcessOutcome(clean, [], "x").blocking).toEqual([]);
+    expect(auditProcessOutcome(flagged, [exception], "2026-11-18").accepted).toHaveLength(1);
+    for (const result of [
+      { ...clean, status: 1 },
+      { ...clean, status: 2 },
+      { ...clean, status: null },
+      { ...clean, signal: "SIGTERM" },
+      { ...clean, error: new Error("spawn") },
+      { ...flagged, status: 0 },
+    ])
+      expect(() => auditProcessOutcome(result, [], "x")).toThrow();
   });
 
   it("keeps listed exceptions readable, each for one advisory and three months at most", () => {

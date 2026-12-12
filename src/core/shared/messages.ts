@@ -4,14 +4,15 @@ import type { AppErrorCode, AppSnapshot } from "./state";
 import { isLanguagePreference, type LanguagePreference } from "./language";
 import { validateSiteExclusionPolicy, type SiteExclusion } from "./site-exclusions";
 
-export type ExtensionRequest =
+type ExtensionCommand =
   | {
       type: "update_site_exclusions";
+      expectedUserId?: string | null;
       expectedRevision: number;
       enabled: boolean;
       entries: SiteExclusion[];
     }
-  | { type: "retry_site_exclusions" }
+  | { type: "retry_site_exclusions"; expectedUserId?: string | null }
   | { type: "get_snapshot" }
   | { type: "refresh_network" }
   | { type: "select_automatic_location" }
@@ -39,6 +40,28 @@ export type ExtensionRequest =
   | { type: "delete_device"; deviceId: string }
   | { type: "reset_device_identity" };
 
+/** The view that requested a mutation must still belong to this worker and account.
+ * The worker replies to legacy messages without a context with a fresh view. */
+export type ExtensionRequest = ExtensionCommand & { accountContext?: string };
+
+export function requiresAccountContext(type: ExtensionCommand["type"]): boolean {
+  switch (type) {
+    case "logout":
+    case "resend_verification":
+    case "set_ad_blocking":
+    case "delete_device":
+    case "reset_device_identity":
+    case "set_location_favorite":
+    case "select_location":
+    case "select_automatic_location":
+    case "change_location":
+    case "connect":
+      return true;
+    default:
+      return false;
+  }
+}
+
 export interface CommandResult {
   ok: boolean;
   commandError?: AppErrorCode;
@@ -60,6 +83,19 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
   const candidate = value as Record<string, unknown>;
   const type = candidate.type;
   if (typeof type !== "string") return false;
+  if (
+    "accountContext" in candidate &&
+    (typeof candidate.accountContext !== "string" ||
+      !candidate.accountContext.length ||
+      candidate.accountContext.length > 200)
+  )
+    return false;
+  if (
+    (type === "update_site_exclusions" || type === "retry_site_exclusions") &&
+    candidate.expectedUserId != null &&
+    typeof candidate.expectedUserId !== "string"
+  )
+    return false;
   if (type === "update_site_exclusions") {
     return validateSiteExclusionPolicy({
       revision: candidate.expectedRevision,
@@ -93,7 +129,9 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
   if (type === "set_ad_blocking")
     return (
       typeof candidate.enabled === "boolean" &&
-      Object.keys(candidate).every((key) => key === "type" || key === "enabled")
+      Object.keys(candidate).every(
+        (key) => key === "type" || key === "enabled" || key === "accountContext",
+      )
     );
   if (type === "delete_device") {
     return typeof candidate.deviceId === "string" && candidate.deviceId.length > 0;

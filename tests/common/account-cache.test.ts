@@ -2,7 +2,10 @@
 
 import { ApiError } from "../../src/core/api/client";
 import type { Location } from "../../src/core/api/types";
-import { ACCOUNT_REFRESH_INTERVAL_MS } from "../../src/core/shared/config";
+import {
+  ACCOUNT_REFRESH_INTERVAL_MS,
+  STARTUP_PREFLIGHT_TIMEOUT_MS,
+} from "../../src/core/shared/config";
 import {
   ACCOUNT_CACHE_KEY,
   decodeAccountCache,
@@ -74,6 +77,14 @@ function accountReads(h: Harness) {
 
 const NONE = { profile: 0, subscription: 0, locations: 0 };
 const ONCE = { profile: 1, subscription: 1, locations: 1 };
+
+function delayedRead<T>() {
+  let release!: (value: T) => void;
+  const pending = new Promise<T>((resolve) => {
+    release = resolve;
+  });
+  return { pending, release };
+}
 
 /** A worker of a signed-in, disconnected browser, started and left to settle. */
 async function worker(
@@ -276,6 +287,45 @@ describe("a worker which starts after an earlier one refreshed the account", () 
       locationsStatus: "ready",
     });
   });
+
+  it.each([false, true])(
+    "ignores a late cache read and lets startup finish with an explicit stop %s",
+    async (stop) => {
+      const cache = new KeptAccountCache();
+      const read = delayedRead<AccountCache>();
+      vi.spyOn(cache, "read").mockReturnValueOnce(read.pending);
+      const h = createHarness({
+        persisted: authenticatedState({ autoConnect: stop }),
+        accountCache: cache,
+      });
+      const reads = accountReads(h);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const startup = h.controller.initialize();
+        await settle();
+        expect(cache.read).toHaveBeenCalledOnce();
+        const stopping = stop ? h.controller.disconnect() : null;
+        await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS);
+        await startup;
+        await settle();
+        if (stopping) {
+          expect(await stopping).toEqual({ ok: true });
+          expect(h.api.proofs).toHaveLength(0);
+        } else {
+          expect(reads.counts()).toEqual(ONCE);
+          expect(h.controller.getSnapshot().locations).toEqual(LOCATIONS);
+        }
+        expect(h.storage.persisted.autoConnect).toBe(false);
+        expect(h.controller.getSnapshot().status).toBe("disconnected");
+        const before = h.controller.getSnapshot();
+        read.release({ locations: [NEW_LOCATION], refreshedAt: NOW });
+        await settle();
+        expect(h.controller.getSnapshot()).toEqual(before);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("refreshes the account normally when the cache cannot be written", async () => {
     const cache = new KeptAccountCache();
@@ -564,6 +614,40 @@ describe("the account cache in session storage", () => {
 
     expect(values[ACCOUNT_CACHE_KEY]).toBeUndefined();
   });
+
+  it.each(["digest", "storage"])(
+    "releases the queue after a stalled %s and ignores its late answer",
+    async (stage) => {
+      const { values } = sessionStorage();
+      const slowDigest = delayedRead<string>();
+      const slowStorage = delayedRead<Record<string, unknown>>();
+      const identify = vi.fn(digest);
+      const get = vi.spyOn(browser.storage.session, "get");
+      const storage = new ExtensionAccountCacheStorage(identify);
+      await storage.write(PROFILE.userId, CACHE);
+      if (stage === "digest") identify.mockReturnValueOnce(slowDigest.pending);
+      else get.mockReturnValueOnce(slowStorage.pending);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const failed = expect(storage.read(PROFILE.userId)).rejects.toThrow("native_read_timeout");
+        const cleared = storage.clear();
+        await settle();
+        expect(values[ACCOUNT_CACHE_KEY]).toBeDefined();
+        await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS);
+        await Promise.all([failed, cleared]);
+        expect(values[ACCOUNT_CACHE_KEY]).toBeUndefined();
+        await storage.write(PROFILE.userId, CACHE);
+        expect(await storage.read(PROFILE.userId)).toEqual(CACHE);
+        slowDigest.release(await digest(PROFILE.userId));
+        slowStorage.release({});
+        await settle();
+        expect(get).toHaveBeenCalledTimes(stage === "digest" ? 1 : 2);
+        expect(await storage.read(PROFILE.userId)).toEqual(CACHE);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("goes on after an operation which storage refused", async () => {
     const { values } = sessionStorage();

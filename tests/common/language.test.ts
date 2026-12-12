@@ -343,6 +343,87 @@ describe("independent language persistence", () => {
     expect(controller.message("greeting", ["Ada"])).toBe("Hello Ada");
   });
 
+  it("retries a transient fallback without replacing a newer manual preference", async () => {
+    const saving = deferred<undefined>();
+    const write = vi.fn(() => saving.promise);
+    const french = deferred<Catalog>();
+    let first = true;
+    const controller = new LanguageController(
+      { read: async () => "fr", write },
+      () => "en",
+      new Translator(async (language) => {
+        if (language === "fr") {
+          if (!first) return french.promise;
+          first = false;
+          throw new Error("temporary");
+        }
+        return { greeting: { message: language } };
+      }),
+    );
+    await controller.initialize();
+    const change = controller.setPreference("de");
+    await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+    expect(controller.getState()).toEqual({ languagePreference: "fr", effectiveLanguage: "en" });
+    const retry = controller.initialize();
+    saving.resolve(undefined);
+    await change;
+    french.resolve({ greeting: { message: "fr" } });
+    await retry;
+    expect(controller.getState()).toEqual({ languagePreference: "de", effectiveLanguage: "de" });
+    expect(controller.message("greeting")).toBe("de");
+  });
+
+  it("releases a stalled preference read and ignores its late answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const stalled = deferred<LanguagePreference>();
+      const read = vi
+        .fn<LanguageStorage["read"]>()
+        .mockReturnValueOnce(stalled.promise)
+        .mockResolvedValue("de");
+      const controller = new LanguageController(
+        { read, write: async () => undefined },
+        () => "fr",
+        new Translator(async () => english),
+      );
+      const timeout = expect(controller.initialize()).rejects.toThrow("native_read_timeout");
+      await vi.advanceTimersByTimeAsync(1_500);
+      await timeout;
+      await controller.initialize();
+      stalled.resolve("es");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(controller.getState().effectiveLanguage).toBe("de");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("can replace a saved language even while its catalog is unavailable", async () => {
+    const french = deferred<Catalog>();
+    const started = deferred<undefined>();
+    const write = vi.fn(async () => undefined);
+    const controller = new LanguageController(
+      { read: async () => "fr", write },
+      () => "en",
+      new Translator(async (language) => {
+        if (language === "fr") {
+          started.resolve(undefined);
+          return french.promise;
+        }
+        return { greeting: { message: language } };
+      }),
+    );
+    const initializing = controller.initialize();
+    await started.promise;
+    await controller.setPreference("de");
+    expect(write).toHaveBeenCalledWith("de");
+    french.resolve({ greeting: { message: "fr" } });
+    await initializing;
+    expect(controller.getState()).toEqual({ languagePreference: "de", effectiveLanguage: "de" });
+    expect(controller.message("greeting")).toBe("de");
+  });
+
   it("keeps Chrome's native messages usable and retries the saved preference after a read failure", async () => {
     vi.stubGlobal("browser", {
       i18n: { getMessage: (key: string) => (key === "actionBlocked" ? "Browsing blocked" : "") },

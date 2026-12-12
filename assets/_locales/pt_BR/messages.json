@@ -207,7 +207,7 @@
     "message": "Verifique seu e-mail antes de ativar a proteção."
   },
   "errorVerificationCooldown": {
-    "message": "Você poderá solicitar outro e-mail em $1 segundos."
+    "message": "Você poderá solicitar outro e-mail em $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Aguarde antes de solicitar outro e-mail."
@@ -495,7 +495,7 @@
     "message": "Exceções desativadas"
   },
   "siteExclusionsSummary": {
-    "message": "$1 sites fora da VPN"
+    "message": "Sites fora da VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Aplicando exceções…"
@@ -519,7 +519,7 @@
     "message": "O limite de 100 sites foi atingido. Remova um site para adicionar outro."
   },
   "statusProtectedExceptions": {
-    "message": "VPN ativa · $1 exceções"
+    "message": "VPN ativa · Exceções ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Somente os sites excluídos continuam acessíveis"
@@ -606,7 +606,7 @@
     "message": "O histórico técnico permanece local: até 200 eventos por registro em 10 minutos, mesmo sem envio automático. Não contém histórico de navegação e é apagado manualmente, ao fechar o navegador ou ao trocar de conta."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 eventos técnicos locais"
+    "message": "Eventos técnicos locais ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Exportar registro de conexão"

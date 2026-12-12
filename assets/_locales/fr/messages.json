@@ -207,7 +207,7 @@
     "message": "Vérifiez votre adresse e-mail avant d’activer la protection."
   },
   "errorVerificationCooldown": {
-    "message": "Un nouvel e-mail pourra être demandé dans $1 secondes."
+    "message": "Un nouvel e-mail pourra être demandé dans $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Veuillez patienter avant de demander un nouvel e-mail."
@@ -495,7 +495,7 @@
     "message": "Exceptions désactivées"
   },
   "siteExclusionsSummary": {
-    "message": "$1 sites hors VPN"
+    "message": "Sites hors VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Application des exceptions…"
@@ -519,7 +519,7 @@
     "message": "La limite de 100 sites est atteinte. Retirez un site pour en ajouter un autre."
   },
   "statusProtectedExceptions": {
-    "message": "VPN actif · $1 exceptions"
+    "message": "VPN actif · Exceptions ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Seuls les sites exclus restent accessibles"
@@ -606,7 +606,7 @@
     "message": "L’historique technique reste local : 200 événements par journal sur 10 minutes au maximum, même sans envoi automatique. Il ne contient pas l’historique de navigation et s’efface manuellement, à la fermeture du navigateur ou au changement de compte."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 événements techniques locaux"
+    "message": "Événements techniques locaux ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Exporter le journal de connexion"

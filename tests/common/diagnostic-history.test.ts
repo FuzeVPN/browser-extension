@@ -90,6 +90,23 @@ describe("bounded diagnostic history", () => {
     expect(f.stored()).toEqual({ owner: "owner-b", id: f.history.id(), items: [], losses: [] });
   });
 
+  it("cannot reapply an earlier history read after resetting the current account", async () => {
+    const f = fixture({ owner: "owner-a", items: [{ at: NOW, event: event() }] });
+    let finish!: (value: unknown) => void;
+    f.dependencies.read.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const started = f.history.initialize("owner-a");
+    const old = f.stored();
+    await f.history.clear("owner-b");
+    finish(old);
+    await started;
+    expect(f.history.snapshot()).toEqual({ events: [], dropped: 0 });
+    expect(f.stored()).toMatchObject({ owner: "owner-b", items: [] });
+  });
+
   it("purges persisted events and loss buckets at the next expiry without recording another event", async () => {
     const f = fixture();
     await f.history.initialize("owner-a");

@@ -9,6 +9,8 @@ import {
   serializeDiagnosticReport,
   type DiagnosticReport,
 } from "../../src/core/shared/diagnostic-report";
+import { AccountSessions } from "../../src/core/background/account-sessions";
+import { FakeRenewalServer, MemorySessionStorage } from "./session-renewal-fixture";
 
 const NOW = Date.parse("2026-09-16T12:00:00Z");
 const HOUR = 3_600_000;
@@ -154,6 +156,131 @@ describe("isolated diagnostic delivery", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it.each(["upgradeSession", "refreshSession"] as const)(
+    "checks expiry after %s immediately before transport",
+    async (route) => {
+      const f = fixture();
+      await f.delivery.enqueue(report(), OWNER);
+      await f.flush();
+      const expiry = persisted(f.state.stored).reports[0]!.expiresAt;
+      f.state.now = expiry - 1000;
+      const server = new FakeRenewalServer(f.options.now);
+      server.signIn(f.state.account!.token);
+      const rotate = server[route].bind(server);
+      server[route] = (token, requestId) => {
+        f.state.now += 2000;
+        return rotate(token, requestId);
+      };
+      const sessions = new AccountSessions({
+        api: server,
+        storage: new MemorySessionStorage(),
+        now: f.options.now,
+      });
+      const transport = vi.fn<typeof fetch>(async () => new Response(null, { status: 401 }));
+      const resumed = new DiagnosticDelivery({ ...f.options, fetch: sessions.fetcher(transport) });
+      await resumed.pump();
+      expect(f.state.now).toBe(expiry + 1000);
+      // For refresh a first, unexpired attempt received 401. Its retry must stop.
+      expect(transport).toHaveBeenCalledTimes(route === "refreshSession" ? 1 : 0);
+      expect(persisted(f.state.stored).reports).toEqual([]);
+      // Only a POST which reached the transport can use a place in the hourly quota.
+      expect(persisted(f.state.stored).accounts.flatMap((owner) => owner.attempts)).toEqual(
+        route === "refreshSession" ? [expiry - 1000] : [],
+      );
+    },
+  );
+
+  it("returns the HTTP quota after a credential timeout and ignores the late result", async () => {
+    const f = fixture();
+    const session = new AccountSessions({
+      api: new FakeRenewalServer(f.options.now),
+      storage: new MemorySessionStorage(),
+      now: f.options.now,
+    });
+    const started = deferred<undefined>();
+    const late = deferred<string>();
+    vi.spyOn(session, "credential")
+      .mockImplementationOnce(async () => {
+        started.resolve(undefined);
+        return late.promise;
+      })
+      .mockResolvedValue("synthetic-renewal");
+    const delivery = new DiagnosticDelivery({ ...f.options, fetch: session.fetcher(f.fetcher) });
+    await delivery.enqueue(report(), OWNER);
+    await started.promise;
+    await f.advance(15_000);
+    await delivery.pump();
+    expect(persisted(f.state.stored).accounts[0]?.attempts).toEqual([]);
+    expect(delivery.list(OWNER)[0]?.nextAttemptAt).toBe(f.state.now + 66_000);
+    late.resolve("synthetic-late");
+    await f.advance(66_000);
+    expect(f.fetcher).not.toHaveBeenCalled();
+    await delivery.pump();
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(persisted(f.state.stored).accounts[0]?.attempts).toEqual([f.state.now]);
+  });
+
+  it.each(["pending", "received"] as const)(
+    "backs off a failed purge of an expired %s report until storage recovers",
+    async (status) => {
+      const f = fixture();
+      if (status === "received")
+        f.fetcher.mockResolvedValueOnce(Response.json(receipt(id(1)), { status: 201 }));
+      await f.delivery.enqueue(report(), OWNER);
+      await f.flush();
+      expect(f.delivery.list(OWNER)[0]?.status).toBe(status);
+      f.state.now += 24 * HOUR;
+      for (let failure = 0; failure < 3; failure++) {
+        f.write.mockRejectedValueOnce(new Error("storage"));
+        await expect(f.flush()).rejects.toMatchObject({ code: "storage_unavailable" });
+        expect(f.schedule).toHaveBeenLastCalledWith(f.state.now + 60_000);
+        f.state.now += 60_000;
+      }
+      await f.flush();
+      expect(f.fetcher).toHaveBeenCalledOnce();
+      expect(persisted(f.state.stored).reports).toEqual([]);
+      expect(f.schedule).toHaveBeenLastCalledWith(null);
+    },
+  );
+
+  it("preserves an earlier future expiry alongside an overdue purge that failed", async () => {
+    const f = fixture();
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    f.state.now += 15_000;
+    await f.delivery.enqueue(report(2), OWNER);
+    await f.flush();
+    f.state.now = NOW + 24 * HOUR;
+    f.write.mockRejectedValueOnce(new Error("storage"));
+    await expect(f.flush()).rejects.toMatchObject({ code: "storage_unavailable" });
+    expect(f.schedule).toHaveBeenLastCalledWith(f.state.now + 15_000);
+  });
+
+  it("removes unused legacy owner records, keeping only active preferences and quotas", async () => {
+    const plain = { automatic: false, sessionRequired: false, attempts: [], automaticReports: [] };
+    const f = fixture({
+      version: 1,
+      reports: [],
+      accounts: [
+        { ...plain, ownerId: "unused" },
+        { ...plain, ownerId: "expired", attempts: [NOW - HOUR] },
+        { ...plain, ownerId: "opted-in", automatic: true },
+        { ...plain, ownerId: "quota", automaticReports: [NOW] },
+      ],
+    });
+    await f.flush();
+    expect(persisted(f.state.stored).accounts.map((account) => account.ownerId)).toEqual([
+      "opted-in",
+      "quota",
+    ]);
+    expect(f.schedule).toHaveBeenLastCalledWith(NOW + HOUR);
+    await f.advance(HOUR);
+    await f.flush();
+    expect(persisted(f.state.stored).accounts.map((account) => account.ownerId)).toEqual([
+      "opted-in",
+    ]);
+  });
+
   it.each(["absent", "unreadable"] as const)(
     "requires Mozilla consent for manual enqueue and automatic opt-in when it is %s",
     async (condition) => {
@@ -171,7 +298,8 @@ describe("isolated diagnostic delivery", () => {
       await f.delivery.setAuto(OWNER, false);
       await f.flush();
       expect(f.fetcher).not.toHaveBeenCalled();
-      expect(persisted(f.state.stored).reports).toHaveLength(0);
+      // A refused opt-in and an explicit OFF need no empty account record.
+      expect(f.state.stored).toBeUndefined();
       expect(f.delivery.getAuto(OWNER)).toBe(false);
     },
   );
@@ -1002,7 +1130,7 @@ describe("isolated diagnostic delivery", () => {
     // rather than keep reserving the same bytes after the receipt is present.
     saved.accounts.push({
       ownerId: "padding",
-      automatic: false,
+      automatic: true,
       sessionRequired: false,
       attempts: [],
       automaticReports: [],
@@ -1131,16 +1259,19 @@ describe("isolated diagnostic delivery", () => {
 
   it("fails closed on unreadable storage and never transmits before a durable attempt", async () => {
     const f = fixture();
+    expect(f.delivery.isInitialized()).toBe(false);
     f.read.mockRejectedValue(new Error("raw storage detail"));
     await expect(f.delivery.enqueue(report(), OWNER)).rejects.toBeInstanceOf(
       DiagnosticDeliveryError,
     );
+    expect(f.delivery.isInitialized()).toBe(false);
     expect(f.fetcher).not.toHaveBeenCalled();
     f.read.mockResolvedValue(undefined);
     f.write.mockRejectedValue(new Error("raw storage detail"));
     await expect(f.delivery.enqueue(report(), OWNER)).rejects.toMatchObject({
       code: "storage_unavailable",
     });
+    expect(f.delivery.isInitialized()).toBe(true);
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 });

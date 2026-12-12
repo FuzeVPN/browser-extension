@@ -207,7 +207,7 @@
     "message": "Verifica tu correo electrónico antes de activar la protección."
   },
   "errorVerificationCooldown": {
-    "message": "Podrás solicitar otro correo dentro de $1 segundos."
+    "message": "Podrás solicitar otro correo dentro de $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Espera antes de solicitar otro correo."
@@ -495,7 +495,7 @@
     "message": "Excepciones desactivadas"
   },
   "siteExclusionsSummary": {
-    "message": "$1 sitios fuera del VPN"
+    "message": "Sitios fuera de la VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Aplicando excepciones…"
@@ -519,7 +519,7 @@
     "message": "Se ha alcanzado el límite de 100 sitios. Elimina uno para añadir otro."
   },
   "statusProtectedExceptions": {
-    "message": "VPN activo · $1 excepciones"
+    "message": "VPN activo · Excepciones ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Solo los sitios excluidos siguen accesibles"
@@ -606,7 +606,7 @@
     "message": "El historial técnico permanece local: hasta 200 eventos por registro durante 10 minutos, incluso sin envío automático. No contiene el historial de navegación y se borra manualmente, al cerrar el navegador o al cambiar de cuenta."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 eventos técnicos locales"
+    "message": "Eventos técnicos locales ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Exportar el registro de conexión"

@@ -10,14 +10,15 @@ import { createServer } from "node:https";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 import {
   assertInsideProject,
   fileHashes,
+  inventorySha256,
   projectRoot,
   runDirectory,
-  sha256,
   writeJson,
 } from "../../../scripts/validation-common.mjs";
 
@@ -67,7 +68,7 @@ const report = {
   pageErrors: [],
   builtArtifact: {
     version: JSON.parse(await readFile(join(extension, "manifest.json"), "utf8")).version,
-    distSha256: sha256(JSON.stringify(builtHashes)),
+    distSha256: inventorySha256(builtHashes),
   },
 };
 
@@ -287,7 +288,7 @@ async function api(route) {
 }
 
 async function command(message) {
-  return popup.evaluate((request) => chrome.runtime.sendMessage(request), message);
+  return sendChromiumCommand(popup, message);
 }
 
 async function snapshot() {

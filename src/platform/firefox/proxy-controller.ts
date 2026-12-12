@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ProxySession } from "../../core/api/types";
-import { API_BASE_URL } from "../../core/shared/config";
+import { API_BASE_URL, STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../core/shared/config";
+import { withReadDeadline } from "../../core/shared/read-deadline";
 import {
   MAX_SITE_EXCLUSIONS,
   validateSiteExclusionPolicy,
@@ -41,6 +42,7 @@ export async function protectedBrowserContexts(): Promise<boolean[]> {
 export class PlatformProxyService implements ProxyService {
   private readonly usedEndpoints = new Map<string, ProxyChallenger>();
   private endpointStorage: Promise<void> = Promise.resolve();
+  private endpointRead?: Promise<void>;
   private exclusions: SiteExclusion[] = [];
 
   configureExclusions(entries: SiteExclusion[]): void {
@@ -161,12 +163,16 @@ export class PlatformProxyService implements ProxyService {
 
   /** Records the endpoint this extension owns before it is replaced or cleared. */
   private async rememberOwnedEndpoint(): Promise<void> {
-    const current = await browser.proxy.settings.get({}).catch(() => null);
+    const current = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+      wait(browser.proxy.settings.get({})),
+    ).catch(() => null);
     const configuration = current && readProxyConfiguration(current.value);
     if (current?.levelOfControl === "controlled_by_this_extension" && configuration) {
       // Also covers a configuration created before endpoint tracking existed.
       // Failure to persist this cancel-only history must not prevent the change.
-      await this.rememberEndpoint(configuration.endpoint).catch(() => undefined);
+      await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+        wait(this.rememberEndpoint(configuration.endpoint)),
+      ).catch(() => undefined);
     }
   }
 
@@ -220,7 +226,11 @@ export class PlatformProxyService implements ProxyService {
   async wasUsedProxyChallenge(challenger: ProxyChallenger): Promise<boolean> {
     const key = endpointKey(challenger);
     if (this.usedEndpoints.has(key)) return true;
-    await this.withEndpointStorage(() => this.loadEndpoints()).catch(() => undefined);
+    // Lookups only merge into memory. They must never hold the write queue during removal.
+    this.endpointRead ??= this.loadEndpoints().finally(() => {
+      this.endpointRead = undefined;
+    });
+    await this.endpointRead;
     return this.usedEndpoints.has(key);
   }
 
@@ -237,7 +247,9 @@ export class PlatformProxyService implements ProxyService {
   }
 
   private async loadEndpoints(): Promise<void> {
-    const stored = await browser.storage.session.get(PROXY_ENDPOINTS_KEY);
+    const stored = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+      wait(browser.storage.session.get(PROXY_ENDPOINTS_KEY)),
+    );
     const values: unknown = stored[PROXY_ENDPOINTS_KEY];
     if (!Array.isArray(values)) return;
     for (const value of values as unknown[]) {

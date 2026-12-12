@@ -95,6 +95,7 @@ async function fixture() {
         journalEntries = 0;
       },
       count: () => journalEntries,
+      confirmPersistence: async () => undefined,
       pruneExpired: async () => undefined,
       nextExpiry: () => null,
     },
@@ -352,7 +353,13 @@ describe("the purge alarm of the technical history", () => {
     await f.flush();
     f.startCounting();
 
-    expect(await f.service.handle({ type: "diagnostics_clear_history" })).toMatchObject({
+    expect(
+      await f.service.handle({
+        type: "diagnostics_clear_history",
+        workerId: f.service.state().workerId,
+        accountEpoch: f.service.state().accountEpoch,
+      }),
+    ).toMatchObject({
       ok: true,
     });
     f.service.syncAccount();
@@ -440,7 +447,13 @@ describe("the diagnostics state sent to open pages", () => {
     const before = f.service.state().revision;
     f.startCounting();
 
-    expect(await f.service.handle({ type: "diagnostics_clear_history" })).toMatchObject({
+    expect(
+      await f.service.handle({
+        type: "diagnostics_clear_history",
+        workerId: f.service.state().workerId,
+        accountEpoch: f.service.state().accountEpoch,
+      }),
+    ).toMatchObject({
       ok: true,
     });
 

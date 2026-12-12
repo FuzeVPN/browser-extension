@@ -7,6 +7,7 @@ import {
   type LanguagePreference,
   type LanguageState,
 } from "../shared/language";
+import { withReadDeadline } from "../shared/read-deadline";
 import { Translator } from "../shared/translator";
 import type { LanguageStorage } from "../storage/language-storage";
 
@@ -28,21 +29,30 @@ export class LanguageController {
   }
 
   initialize(): Promise<void> {
-    this.initialization ??= (async () => {
-      const preference = await this.storage.read();
+    if (this.initialization) return this.initialization;
+    const loading: Promise<void> = withReadDeadline(1_500, async (wait) => {
+      const preference = await wait(this.storage.read());
       const language = resolveLanguage(preference, this.browserLanguage());
+      let effectiveLanguage = language;
+      let translate: typeof this.translate;
       try {
-        this.translate = await this.translator.forLanguage(language);
-        this.state = { languagePreference: preference, effectiveLanguage: language };
-      } catch {
-        this.translate = await this.translator.forLanguage("en");
-        this.state = { languagePreference: preference, effectiveLanguage: "en" };
+        translate = await wait(this.translator.forLanguage(language));
+      } catch (error) {
+        if (language === "en") throw error;
+        translate = await wait(this.translator.forLanguage("en"));
+        effectiveLanguage = "en";
       }
-    })().catch((error: unknown) => {
-      this.initialization = null;
+      // A retry after an English fallback may overlap a manual language change.
+      if (this.initialization !== loading) return;
+      this.translate = translate;
+      this.state = { languagePreference: preference, effectiveLanguage };
+      if (language !== effectiveLanguage) this.initialization = null;
+    }).catch((error: unknown) => {
+      if (this.initialization === loading) this.initialization = null;
       throw error;
     });
-    return this.initialization;
+    this.initialization = loading;
+    return loading;
   }
 
   getState(): LanguageState {
@@ -55,12 +65,14 @@ export class LanguageController {
   async setPreference(preference: LanguagePreference): Promise<void> {
     if (!isLanguagePreference(preference)) throw new Error("invalid_language");
     const update = this.changes.then(async () => {
-      await this.initialize();
+      // Replacing a preference does not require the old catalog to be readable.
+      // Only a successful write supersedes an in-flight initialization.
       const effectiveLanguage = resolveLanguage(preference, this.browserLanguage());
       const translate = await this.translator.forLanguage(effectiveLanguage);
       await this.storage.write(preference);
       this.state = { languagePreference: preference, effectiveLanguage };
       this.translate = translate;
+      this.initialization = Promise.resolve();
     });
     this.changes = update.catch(() => undefined);
     await update;

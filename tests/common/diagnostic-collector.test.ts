@@ -217,6 +217,61 @@ describe("diagnostic collector observations", () => {
     expect(check(report, "webrtc")?.result).toBe("failed");
   });
 
+  it("keeps completed reads and ignores a WebRTC result arriving after the next run", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      let finish!: (value: boolean) => void;
+      f.dependencies.inspectWebRtc.mockReturnValueOnce(
+        new Promise((resolve) => (finish = resolve)),
+      );
+      const pending = f.collect();
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(f.dependencies.probe).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      const first = await pending;
+      expect(f.dependencies.probe).toHaveBeenCalledOnce();
+      expect(check(first, "webrtc")?.result).toBe("unknown");
+      expect(first.snapshot).not.toHaveProperty("webrtc_protected");
+      expect(check(first, "kill_switch")?.result).toBe("passed");
+      expect(check(first, "proxy_settings")?.result).toBe("passed");
+      expect(check(first, "connectivity")?.result).toBe("passed");
+      const second = await f.collect();
+      finish(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(check(first, "webrtc")?.result).toBe("unknown");
+      expect(check(second, "webrtc")?.result).toBe("passed");
+      expect(f.dependencies.inspectWebRtc).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives all four native reads one deadline and still performs the probe", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      const silent = new Promise<never>(() => undefined);
+      f.dependencies.inspectSafety.mockReturnValue(silent);
+      f.dependencies.inspectWebRtc.mockReturnValue(silent);
+      f.dependencies.getProxyControl.mockReturnValue(silent);
+      f.dependencies.verifyProxy.mockReturnValue(silent);
+      const pending = f.collect();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(f.dependencies.probe).toHaveBeenCalledOnce();
+      const report = await pending;
+      for (const id of ["webrtc", "kill_switch", "proxy_settings"])
+        expect(check(report, id)?.result).toBe("unknown");
+      expect(report.chrome).not.toHaveProperty("controlled_by");
+      expect(report.chrome?.proxy_creation_state).toBe("unknown");
+      expect(check(report, "connectivity")?.result).toBe("passed");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ["idle", "not_run", "skipped"],
     ["checking", "unknown", "unknown"],
@@ -338,6 +393,30 @@ describe("Firefox UI-only diagnostic codes", () => {
 
 describe("diagnostic environment selection", () => {
   afterEach(() => vi.unstubAllGlobals());
+  it.each(["browser", "platform"])("bounds an unanswered %s read", async (missing) => {
+    vi.useFakeTimers();
+    try {
+      const silent = new Promise<never>(() => undefined);
+      vi.stubGlobal("browser", {
+        runtime: {
+          getBrowserInfo: async () => (missing === "browser" ? silent : { version: "157.0.1" }),
+          getPlatformInfo: async () =>
+            missing === "platform" ? silent : { os: "win", arch: "x86-64" },
+        },
+      });
+      const pending = diagnosticEnvironment();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await pending).toEqual(
+        missing === "browser"
+          ? { browser_name: "unknown", os_family: "windows", architecture: "x64" }
+          : { browser_name: "unknown", browser_version: "157.0.1" },
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("extracts technical browser and platform vocabulary without retaining the user agent", async () => {
     vi.stubGlobal("navigator", {
       userAgent: "SensitiveMachine private.example.invalid Firefox/157.0.1",

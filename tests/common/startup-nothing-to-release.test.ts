@@ -98,6 +98,57 @@ describe("a worker which starts with nothing requested and nothing in place", ()
 });
 
 describe("a worker which finds something left in place", () => {
+  it.each(["alarms", "transient", "proxy", "release"])(
+    "keeps the explicit off state when cleanup fails at %s",
+    async (step) => {
+      const guard = new BrowserGuard();
+      const h = createHarness({
+        persisted: authenticatedState(),
+        security: { ...DEFAULT_SECURITY_STATE, protectionRequested: false },
+        safety: guard,
+      });
+      h.storage.transient.retiredSessions = [
+        { sessionId: "retired", expiresAt: new Date(NOW + 60_000).toISOString() },
+      ];
+      const failure = new Error("unavailable");
+      if (step === "alarms") vi.spyOn(h.alarms, "clearAll").mockRejectedValueOnce(failure);
+      if (step === "transient")
+        vi.spyOn(h.storage, "clearTransient").mockRejectedValueOnce(failure);
+      if (step === "proxy") vi.spyOn(h.proxy, "clear").mockRejectedValueOnce(failure);
+      if (step === "release") vi.spyOn(guard, "release").mockRejectedValueOnce(failure);
+      await h.controller.initialize();
+      expect(h.storage.persisted.autoConnect).toBe(false);
+      expect(h.securityStorage.state).toMatchObject({
+        protectionRequested: false,
+        retrySuspended: false,
+      });
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: "error",
+        protected: false,
+        protectionRequested: false,
+      });
+      const next =
+        step === "alarms"
+          ? createHarness({
+              persisted: h.storage.persisted,
+              security: h.securityStorage.state!,
+              transient: h.storage.transient,
+              safety: guard,
+            })
+          : h;
+      await next.controller.initialize();
+      await next.controller.startupConnectionSettled();
+      expect(next.api.proofs).toHaveLength(0);
+      expect(next.storage.transient.retiredSessions).toEqual([]);
+      expect(next.controller.getSnapshot()).toMatchObject({
+        status: "disconnected",
+        protectionRequested: false,
+        trafficBlocked: false,
+        error: null,
+      });
+    },
+  );
+
   async function started(prepare: (h: Harness, guard: BrowserGuard) => void) {
     const guard = new BrowserGuard();
     const h = createHarness({

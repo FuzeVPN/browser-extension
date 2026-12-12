@@ -2,6 +2,7 @@
 
 import type { ProxySession } from "../../core/api/types";
 import { PROXY_AUTH_RESTORE_TIMEOUT_MS, PROXY_EXPIRY_MARGIN_MS } from "../../core/shared/config";
+import { withReadDeadline, type WaitForRead } from "../../core/shared/read-deadline";
 import { protectedBrowserContexts, type ProxyChallenger } from "./proxy-controller";
 
 const MAX_TRACKED_REQUESTS = 4_096;
@@ -48,6 +49,10 @@ export class ProxyAuthHandler {
 
   constructor(private readonly dependencies: ProxyAuthDependencies) {}
 
+  private get readTimeoutMs(): number {
+    return this.dependencies.restoreTimeoutMs ?? PROXY_AUTH_RESTORE_TIMEOUT_MS;
+  }
+
   register(): void {
     // Capture a route generation at request start, not its URL. A historic endpoint
     // alone cannot distinguish a late FuzeVPN 407 from a new request using another
@@ -79,18 +84,22 @@ export class ProxyAuthHandler {
       (details, callback) => {
         if (!callback) return {};
         void this.handle(details)
-          .then((response) => {
-            const credentials = this.credentialResponses.get(response);
-            // Disconnect can also run between handle() resolving and this callback.
-            callback(
-              credentials &&
-                (!this.canSendCredentials(credentials.session) ||
-                  !this.isRequestProvenanceCurrent(credentials.request))
-                ? { cancel: true }
-                : response,
-            );
-          })
-          .catch(() => callback({}));
+          .then(
+            (response) => {
+              const credentials = this.credentialResponses.get(response);
+              // Disconnect can also run between handle() resolving and this callback.
+              callback(
+                credentials &&
+                  (!this.canSendCredentials(credentials.session) ||
+                    !this.isRequestProvenanceCurrent(credentials.request))
+                  ? { cancel: true }
+                  : response,
+              );
+            },
+            () => callback({ cancel: true }),
+          )
+          // A closed channel cannot receive a second reply.
+          .catch(() => undefined);
         return undefined;
       },
       { urls: ["<all_urls>"] },
@@ -108,24 +117,32 @@ export class ProxyAuthHandler {
     details: chrome.webRequest.OnAuthRequiredDetails,
   ): Promise<chrome.webRequest.BlockingResponse> {
     if (!details.isProxy) return {};
+    return withReadDeadline(this.readTimeoutMs, (wait) => this.decide(details, wait)).catch(() => ({
+      cancel: true,
+    }));
+  }
+
+  private async decide(
+    details: chrome.webRequest.OnAuthRequiredDetails,
+    wait: WaitForRead,
+  ): Promise<chrome.webRequest.BlockingResponse> {
     // Capture ownership before waiting for startup restoration. The recovery
     // path may clear the stale proxy before it reports that no credentials are
     // available, but Chrome must still not display a login prompt for it.
-    const configuredByFuzeVpn = await this.dependencies
-      .isConfiguredProxyChallenge(details.challenger)
-      .catch(() => false);
+    const configuredByFuzeVpn = await wait(
+      this.dependencies.isConfiguredProxyChallenge(details.challenger).catch(() => false),
+    );
     if (!configuredByFuzeVpn) {
       if (this.attemptedSessionsByRequest.has(details.requestId)) return { cancel: true };
-      const usedByFuzeVpn = await this.dependencies
-        .wasUsedProxyChallenge(details.challenger)
-        .catch(() => false);
+      // An unavailable history is unknown. Let handle() cancel this request.
+      const usedByFuzeVpn = await wait(this.dependencies.wasUsedProxyChallenge(details.challenger));
       if (!usedByFuzeVpn) return {};
       const started = this.startedRequests.get(details.requestId);
       if (this.isRequestProvenanceCurrent(started)) {
         // A pending route read can observe settings newer than the request. A
         // setting change also invalidates evidence while the tab scope is read.
         if (
-          (await startedOnDifferentRoute(started, details.challenger)) &&
+          (await wait(startedOnDifferentRoute(started, details.challenger))) &&
           this.isRequestProvenanceCurrent(started)
         )
           return {};
@@ -141,19 +158,14 @@ export class ProxyAuthHandler {
     // connection. Only a settled TLS route observed before request start is proof.
     if (
       !this.isRequestProvenanceCurrent(started) ||
-      !(await startedOnVerifiedRoute(started, details.challenger)) ||
+      !(await wait(startedOnVerifiedRoute(started, details.challenger))) ||
       !this.isRequestProvenanceCurrent(started)
     )
       return { cancel: true };
-    const session = await withTimeout(
-      this.dependencies.getSession(),
-      this.dependencies.restoreTimeoutMs ?? PROXY_AUTH_RESTORE_TIMEOUT_MS,
-    ).catch(() => null);
+    const session = await wait(this.dependencies.getSession());
     if (!session || !this.canSendCredentials(session)) return { cancel: true };
     if (!challengerMatches(details.challenger, session)) return { cancel: true };
-    if (
-      !(await this.dependencies.isConfiguredProxyChallenge(details.challenger).catch(() => false))
-    )
+    if (!(await wait(this.dependencies.isConfiguredProxyChallenge(details.challenger))))
       return { cancel: true };
     // The final ownership read is asynchronous: never emit credentials captured
     // before a disconnect, expiration or session replacement during that read.
@@ -178,7 +190,7 @@ export class ProxyAuthHandler {
 
   private inheritRequestRoutes(initial: Promise<RequestRoutes>): Promise<RequestRoutes | null> {
     // Asked for now: what this worker keeps later is written after this read.
-    const kept = readVerifiedRoutes();
+    const kept = withReadDeadline(this.readTimeoutMs, (wait) => wait(readVerifiedRoutes()));
     const settled = () => {
       this.initialRequestRoutesSettled = true;
     };
@@ -199,7 +211,7 @@ export class ProxyAuthHandler {
     if (invalidate) this.verifiedRequestRoutes = null;
     this.requestRoutesNeedRecovery = false;
     this.nextRequestRouteReadAt = this.dependencies.now() + REQUEST_ROUTE_RETRY_MS;
-    const pending = readRequestRoutes();
+    const pending = withReadDeadline(this.readTimeoutMs, readRequestRoutes);
     this.requestRoutes = pending;
     this.pendingRequestRouteRead = pending;
     void pending
@@ -279,9 +291,10 @@ export class ProxyAuthHandler {
     void Promise.resolve()
       .then(async () => {
         if (!this.canSendCredentials(session)) return;
-        const owned = await this.dependencies
-          .isConfiguredProxyChallenge(session)
-          .catch(() => false);
+        // Bound the read holding the report latch. A late reply cannot notify the owner.
+        const owned = await withReadDeadline(this.readTimeoutMs, (wait) =>
+          wait(this.dependencies.isConfiguredProxyChallenge(session)),
+        ).catch(() => false);
         if (!owned || !this.canSendCredentials(session)) return;
         await this.dependencies.onAuthenticationFailure?.(session);
       })
@@ -352,14 +365,14 @@ async function startedRouteSatisfies(
   }
 }
 
-async function readRequestRoutes(): Promise<RequestRoutes> {
-  const contexts = await protectedBrowserContexts().catch(() => []);
+async function readRequestRoutes(wait: WaitForRead): Promise<RequestRoutes> {
+  const contexts = await wait(protectedBrowserContexts()).catch(() => []);
   const routes = new Map<boolean, ProxyChallenger | null | undefined>();
   await Promise.all(
     contexts.map(async (incognito) => {
       routes.set(incognito, undefined);
       try {
-        const setting = await chrome.proxy.settings.get({ incognito });
+        const setting = await wait(chrome.proxy.settings.get({ incognito }));
         const proxy = setting.value.rules?.singleProxy;
         if (setting.levelOfControl !== "controlled_by_this_extension") {
           routes.set(incognito, null);
@@ -455,20 +468,6 @@ function sameRoutes(verified: RequestRoutes, routes: RequestRoutes): boolean {
 
 function sameEndpoint(left: ProxyChallenger, right: ProxyChallenger): boolean {
   return left.host.toLowerCase() === right.host.toLowerCase() && left.port === right.port;
-}
-
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("proxy_auth_restore_timeout")), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
 }
 
 export function challengerMatches(

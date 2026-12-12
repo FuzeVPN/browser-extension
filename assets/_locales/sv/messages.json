@@ -207,7 +207,7 @@
     "message": "Verifiera din e-postadress innan du aktiverar skyddet."
   },
   "errorVerificationCooldown": {
-    "message": "Du kan begära ett nytt e-postmeddelande om $1 sekunder."
+    "message": "Du kan begära ett nytt e-postmeddelande om $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Vänta innan du begär ett nytt e-postmeddelande."
@@ -495,7 +495,7 @@
     "message": "Undantag inaktiverade"
   },
   "siteExclusionsSummary": {
-    "message": "$1 webbplatser utanför VPN"
+    "message": "Webbplatser utanför VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Tillämpar undantag…"
@@ -606,7 +606,7 @@
     "message": "Den tekniska historiken stannar lokalt: upp till 200 händelser per logg under 10 minuter, även utan automatisk sändning. Den innehåller ingen webbhistorik och rensas manuellt, när webbläsaren stängs eller när kontot byts."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 lokala tekniska händelser"
+    "message": "Lokala tekniska händelser ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Exportera anslutningslogg"

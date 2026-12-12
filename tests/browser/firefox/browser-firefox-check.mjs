@@ -14,7 +14,9 @@ import { connect as connectTcp } from "node:net";
 import { Builder, By, Key } from "selenium-webdriver";
 import sharp from "sharp";
 import firefox from "selenium-webdriver/firefox.js";
+import { withAccountContext } from "../account-context.mjs";
 import { existingFirefoxToolchain } from "./toolchain.mjs";
+import { assertFirefoxReport } from "./qualification.mjs";
 import { firefoxDesignReview } from "./browser-firefox-design-review.mjs";
 import { firefoxConsentCheck } from "./browser-firefox-consent-check.mjs";
 import { firefoxProxyConflictCheck } from "./browser-firefox-proxy-conflict-check.mjs";
@@ -28,6 +30,7 @@ import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported
 import {
   assertInsideProject,
   fileHashes,
+  inventorySha256,
   projectRoot,
   runDirectory,
   scopedEnvironment,
@@ -61,10 +64,12 @@ const report = {
             ? "legal-only"
             : process.env.FIREFOX_DESIGN_ONLY === "1"
               ? "design-only"
-              : "full",
+              : process.env.FIREFOX_LOCATION_AUDIT
+                ? "location-audit"
+                : "full",
   scope:
     "Unchanged packaged Firefox extension, synthetic HTTPS API and authenticated TLS proxy on loopback, isolated Firefox profile",
-  distSha256: sha256(JSON.stringify(before)),
+  distSha256: inventorySha256(before),
   workerSha256: before["background/service-worker.js"],
   checks: [],
   toolchain: toolchain.evidence,
@@ -176,8 +181,8 @@ const designReview = firefoxDesignReview({
     proxyRejections.push(rejection);
   },
 });
-function record(name, details) {
-  report.checks.push({ name, passed: true, ...(details === undefined ? {} : { details }) });
+function record(name, details, id) {
+  report.checks.push({ name, passed: true, details, id });
   process.stdout.write(`PASS ${name}\n`);
 }
 function track(server) {
@@ -398,11 +403,14 @@ async function privileged(script, ...args) {
 async function extension(script, ...args) {
   return driver.executeAsyncScript(script, ...args);
 }
-async function send(message) {
+async function dispatch(message) {
   return extension(
     "const done = arguments[arguments.length - 1]; browser.runtime.sendMessage(arguments[0]).then(done, e => done({runtimeError:String(e)}));",
     message,
   );
+}
+async function send(message) {
+  return dispatch(await withAccountContext(message, dispatch));
 }
 async function openPopup() {
   await driver.get(`${extensionOrigin}/popup/popup.html`);
@@ -485,7 +493,11 @@ async function verifyRequestsDuringRestoration(protectedUrl) {
     "A request of the page must never leave by a direct route",
   );
   assert.deepEqual(after.failed, [], "Requests of an open page failed during the restoration");
-  record("Requests of an open page all pass while the event page is restored", details);
+  record(
+    "Requests of an open page all pass while the event page is restored",
+    details,
+    "open-page",
+  );
 }
 /**
  * After a renewal the proxy refuses the credentials which the browser remembers, and
@@ -516,6 +528,7 @@ async function verifyChallengeOfWakingRequest(protectedUrl) {
   record(
     "A request which starts the event page again answers the proxy challenge it meets",
     details,
+    "waking-request",
   );
 }
 async function verifyDelayedAccountRestoration(protectedUrl) {
@@ -654,7 +667,11 @@ async function verifyDelayedAccountRestoration(protectedUrl) {
           details.firstCatalogMs !== null && details.firstCatalogMs < 3000,
           "Location catalog must not await a slower account endpoint",
         );
-      record(`Cached location survives event-page restoration with delayed ${path}`, details);
+      record(
+        `Cached location survives event-page restoration with delayed ${path}`,
+        details,
+        `cached-location:${path}`,
+      );
     }
   }
 }
@@ -737,7 +754,11 @@ async function verifyDisconnectedRestoration(protectedUrl) {
       "Disconnected browsing must not await account refresh or hit route-guard timeout",
     );
     assert.equal(details.requestTitle, "Direct fixture");
-    record("Disconnected wake preserves ordinary browsing during slow account refresh", details);
+    record(
+      "Disconnected wake preserves ordinary browsing during slow account refresh",
+      details,
+      "disconnected-browsing",
+    );
     assert(
       catalogBeforeProfile.observedAtMs < 3000,
       "Available catalog must be selectable before delayed profile returns",
@@ -767,6 +788,7 @@ async function verifyDisconnectedRestoration(protectedUrl) {
     record(
       "Removed saved selection is replaced by a usable catalog location before slow profile refresh",
       catalogBeforeProfile,
+      "missing-selection",
     );
   }
   const connected = await send({ type: "connect", locationId: "local-audit" });
@@ -867,6 +889,7 @@ async function verifyLocationRefreshUi(protectedUrl) {
   record(
     "Location retry restores entries and authenticated web navigation remains protected",
     retried,
+    "location-retry",
   );
 }
 async function click(selector) {
@@ -1693,13 +1716,18 @@ async function verifyUnavailableFavorites(protectedUrl) {
   await openPopup();
 }
 async function verifyDeferredRenewal(protectedUrl, alarm) {
+  const selection = await withAccountContext(
+    { type: "change_location", locationId: "local-audit" },
+    dispatch,
+  );
   const previous = await extension(
     "browser.storage.session.get('fuzevpnProxySession').then(value=>arguments[arguments.length-1](value.fuzevpnProxySession.proxySession.id));",
   );
   const count = sessions;
   apiDelays.set("/v1/billing/subscription", 3500);
   await driver.executeScript(
-    "window.concurrentSelectionResult=null; browser.runtime.sendMessage({type:'change_location',locationId:'local-audit'}).then(value=>{window.concurrentSelectionResult=value;});",
+    "window.concurrentSelectionResult=null; browser.runtime.sendMessage(arguments[0]).then(value=>{window.concurrentSelectionResult=value;});",
+    selection,
   );
   await waitFor(
     snapshot,
@@ -2114,10 +2142,19 @@ async function verifyIpObservationRecovery() {
   });
   vpnTunnelReadyDelayMs = 0;
   vpnTunnelReadyAt = 0;
-  assert.equal((await send({ type: "disconnect" })).ok, true);
 
-  for (const [index, mode] of ["unavailable", "hang", "ipv6"].entries()) {
-    if (index > 0) assert.equal((await send({ type: "disconnect" })).ok, true);
+  for (const mode of ["unavailable", "hang", "ipv6"]) {
+    assert.equal((await send({ type: "disconnect" })).ok, true);
+    // The visible popup measures the direct route after each intentional
+    // disconnect. Finish this observation before counting the next VPN round.
+    // Keep counting every request from before connect, including any direct one.
+    assert.equal((await send({ type: "refresh_network" })).ok, true);
+    const direct = await waitFor(
+      snapshot,
+      (value) => value.network.status === "ready" && value.network.mode === "direct",
+      "Direct observation finishes between VPN fallback scenarios",
+    );
+    assert.equal(direct.network.ip, "8.8.8.8");
     vpnIpModes.primary = mode;
     vpnIpModes.fallback = "success";
     const ipStart = received.ip.length;
@@ -2824,8 +2861,17 @@ try {
   for (const filename of ["key.pem", "cert.pem", "ca.pem"])
     await rm(assertInsideProject(join(output, filename)), { force: true });
   report.completedAt = new Date().toISOString();
-  report.distUnchanged = JSON.stringify(before) === JSON.stringify(fileHashes(dist));
+  report.distUnchanged = report.distSha256 === inventorySha256(fileHashes(dist));
   report.success &&= report.distUnchanged;
+  if (report.success && process.argv[2]) {
+    try {
+      assertFirefoxReport(report, process.argv[2]);
+    } catch (error) {
+      report.success = false;
+      report.failure = { message: error.message };
+      process.stderr.write(`${error.message}\n`);
+    }
+  }
   report.received = received;
   report.legalFixtureRequests = legalFixtureRequests;
   await writeJson(join(output, "report.json"), report);

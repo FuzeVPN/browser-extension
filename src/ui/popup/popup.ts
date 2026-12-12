@@ -13,10 +13,11 @@ import { Translator } from "../../core/shared/translator";
 import { configureLegalLinks } from "../../core/shared/legal-links";
 import type { Device, Location } from "../../core/api/types";
 import { SITE_URLS } from "../../core/shared/config";
-import type {
-  ExtensionRequest,
-  ExtensionResponse,
-  StateChangedMessage,
+import {
+  requiresAccountContext,
+  type ExtensionRequest,
+  type ExtensionResponse,
+  type StateChangedMessage,
 } from "../../core/shared/messages";
 import {
   EMPTY_SNAPSHOT,
@@ -190,10 +191,13 @@ let communicationFailed = false;
 // Whether the background has ever said which account, if any, is signed in. Until then
 // neither the main view nor the invitation to sign in is the right one to show.
 let accountKnown = false;
+let initialAccountRefreshDue = false;
+let initialReadPending = false;
+let logoutSuperseded = false;
 let diagnosticsPending = false;
 let diagnosticsStateRequest: Promise<unknown> | null = null;
 const diagnostics = new DiagnosticConnection(renderDiagnostics);
-let loginPending = false;
+let loginPending: symbol | null = null;
 let accountRefreshPending: PendingRequest = false;
 let verificationPending = false;
 let verificationRequest = 0;
@@ -239,6 +243,7 @@ let locationSelectionPending = false;
 const expandedLocationCountries = new Set<string>();
 const expandedLocationCities = new Set<string>();
 let locationSelectionRequest = 0;
+let locationDialogEpoch = 0;
 let returnToSettingsAfterExclusions = false;
 let exclusionRequestPending = false;
 let exclusionRequestFailed = false;
@@ -307,7 +312,13 @@ extensionApi.runtime.onMessage.addListener((message: unknown) => {
 
 function bindEvents(): void {
   elements.diagnosticsAuto.addEventListener("change", () => {
-    if (diagnosticsPending || !diagnostics.available || !diagnostics.state?.signedIn) return;
+    if (
+      diagnosticsPending ||
+      !diagnostics.available ||
+      !diagnostics.state?.signedIn ||
+      diagnostics.state.autoReportingUnavailable
+    )
+      return;
     const enabled = elements.diagnosticsAuto.checked;
     const epoch = accountEpoch;
     diagnosticsPending = true;
@@ -368,6 +379,7 @@ function bindEvents(): void {
     locationPreferenceFailure = null;
     locationFavoriteFailed = false;
     elements.locationDialog.showModal();
+    ++locationDialogEpoch;
     // The list is built now that it is shown; this is the only way the dialog opens.
     if (snapshot) renderLocations(snapshot);
     elements.locationSearch.focus();
@@ -386,6 +398,7 @@ function bindEvents(): void {
   elements.automaticLocationButton.addEventListener("click", () => {
     if (!snapshot?.profile || isBusy(snapshot.status) || automaticSelectionPending) return;
     const epoch = accountEpoch;
+    const opening = locationDialogEpoch;
     const pending = {};
     automaticSelectionPending = pending;
     locationSelectionPending = false;
@@ -395,14 +408,24 @@ function bindEvents(): void {
     renderLocations(snapshot);
     void request({ type: "select_automatic_location" })
       .then((response) => {
-        if (epoch !== accountEpoch || selection !== locationSelectionRequest || response.superseded)
+        if (
+          epoch !== accountEpoch ||
+          opening !== locationDialogEpoch ||
+          selection !== locationSelectionRequest ||
+          response.superseded
+        )
           return;
         locationPreferenceFailure = locationCommandFailure(response);
-        if (response.ok) elements.locationDialog.close();
+        if (response.ok || response.effectConfirmed) elements.locationDialog.close();
         render(response.snapshot);
       })
       .catch(() => {
-        if (epoch !== accountEpoch || selection !== locationSelectionRequest) return;
+        if (
+          epoch !== accountEpoch ||
+          opening !== locationDialogEpoch ||
+          selection !== locationSelectionRequest
+        )
+          return;
         locationPreferenceFailure = "transport";
       })
       .finally(() => {
@@ -414,6 +437,10 @@ function bindEvents(): void {
   });
   elements.closeLocationButton.addEventListener("click", () => elements.locationDialog.close());
   elements.settingsButton.addEventListener("click", () => {
+    if (logoutSuperseded && snapshot) {
+      logoutSuperseded = false;
+      renderError(snapshot);
+    }
     elements.settingsPanel.showModal();
     // The choice is that of the account: another device may have changed it.
     void refreshAdBlocking();
@@ -488,15 +515,26 @@ function bindEvents(): void {
   elements.retryExclusionsButton.addEventListener("click", () => {
     void sendExclusionsUpdate({ type: "retry_site_exclusions" }, true);
   });
-  elements.logoutButton.addEventListener(
-    "click",
-    () =>
-      void request({ type: "logout" }).then((response) => {
-        if (response.stale) return;
-        elements.settingsPanel.close();
-        render(response.snapshot);
-      }),
-  );
+  elements.logoutButton.addEventListener("click", () => {
+    if (!accountKnown || communicationFailed || !snapshot?.profile) return;
+    const owner = snapshot.profile.userId;
+    logoutSuperseded = false;
+    renderError(snapshot);
+    void request({ type: "logout" }).then((response) => {
+      if (response.stale) return;
+      if (response.superseded) {
+        // A restarted worker rejected the old view. Never repeat the click for it.
+        if (snapshot?.profile?.userId === owner && elements.settingsPanel.open) {
+          logoutSuperseded = true;
+          renderError(snapshot);
+        }
+        return;
+      }
+      if (!response.ok && response.snapshot.profile) return;
+      elements.settingsPanel.close();
+      render(response.snapshot);
+    });
+  });
   elements.resendButton.addEventListener("click", () => void resendVerification());
   elements.refreshSubscriptionButton.addEventListener("click", () => {
     void refreshAccount();
@@ -715,6 +753,8 @@ async function sendExclusionsUpdate(
   recheck = false,
 ): Promise<boolean> {
   if (!snapshot?.siteExclusionsAvailable || exclusionRequestPending) return false;
+  const epoch = accountEpoch;
+  const expectedUserId = snapshot.profile?.userId ?? null;
   exclusionRequestPending = true;
   exclusionRequestFailed = false;
   exclusionConflict = false;
@@ -723,6 +763,7 @@ async function sendExclusionsUpdate(
   try {
     if (recheck) {
       const current = await request({ type: "get_snapshot" });
+      if (epoch !== accountEpoch) return false;
       if (!current.ok || current.transportFailed || !current.snapshot.siteExclusionsAvailable) {
         exclusionRequestFailed = true;
         return false;
@@ -746,9 +787,10 @@ async function sendExclusionsUpdate(
     // The request is over when its reply is here. That reply is rendered as such: a
     // list which it empties gives its focus to the field, which a request still shown
     // as pending would leave disabled.
-    const response = await request(update, () => {
-      exclusionRequestPending = false;
+    const response = await request({ ...update, expectedUserId }, () => {
+      if (epoch === accountEpoch) exclusionRequestPending = false;
     });
+    if (epoch !== accountEpoch) return false;
     const applied =
       (response.ok || response.effectConfirmed === true) &&
       !response.superseded &&
@@ -763,12 +805,30 @@ async function sendExclusionsUpdate(
     render(response.snapshot);
     return applied;
   } catch {
-    exclusionRequestFailed = true;
+    if (epoch === accountEpoch) exclusionRequestFailed = true;
     return false;
   } finally {
-    exclusionRequestPending = false;
-    renderSiteExclusions(snapshot);
+    if (epoch === accountEpoch) {
+      exclusionRequestPending = false;
+      renderSiteExclusions(snapshot);
+    }
   }
+}
+
+/** A new account can have the same policy and revision as the previous account. */
+function resetAccountSettings(): void {
+  logoutSuperseded = false;
+  failedExclusionIntent = null;
+  submittedExclusionDraft = null;
+  exclusionRequestPending = false;
+  exclusionRequestFailed = false;
+  exclusionConflict = false;
+  exclusionCommandError = null;
+  elements.exclusionInput.value = "";
+  elements.exclusionSubdomains.checked = true;
+  setText(elements.exclusionPreview, "");
+  // Settings may have opened before the first account was known.
+  if (elements.settingsPanel.open) void refreshAdBlocking();
 }
 
 function completeExclusionIntent(): void {
@@ -779,7 +839,10 @@ function completeExclusionIntent(): void {
     elements.exclusionInput.value = "";
     elements.exclusionSubdomains.checked = true;
     queueMicrotask(() => {
-      if (elements.exclusionsDialog.open && !elements.exclusionInput.disabled)
+      if (!elements.exclusionsDialog.open || elements.exclusionInput.disabled) return;
+      // Repeated entry is convenient until the user has moved to another control.
+      const active = document.activeElement;
+      if (active === null || active === document.body || active === elements.addExclusionButton)
         elements.exclusionInput.focus();
     });
   }
@@ -815,15 +878,14 @@ function renderExclusionPreview(): void {
         ? "siteExclusionInvalid"
         : "";
   elements.exclusionPreview.classList.toggle("hidden", entry === null);
-  elements.exclusionPreview.replaceChildren();
-  if (entry) {
+  setContent(elements.exclusionPreview, JSON.stringify([locale, entry?.domain]), () => {
+    if (!entry) return [];
     const marker = "\uFFFC";
     const parts = message("siteExclusionPreview", [marker]).split(marker);
-    parts.forEach((part, index) => {
-      if (index > 0) elements.exclusionPreview.append(isolatedText(entry.domain, "ltr"));
-      elements.exclusionPreview.append(part);
-    });
-  }
+    return parts.flatMap((part, index) =>
+      index > 0 ? [isolatedText(entry.domain, "ltr"), part] : [part],
+    );
+  });
   elements.exclusionInputError.classList.toggle("hidden", !error);
   setText(elements.exclusionInputError, error ? message(error) : "");
   elements.exclusionInput.setAttribute("aria-invalid", String(Boolean(input && error)));
@@ -943,7 +1005,7 @@ async function refreshAdBlocking(): Promise<void> {
 
 async function changeAdBlocking(): Promise<void> {
   if (!snapshot) return;
-  if (!snapshot.profile || adBlockingPending) {
+  if (!snapshot.profile || communicationFailed || adBlockingPending) {
     // Nothing is asked: the control returns to what it showed.
     renderAdBlocking(snapshot);
     return;
@@ -1040,17 +1102,13 @@ function deviceFailure(response: PopupResponse): DeviceFailure | null {
 }
 
 async function initializePopup(): Promise<void> {
-  const response = await request({ type: "get_snapshot" });
-  // A publication received before this reply already displayed a newer state, which
-  // makes the reply stale: the first account refresh follows that state, not nothing.
-  // A worker which did not answer gave no state, and nothing published one either: what
-  // stands for its reply says nothing of the account, and is not rendered as a state.
-  if (response.transportFailed && !accountKnown) return;
-  const first = response.stale ? snapshot : response.snapshot;
-  if (!first) return;
-  if (!response.stale) render(first);
-  if (first.profile && !isBusy(first.status) && !(first.autoConnect && !first.protected)) {
-    await refreshAccount();
+  initialAccountRefreshDue = true;
+  initialReadPending = true;
+  try {
+    await request({ type: "get_snapshot" });
+  } finally {
+    initialReadPending = false;
+    if (accountKnown && !communicationFailed) initialAccountRefreshDue = false;
   }
 }
 
@@ -1110,7 +1168,9 @@ function render(value: unknown, confirmed = false): boolean {
     return false;
   }
   if (!snapshotOrder.accept(next)) return false;
-  const accountChanged = (snapshot?.profile?.userId ?? null) !== (next.profile?.userId ?? null);
+  const accountChanged =
+    (snapshot?.profile?.userId ?? null) !== (next.profile?.userId ?? null) ||
+    (snapshot?.accountContext !== undefined && snapshot.accountContext !== next.accountContext);
   if (accountChanged || snapshot?.snapshotVersion?.workerId !== next.snapshotVersion?.workerId) {
     // Every PendingRequest marker is released here: a reply still owed by a previous
     // account or worker cannot block the current one.
@@ -1129,6 +1189,9 @@ function render(value: unknown, confirmed = false): boolean {
   if (accountChanged) {
     ++accountEpoch;
     elements.confirmationDialog.close("cancel");
+    // Reopening the dialog loads the replacement account's own devices.
+    if (snapshot?.profile && next.profile && elements.devicesDialog.open)
+      elements.devicesDialog.close();
     ++devicesAction;
     ++locationSelectionRequest;
     devicesFailure = null;
@@ -1141,24 +1204,44 @@ function render(value: unknown, confirmed = false): boolean {
     expandedLocationCities.clear();
     resetVerificationFeedback();
   }
+  if (snapshot?.effectiveLanguage !== next.effectiveLanguage) languageCatalogFailed = false;
   snapshot = next;
-  accountKnown = true;
+  // Rendering a local fallback again (e.g. after changing language) cannot identify the account.
+  if (confirmed) accountKnown = true;
+  if (accountChanged) resetAccountSettings();
   if (confirmed) {
     ++confirmedSnapshotSequence;
     communicationFailed = false;
     if (next.locationsStatus === "ready") locationsRefreshFailed = false;
-  }
-  const sequence = ++renderSequence;
-  if (loadedLocale === next.effectiveLanguage) {
-    try {
-      languageCatalogFailed = false;
-      renderCurrent(next);
-      return true;
-    } catch {
-      renderCommunicationFailure();
-      return false;
+    // The first valid state may come from a retry or a publication while the initial
+    // read is still pending. Consume this once, before refreshAccount can render again.
+    // A publication before the initial read completes may still lack the profile.
+    if (initialAccountRefreshDue && (next.profile !== null || !initialReadPending)) {
+      initialAccountRefreshDue = false;
+      const epoch = accountEpoch;
+      queueMicrotask(() => {
+        if (
+          epoch === accountEpoch &&
+          !communicationFailed &&
+          snapshot?.profile &&
+          !isBusy(snapshot.status) &&
+          !(snapshot.autoConnect && !snapshot.protected)
+        )
+          void refreshAccount();
+      });
     }
   }
+  const sequence = ++renderSequence;
+  // Apply the account and protection state immediately, using the last available
+  // translations (native browser messages on first open) until localization finishes.
+  try {
+    if (loadedLocale === next.effectiveLanguage) languageCatalogFailed = false;
+    renderCurrent(next);
+  } catch {
+    renderCommunicationFailure();
+    return false;
+  }
+  if (loadedLocale === next.effectiveLanguage) return true;
   void translator
     .forLanguage(next.effectiveLanguage)
     .then(
@@ -1206,6 +1289,7 @@ function renderCommunicationFailure(): void {
   // Preserve the authoritative state for subsequent commands. Only the display
   // loses its protection claim when the current state cannot be verified.
   renderError(current);
+  setDisabled(elements.adBlockingEnabled, true);
   renderSecurity({
     ...current,
     protected: false,
@@ -1268,6 +1352,8 @@ function renderCurrent(next: PopupSnapshot): void {
   renderSiteExclusions(next);
   if (!loggedIn) {
     returnToSettingsAfterDevices = false;
+    setText(elements.statusLabel, "");
+    elements.statusOrb.className = "status-orb";
     elements.locationDialog.close();
     elements.devicesDialog.close();
     if (lostAccount) elements.settingsPanel.close();
@@ -1357,14 +1443,23 @@ function webLoginRequiresDisconnect(next: AppSnapshot): boolean {
 }
 
 function renderWebLogin(next: AppSnapshot): void {
-  const pending = loginPending || next.webLoginPending === true;
+  // Once the worker has acknowledged the attempt, its publications also decide
+  // when the attempt is over, even if the command response is delayed.
+  if (next.webLoginPending) loginPending = null;
+  const pending = Boolean(loginPending) || next.webLoginPending === true;
+  const finalizing = pending && next.webLoginFinalizing === true;
+  const canCancel = pending && !finalizing;
   const disconnectFirst = webLoginRequiresDisconnect(next);
+  const cancelFocused = document.activeElement === elements.webLoginCancelButton;
+  const statusFocused = document.activeElement === elements.webLoginStatus;
   elements.loginForm.dataset.pending = String(pending);
   elements.loginForm.dataset.disconnect = String(disconnectFirst);
   // The sign-in button is what is busy. The form around it also holds the button
   // which gives the sign-in up: marked busy, it would hide that button from some
   // screen readers for as long as it is offered.
-  elements.loginButton.setAttribute("aria-busy", String(pending));
+  const warningLoading =
+    disconnectFirst && loadedLocale !== next.effectiveLanguage && !languageCatalogFailed;
+  elements.loginButton.setAttribute("aria-busy", String(pending || warningLoading));
   setDisabled(
     elements.loginButton,
     pending ||
@@ -1375,36 +1470,50 @@ function renderWebLogin(next: AppSnapshot): void {
   );
   setText(
     elements.webLoginButtonLabel,
-    message(pending ? "webSignInPending" : disconnectFirst ? "webSignInDisconnect" : "webSignIn"),
+    message(
+      canCancel
+        ? "webSignInPending"
+        : disconnectFirst && !pending
+          ? "webSignInDisconnect"
+          : "webSignIn",
+    ),
   );
+  elements.webLoginHelp.classList.toggle("hidden", finalizing);
   setText(
     elements.webLoginHelp,
-    message(disconnectFirst ? "webSignInDisconnectHelp" : "webSignInHelp"),
+    finalizing ? "" : message(disconnectFirst ? "webSignInDisconnectHelp" : "webSignInHelp"),
   );
   elements.webLoginStatus.classList.toggle("hidden", !pending);
-  setText(elements.webLoginStatus, pending ? message("webSignInStatus") : "");
-  // The button which had the focus is about to disappear: the sign-in action takes it.
-  const cancelFocused = document.activeElement === elements.webLoginCancelButton;
-  elements.webLoginCancelButton.classList.toggle("hidden", !pending);
-  setDisabled(elements.webLoginCancelButton, communicationFailed);
-  if (!pending && cancelFocused) elements.loginButton.focus();
+  setText(
+    elements.webLoginStatus,
+    pending ? message(finalizing ? "signingIn" : "webSignInStatus") : "",
+  );
+  elements.webLoginCancelButton.classList.toggle("hidden", !canCancel);
+  setDisabled(elements.webLoginCancelButton, !canCancel || communicationFailed);
+  if (finalizing && cancelFocused) elements.webLoginStatus.focus();
+  if (!pending && (statusFocused || cancelFocused)) elements.loginButton.focus();
 }
 
 async function signInOnWeb(): Promise<void> {
   const current = snapshot;
   if (current?.profile !== null || elements.loginButton.disabled) return;
   const disconnectFirst = webLoginRequiresDisconnect(current);
+  // Show the new state immediately, but never treat a click during translation
+  // as consent to disconnect. After the catalog deadline the fallback is final.
+  if (disconnectFirst && loadedLocale !== current.effectiveLanguage && !languageCatalogFailed)
+    return;
   // A state change must display the disconnection warning before accepting its consent.
   if (elements.loginForm.dataset.disconnect !== String(disconnectFirst)) {
     renderWebLogin(current);
     return;
   }
-  loginPending = true;
+  const attempt = Symbol();
+  loginPending = attempt;
   renderWebLogin(current);
   try {
     await request({ type: "web_login", disconnectFirst });
   } finally {
-    loginPending = false;
+    if (loginPending === attempt) loginPending = null;
     if (snapshot) renderWebLogin(snapshot);
   }
 }
@@ -1416,10 +1525,21 @@ function refreshNetwork(): void {
 function pollVisiblePopup(): void {
   if (document.visibilityState !== "visible") return;
   if (snapshot?.profile) refreshNetwork();
+  else if (
+    snapshot?.error === "storage_unavailable" &&
+    typeof snapshot.profileRetryAt === "number" &&
+    Date.now() >= snapshot.profileRetryAt &&
+    !communicationFailed
+  )
+    void retryConnection();
   // The first diagnostics read may have found the worker starting. Nothing else asks
   // again: without this the automatic-reporting control stays disabled until the worker
   // happens to broadcast.
-  if (!diagnostics.available && !diagnosticsPending) refreshDiagnosticsState();
+  if (
+    (!diagnostics.available || diagnostics.state?.autoReportingUnavailable) &&
+    !diagnosticsPending
+  )
+    refreshDiagnosticsState();
 }
 
 /** Reads the diagnostics state, one request at a time. */
@@ -1475,6 +1595,7 @@ function showsRecovery(next: AppSnapshot): boolean {
   const recovering = next.protectionRequested && !next.protected;
   return (
     communicationFailed ||
+    (next.profile === null && next.error === "storage_unavailable") ||
     next.blockingScope === "unverified" ||
     (!isConnectionProgress(next) && (recovering || next.trafficBlocked))
   );
@@ -1497,9 +1618,21 @@ function showsProxyConflict(next: AppSnapshot): boolean {
 }
 
 function renderSecurity(next: AppSnapshot): void {
+  setDisabled(elements.logoutButton, communicationFailed || !next.profile);
   const showRecovery = showsRecovery(next);
   const proxyConflict = showsProxyConflict(next);
+  // An account waiting for local storage needs a state read, not a VPN disconnection.
+  const accountOnly =
+    !communicationFailed &&
+    next.profile === null &&
+    next.error === "storage_unavailable" &&
+    next.blockingScope === "none" &&
+    !next.protectionRequested &&
+    !next.trafficBlocked &&
+    !next.protected;
   elements.recoveryPanel.classList.toggle("hidden", !showRecovery);
+  elements.recoveryDisconnectButton.classList.toggle("hidden", accountOnly);
+  elements.recoveryHelp.classList.toggle("hidden", accountOnly);
   elements.statusCard.classList.toggle("hidden", showRecovery);
   // Recovery must retain access to the selector so an empty catalogue can be refreshed.
   elements.locationCard.classList.remove("hidden");
@@ -1591,11 +1724,16 @@ function canDisconnect(next: AppSnapshot): boolean {
 }
 
 function renderError(next: AppSnapshot): void {
-  const visible = communicationFailed || next.error !== null;
+  // Only the verification panel counts down. A second, static alert goes stale.
+  const error =
+    next.profile && next.error === "verification_email_cooldown" && next.retryAfterSeconds !== null
+      ? null
+      : next.error;
+  const visible = communicationFailed || error !== null;
   const text = communicationFailed
     ? message("extensionCommunicationError")
-    : next.error
-      ? errorMessage(next.error, next.retryAfterSeconds)
+    : error
+      ? errorMessage(error, next.retryAfterSeconds)
       : "";
   // The recovery panel says a conflict over the proxy itself, with what to do.
   const said = showsProxyConflict(next);
@@ -1603,8 +1741,8 @@ function renderError(next: AppSnapshot): void {
   elements.loginErrorBanner.classList.toggle("hidden", !visible || next.profile !== null);
   setText(elements.errorMessage, text);
   setText(elements.loginErrorMessage, text);
-  setText(elements.settingsError, text);
-  elements.settingsError.classList.toggle("hidden", !visible);
+  setText(elements.settingsError, !visible && logoutSuperseded ? message("error_not_found") : text);
+  elements.settingsError.classList.toggle("hidden", !visible && !logoutSuperseded);
   elements.retryUncertainConnectionButton.classList.toggle(
     "hidden",
     next.error !== "proxy_creation_uncertain",
@@ -1829,20 +1967,31 @@ function selectLocation(locationId: string): void {
   }
   const type = current.protected ? "change_location" : "select_location";
   const epoch = accountEpoch;
+  const opening = locationDialogEpoch;
   const selection = ++locationSelectionRequest;
   locationSelectionPending = true;
   locationPreferenceFailure = null;
   locationFavoriteFailed = false;
   void request({ type, locationId })
     .then((response) => {
-      if (epoch !== accountEpoch || selection !== locationSelectionRequest || response.superseded)
+      if (
+        epoch !== accountEpoch ||
+        opening !== locationDialogEpoch ||
+        selection !== locationSelectionRequest ||
+        response.superseded
+      )
         return;
       locationPreferenceFailure = locationCommandFailure(response);
       if (response.ok || response.effectConfirmed) elements.locationDialog.close();
       render(response.snapshot);
     })
     .catch(() => {
-      if (epoch !== accountEpoch || selection !== locationSelectionRequest) return;
+      if (
+        epoch !== accountEpoch ||
+        opening !== locationDialogEpoch ||
+        selection !== locationSelectionRequest
+      )
+        return;
       locationPreferenceFailure = "transport";
       if (snapshot) renderLocations(snapshot);
     })
@@ -2036,6 +2185,7 @@ function favoriteButton(id: string, label: string, selected: boolean): HTMLButto
   favorite.addEventListener("click", () => {
     if (!snapshot?.profile || favoriteChanges.has(key)) return;
     const epoch = accountEpoch;
+    const opening = locationDialogEpoch;
     favoriteChanges.add(key);
     // A new toggle replaces the failure of an earlier one, never a refused selection.
     if (locationFavoriteFailed) locationPreferenceFailure = null;
@@ -2048,7 +2198,8 @@ function favoriteButton(id: string, label: string, selected: boolean): HTMLButto
     renderLocations(snapshot);
     void request({ type: "set_location_favorite", locationId: id, favorite: value })
       .then((response) => {
-        if (epoch !== accountEpoch || response.superseded) return;
+        if (epoch !== accountEpoch || opening !== locationDialogEpoch || response.superseded)
+          return;
         const failure = locationCommandFailure(response);
         if (failure) {
           locationPreferenceFailure = failure;
@@ -2057,7 +2208,7 @@ function favoriteButton(id: string, label: string, selected: boolean): HTMLButto
         render(response.snapshot);
       })
       .catch(() => {
-        if (epoch !== accountEpoch) return;
+        if (epoch !== accountEpoch || opening !== locationDialogEpoch) return;
         locationPreferenceFailure = "transport";
         locationFavoriteFailed = true;
       })
@@ -2515,9 +2666,30 @@ async function request(
   const isSuperseded = () =>
     epoch !== accountEpoch ||
     workerId !== (snapshot?.snapshotVersion?.workerId ?? null) ||
-    (changesConnection && intent !== connectionRequestIntent);
+    // Deletions can change the connection, but their results belong to each device.
+    (changesConnection &&
+      messageValue.type !== "delete_device" &&
+      intent !== connectionRequestIntent);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response: unknown = await extensionApi.runtime.sendMessage(messageValue);
+    // The first read has the boot deadline and can still supply the initial view.
+    // Later reads own controls: release them on timeout and discard a late answer.
+    const readingAgain = messageValue.type === "get_snapshot" && snapshot !== null;
+    // Bind the command to the state actually displayed. A later refresh must
+    // never turn an old click into a command for the next account.
+    const reply = extensionApi.runtime.sendMessage(
+      snapshot?.accountContext && requiresAccountContext(messageValue.type)
+        ? { ...messageValue, accountContext: snapshot.accountContext }
+        : messageValue,
+    );
+    const response: unknown = readingAgain
+      ? await Promise.race([
+          reply,
+          new Promise<never>((_, reject) => {
+            deadline = setTimeout(() => reject(new Error("snapshot_timeout")), BOOT_FAILURE_MS);
+          }),
+        ])
+      : await reply;
     if (
       !response ||
       typeof response !== "object" ||
@@ -2573,6 +2745,8 @@ async function request(
       ...(superseded ? { stale: true, superseded: true } : {}),
       snapshot: snapshot ?? popupSnapshot({ ...EMPTY_SNAPSHOT, siteExclusions: undefined }),
     };
+  } finally {
+    if (deadline !== undefined) clearTimeout(deadline);
   }
 }
 
@@ -2621,17 +2795,22 @@ function configureLinks(): void {
 
 function renderDiagnostics(): void {
   const state = diagnostics.state;
-  elements.diagnosticsAuto.checked = state?.signedIn === true && state.autoReporting;
+  const unknown = state?.signedIn === true && state.autoReportingUnavailable === true;
+  elements.diagnosticsAuto.indeterminate = unknown;
+  elements.diagnosticsAuto.checked = !unknown && state?.signedIn === true && state.autoReporting;
+  const description = state?.signedIn
+    ? "diagnosticsAutoHelp diagnosticsError"
+    : "diagnosticsAutoHelp diagnosticsAccountRequired diagnosticsError";
+  if (elements.diagnosticsAuto.getAttribute("aria-describedby") !== description)
+    elements.diagnosticsAuto.setAttribute("aria-describedby", description);
   setDisabled(
     elements.diagnosticsAuto,
-    !diagnostics.available || diagnosticsPending || !state?.signedIn,
+    unknown || !diagnostics.available || diagnosticsPending || !state?.signedIn,
   );
   elements.diagnosticsAccountRequired.classList.toggle("hidden", state?.signedIn === true);
-  elements.diagnosticsError.classList.toggle("hidden", diagnostics.error === null);
-  setText(
-    elements.diagnosticsError,
-    diagnostics.error ? message(diagnosticErrorKey(diagnostics.error)) : "",
-  );
+  const error = diagnostics.error ?? (unknown ? "storage_unavailable" : null);
+  elements.diagnosticsError.classList.toggle("hidden", error === null);
+  setText(elements.diagnosticsError, error ? message(diagnosticErrorKey(error)) : "");
 }
 
 function message(key: string, substitutions?: string[]): string {

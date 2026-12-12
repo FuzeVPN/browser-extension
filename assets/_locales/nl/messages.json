@@ -207,7 +207,7 @@
     "message": "Bevestig je e-mailadres voordat je de bescherming inschakelt."
   },
   "errorVerificationCooldown": {
-    "message": "Je kunt over $1 seconden een nieuwe e-mail aanvragen."
+    "message": "Je kunt over $1 s een nieuwe e-mail aanvragen."
   },
   "error_verification_email_cooldown": {
     "message": "Wacht even voordat je nog een e-mail aanvraagt."
@@ -495,7 +495,7 @@
     "message": "Uitzonderingen uitgeschakeld"
   },
   "siteExclusionsSummary": {
-    "message": "$1 websites buiten de VPN"
+    "message": "Websites buiten de VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Uitzonderingen toepassen…"
@@ -519,7 +519,7 @@
     "message": "De limiet van 100 websites is bereikt. Verwijder een website om een andere toe te voegen."
   },
   "statusProtectedExceptions": {
-    "message": "VPN actief · $1 uitzonderingen"
+    "message": "VPN actief · Uitzonderingen ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Alleen uitgesloten websites blijven bereikbaar"
@@ -606,7 +606,7 @@
     "message": "De technische geschiedenis blijft lokaal: maximaal 200 gebeurtenissen per logboek over 10 minuten, ook zonder automatische verzending. Ze bevat geen browsegeschiedenis en wordt handmatig gewist, wanneer de browser sluit of wanneer het account verandert."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 lokale technische gebeurtenissen"
+    "message": "Lokale technische gebeurtenissen ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Verbindingslogboek exporteren"

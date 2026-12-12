@@ -24,7 +24,12 @@ export const SOURCE_ROOT_FILES = [
   "SECURITY.md",
   "LICENSE",
 ];
-const OPTIONAL_NOTICES = ["THIRD_PARTY_NOTICES.md", "THIRD-PARTY-NOTICES.md", "SOURCE_NOTICE.txt"];
+export const OPTIONAL_NOTICES = [
+  "THIRD_PARTY_NOTICES.md",
+  "THIRD-PARTY-NOTICES.md",
+  "SOURCE_NOTICE.txt",
+];
+export const RELEASE_INPUTS = "scripts/release-inputs.json";
 
 export function assertPublicEntry(name, contents) {
   if (
@@ -70,6 +75,23 @@ export function readPublicSources() {
   for (const name of OPTIONAL_NOTICES) {
     const file = assertInsideProject(resolve(projectRoot, name));
     if (lstatSync(file, { throwIfNoEntry: false })) files.set(name, readPublicFile(file, name));
+  }
+  return files;
+}
+
+/** Require the reviewed filenames only at packaging time. The same list
+ * travels in the sources ZIP so repackaging needs no Git repository. */
+export function readReleaseSources() {
+  const files = readPublicSources();
+  const expected = JSON.parse(files.get(RELEASE_INPUTS).toString("utf8"));
+  const actual = [...files.keys()].sort();
+  if (!Array.isArray(expected) || JSON.stringify(expected) !== JSON.stringify(actual)) {
+    const listed = new Set(Array.isArray(expected) ? expected : []);
+    const difference =
+      actual.find((file) => !listed.has(file)) ??
+      [...listed].find((file) => !files.has(file)) ??
+      "invalid ordering or duplicates";
+    throw new Error(`Release input inventory differs: ${difference}`);
   }
   return files;
 }

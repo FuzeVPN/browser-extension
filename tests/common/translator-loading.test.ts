@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import type { Language } from "../../src/core/shared/language";
+import { readFileSync } from "node:fs";
+import { localeDirectory, type Language } from "../../src/core/shared/language";
 import { Translator, type Catalog } from "../../src/core/shared/translator";
 
 const ENGLISH: Catalog = {
@@ -24,6 +25,53 @@ function heldLoader() {
 }
 
 const turn = () => new Promise<void>((done) => setImmediate(done));
+
+describe("localized counters", () => {
+  const keys = [
+    "statusProtectedExceptions",
+    "siteExclusionsSummary",
+    "diagnosticsHistoryCount",
+    "errorVerificationCooldown",
+  ];
+  const translator = new Translator(async (language) => {
+    const url = new URL(
+      `../../assets/_locales/${localeDirectory(language)}/messages.json`,
+      import.meta.url,
+    );
+    return JSON.parse(readFileSync(url, "utf8")) as Catalog;
+  });
+
+  it.each([
+    [
+      "fr",
+      [
+        "VPN actif · Exceptions (#)",
+        "Sites hors VPN (#)",
+        "Événements techniques locaux (#)",
+        "Un nouvel e-mail pourra être demandé dans # s.",
+      ],
+    ],
+    [
+      "en",
+      [
+        "VPN active · Exceptions (#)",
+        "Sites outside VPN (#)",
+        "Local technical events (#)",
+        "A new email can be requested in # s.",
+      ],
+    ],
+  ] as const)(
+    "uses number-independent labels for zero, one and several in %s",
+    async (locale, forms) => {
+      const message = await translator.forLanguage(locale);
+      for (const n of ["0", "1", "2"]) {
+        expect(keys.map((key) => message(key, [n]))).toEqual(
+          forms.map((form) => form.replace("#", n)),
+        );
+      }
+    },
+  );
+});
 
 describe("loading the language catalogs", () => {
   it("asks for English and the selected language at once", async () => {
@@ -79,6 +127,33 @@ describe("loading the language catalogs", () => {
     requests[0]!.answer(ENGLISH);
     requests[2]!.answer({ greeting: { message: "Hallo" } });
     expect((await translating)("greeting")).toBe("Hallo");
+  });
+
+  it("expires a silent preload for all readers and ignores its late answer after retry", async () => {
+    vi.useFakeTimers();
+    try {
+      const { loader, requests } = heldLoader();
+      const recorded = vi.fn((language: Language, _signal: AbortSignal) => loader(language));
+      const translator = new Translator(recorded);
+      translator.preload("fr");
+      requests[0]!.answer(ENGLISH);
+      const first = expect(translator.forLanguage("fr")).rejects.toThrow("native_read_timeout");
+      const second = expect(translator.forLanguage("fr")).rejects.toThrow("native_read_timeout");
+      await vi.advanceTimersByTimeAsync(1_500);
+      await Promise.all([first, second]);
+      expect(recorded.mock.calls[1]![1].aborted).toBe(true);
+
+      const retry = translator.forLanguage("fr");
+      expect(requests.map((request) => request.language)).toEqual(["en", "fr", "fr"]);
+      requests[2]!.answer(FRENCH);
+      expect((await retry)("greeting")).toBe("Bonjour");
+      requests[1]!.answer({ greeting: { message: "old" } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await translator.forLanguage("fr"))("greeting")).toBe("Bonjour");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("forgets a preload which failed, and loads again when asked", async () => {

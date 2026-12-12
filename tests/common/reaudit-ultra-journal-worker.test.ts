@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ConnectionEvent } from "../../src/core/background/connection-journal";
+import type { ExtensionResponse } from "../../src/core/shared/messages";
 import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
-import { authenticatedState, createHarness, LOCATIONS, NOW } from "./helpers";
+import {
+  authenticatedState,
+  clearDiagnosticHistory,
+  createHarness,
+  LOCATIONS,
+  NOW,
+} from "./helpers";
 
 const shared = vi.hoisted<{ harness: ReturnType<typeof createHarness> | null }>(() => ({
   harness: null,
@@ -189,8 +196,15 @@ describe("worker security commands keep the journal generation captured at recei
 
   it("does not recreate a preference reconnect's traces after a diagnostics history clear", async () => {
     const worker = await startWorker();
-    expect(await worker.send({ type: "get_snapshot" })).toMatchObject({ ok: true });
-    expect(await worker.send({ type: "connect", locationId: LOCATIONS[0]!.id })).toMatchObject({
+    const view = await worker.send<ExtensionResponse>({ type: "get_snapshot" });
+    expect(view).toMatchObject({ ok: true });
+    expect(
+      await worker.send({
+        type: "connect",
+        locationId: LOCATIONS[0]!.id,
+        accountContext: view.snapshot.accountContext,
+      }),
+    ).toMatchObject({
       ok: true,
     });
     // Lose the effective browser configuration while proxy control remains available.
@@ -209,7 +223,7 @@ describe("worker security commands keep the journal generation captured at recei
       webRtcProtectionEnabled: false,
     });
     await vi.waitFor(() => expect(writing).toHaveBeenCalledOnce());
-    expect(await worker.send({ type: "diagnostics_clear_history" })).toMatchObject({ ok: true });
+    expect(await clearDiagnosticHistory(worker)).toMatchObject({ ok: true });
     const cleared = await worker.send<JournalResponse>({ type: "get_connection_journal" });
     expect(cleared.journal?.events).toEqual([]);
     gate.resolve(undefined);
@@ -225,8 +239,15 @@ describe("worker security commands keep the journal generation captured at recei
 
   it("hands the controller the recorder captured when the preference command was received", async () => {
     const worker = await startWorker();
-    expect(await worker.send({ type: "get_snapshot" })).toMatchObject({ ok: true });
-    expect(await worker.send({ type: "connect", locationId: LOCATIONS[0]!.id })).toMatchObject({
+    const view = await worker.send<ExtensionResponse>({ type: "get_snapshot" });
+    expect(view).toMatchObject({ ok: true });
+    expect(
+      await worker.send({
+        type: "connect",
+        locationId: LOCATIONS[0]!.id,
+        accountContext: view.snapshot.accountContext,
+      }),
+    ).toMatchObject({
       ok: true,
     });
     await worker.harness.proxy.clear();
@@ -236,7 +257,7 @@ describe("worker security commands keep the journal generation captured at recei
     // recorder captured at receipt still belongs to the erased journal.
     vi.spyOn(AppController.prototype, "updateSecurityPreferences").mockImplementationOnce(
       async function (this: InstanceType<typeof AppController>, ...args) {
-        expect(await worker.send({ type: "diagnostics_clear_history" })).toMatchObject({
+        expect(await clearDiagnosticHistory(worker)).toMatchObject({
           ok: true,
         });
         return update.apply(this, args);
@@ -276,12 +297,13 @@ describe("worker commands keep a retried startup guard repair in their journal g
       };
       harness.proxy.level = "controlled_by_other_extensions";
     });
-    expect(await worker.send({ type: "get_snapshot" })).toMatchObject({
+    const view = await worker.send<ExtensionResponse>({ type: "get_snapshot" });
+    expect(view).toMatchObject({
       snapshot: { protected: false, error: "proxy_controlled_by_extension" },
     });
     // Control is back: the next command retries the startup restoration.
     worker.harness.proxy.level = "controllable_by_this_extension";
-    return worker;
+    return { ...worker, accountContext: view.snapshot.accountContext };
   }
 
   it.each([
@@ -303,9 +325,9 @@ describe("worker commands keep a retried startup guard repair in their journal g
           await gate.promise;
           await block(killSwitch);
         });
-      const command = worker.send(message);
+      const command = worker.send({ ...message, accountContext: worker.accountContext });
       await vi.waitFor(() => expect(blocking).toHaveBeenCalledOnce());
-      expect(await worker.send({ type: "diagnostics_clear_history" })).toMatchObject({ ok: true });
+      expect(await clearDiagnosticHistory(worker)).toMatchObject({ ok: true });
       gate.resolve(undefined);
       // The restoration itself still happens; only its history belongs to the erased journal.
       // A command which only retried it answers while the connection it left is made.
@@ -327,7 +349,13 @@ describe("worker commands keep a retried startup guard repair in their journal g
 
   it("records the restoration a location command retries when history is kept", async () => {
     const worker = await startRefusedGuard();
-    expect(await worker.send({ type: "connect", locationId: LOCATIONS[0]!.id })).toMatchObject({
+    expect(
+      await worker.send({
+        type: "connect",
+        locationId: LOCATIONS[0]!.id,
+        accountContext: worker.accountContext,
+      }),
+    ).toMatchObject({
       ok: true,
       snapshot: { protected: true },
     });

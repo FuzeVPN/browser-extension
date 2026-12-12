@@ -17,6 +17,8 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const BLOCKING = new Set(["high", "critical"]);
+const SEVERITIES = ["info", "low", "moderate", "high", "critical"];
+const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const EXCEPTIONS_FILE = resolve(
   fileURLToPath(new URL(".", import.meta.url)),
   "dependency-audit-exceptions.json",
@@ -27,17 +29,46 @@ const canonical = (id) => `GHSA${id.slice(4).toLowerCase()}`;
 
 /** The advisories of an `npm audit --json` report, each once. */
 export function reportedAdvisories(report) {
-  if (!report || typeof report !== "object" || typeof report.vulnerabilities !== "object")
+  if (
+    !record(report) ||
+    report.error ||
+    report.auditReportVersion !== 2 ||
+    !record(report.vulnerabilities) ||
+    !record(report.metadata?.vulnerabilities)
+  )
     throw new Error("Unreadable npm audit report");
   const found = new Map();
-  for (const vulnerability of Object.values(report.vulnerabilities ?? {})) {
-    for (const via of vulnerability?.via ?? []) {
+  const counts = Object.fromEntries(SEVERITIES.map((level) => [level, 0]));
+  const entries = Object.entries(report.vulnerabilities);
+  const resolved = new Set();
+  for (const [name, vulnerability] of entries) {
+    if (
+      !name ||
+      vulnerability?.name !== name ||
+      !SEVERITIES.includes(vulnerability.severity) ||
+      !Array.isArray(vulnerability.via) ||
+      !vulnerability.via.length
+    )
+      throw new Error("Incomplete npm vulnerability");
+    counts[vulnerability.severity]++;
+    for (const via of vulnerability.via) {
       // A dependent of a vulnerable package names it; the package itself carries the advisory.
-      if (!via || typeof via !== "object") continue;
+      if (typeof via === "string" && Object.hasOwn(report.vulnerabilities, via)) continue;
+      if (
+        !record(via) ||
+        via.name !== name ||
+        !SEVERITIES.includes(via.severity) ||
+        typeof via.url !== "string" ||
+        !via.url
+      )
+        throw new Error("Incomplete npm advisory");
+      if (via.severity === vulnerability.severity) resolved.add(name);
       const match = /GHSA(?:-[0-9a-z]{4}){3}/i.exec(String(via.url ?? ""))?.[0];
       const id = match ? canonical(match) : undefined;
       // One advisory may concern several packages: each of them is reported.
       const key = `${String(via.name)}:${id ?? String(via.source ?? via.title)}`;
+      if (found.has(key) && found.get(key).severity !== via.severity)
+        throw new Error("Conflicting npm advisory severities");
       found.set(key, {
         id: id ?? null,
         package: String(via.name),
@@ -46,6 +77,22 @@ export function reportedAdvisories(report) {
       });
     }
   }
+  const totals = report.metadata.vulnerabilities;
+  if (
+    entries.length !== totals.total ||
+    SEVERITIES.some((level) => counts[level] !== totals[level])
+  )
+    throw new Error("Inconsistent npm audit totals");
+  // Every inherited severity must lead back to a real advisory. A cycle of
+  // package names alone must never account for a blocking vulnerability.
+  let previous;
+  do {
+    previous = resolved.size;
+    for (const [name, { via, severity }] of entries)
+      if (via.some((id) => resolved.has(id) && report.vulnerabilities[id].severity === severity))
+        resolved.add(name);
+  } while (resolved.size !== previous);
+  if (resolved.size !== entries.length) throw new Error("Unresolved npm advisory");
   return [...found.values()];
 }
 
@@ -94,21 +141,34 @@ export function auditOutcome(report, listed, today) {
   return { blocking, accepted, unused: exceptions.filter((entry) => !used.has(entry)) };
 }
 
+export function auditProcessOutcome(audit, listed, today) {
+  if (audit.error || audit.signal || ![0, 1].includes(audit.status))
+    throw new Error("npm audit process failed");
+  const outcome = auditOutcome(JSON.parse(audit.stdout), listed, today);
+  const expected = outcome.blocking.length || outcome.accepted.length ? 1 : 0;
+  if (audit.status !== expected) throw new Error("npm audit status disagrees with report");
+  return outcome;
+}
+
 function main() {
-  const audit = spawnSync("npm audit --json", {
-    shell: true,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  let report;
-  try {
-    report = JSON.parse(audit.stdout);
-  } catch {
-    throw new Error(`npm audit gave no report: ${String(audit.stderr ?? audit.error).trim()}`);
-  }
-  if (report.error) throw new Error(`npm audit failed: ${JSON.stringify(report.error)}`);
+  const options = { shell: true, encoding: "utf8", windowsHide: true };
+  // npm can return a clean report without contacting the registry in offline mode.
+  // Ask npm for the effective value, including project and user .npmrc settings.
+  const offline = spawnSync("npm config get offline", options);
+  if (offline.error || offline.status !== 0 || offline.stdout.trim() !== "false")
+    throw new Error("Dependency audit requires online npm access (offline must be false)");
+  // This project uses development dependencies only. NODE_ENV=production and
+  // inherited omit settings must not silently empty the audit request.
+  const audit = spawnSync(
+    "npm audit --json --audit-level=high --audit=true --include=dev --include=prod --include=optional --include=peer",
+    { ...options, maxBuffer: 64 * 1024 * 1024 },
+  );
   const today = new Date().toISOString().slice(0, 10);
-  const outcome = auditOutcome(report, JSON.parse(readFileSync(EXCEPTIONS_FILE, "utf8")), today);
+  const outcome = auditProcessOutcome(
+    audit,
+    JSON.parse(readFileSync(EXCEPTIONS_FILE, "utf8")),
+    today,
+  );
   for (const advisory of outcome.accepted)
     console.log(
       `Accepted until ${advisory.until}: ${advisory.id} (${advisory.package}, ${advisory.severity})`,

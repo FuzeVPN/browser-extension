@@ -5,6 +5,7 @@ import {
   AccountSessions,
   SessionRenewalUnavailableError,
 } from "../../src/core/background/account-sessions";
+import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../src/core/shared/config";
 import {
   DAY,
   FakeRenewalServer,
@@ -53,6 +54,21 @@ function setup() {
 }
 
 describe("the conversion of a classic account session", () => {
+  it("retains the longest accepted sign-in token across conversion and restart", async () => {
+    const { decodeAuthSession } = await import("../../src/core/api/types");
+    const f = setup();
+    const handle = f.server.signIn("a".repeat(512));
+    const auth = decodeAuthSession({
+      access_token: handle,
+      expires_at: new Date(START + DAY).toISOString(),
+    });
+    expect(auth?.accessToken).toBe(handle);
+    const credential = await f.sessions.credential(handle);
+    const next = f.worker();
+    expect(await next.credential(handle)).toBe(credential);
+    expect(f.server.rotations).toHaveLength(1);
+  });
+
   it("happens once and yields the access token the server accepts", async () => {
     const f = setup();
     const access = await f.sessions.credential(HANDLE);
@@ -399,6 +415,36 @@ describe("the renewal of an account session in use", () => {
     expect(f.server.accepts(await f.sessions.credential(HANDLE))).toBe(true);
   });
 
+  it("releases the queue after an unanswered reread without replacing unknown data", async () => {
+    const f = setup();
+    await f.sessions.initialize();
+    const current = await f.worker().credential(HANDLE);
+    const stored = structuredClone(f.storage.value);
+    let answer!: (value: unknown) => void;
+    const waiting = new Promise<unknown>((resolve) => {
+      answer = resolve;
+    });
+    vi.spyOn(f.storage, "read").mockReturnValueOnce(waiting);
+    vi.useFakeTimers();
+    try {
+      const blocked = expect(f.sessions.credential(HANDLE)).rejects.toBeInstanceOf(
+        SessionRenewalUnavailableError,
+      );
+      const retry = f.sessions.credential(HANDLE);
+      await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS + 1);
+      await blocked;
+      expect(await retry).toBe(current);
+      answer(undefined);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await f.sessions.credential(HANDLE)).toBe(current);
+      expect(f.storage.value).toEqual(stored);
+      expect(f.server.rotations).toHaveLength(1);
+    } finally {
+      answer(undefined);
+      vi.useRealTimers();
+    }
+  });
+
   it("resumes at worker start a request which a previous worker left unanswered", async () => {
     const f = setup();
     f.server.faults.push("lost");
@@ -625,14 +671,27 @@ describe("the stored account sessions", () => {
           credentials,
           pending: { route: "refresh", token: "fr1.session.1", requestId: "short" },
         },
+        {
+          ...entry,
+          handle: "wrong-refresh",
+          credentials,
+          pending: { route: "refresh", token: "another-token", requestId: OTHER_REQUEST },
+        },
         { ...entry, handle: "kept", credentials, pending: null },
         "not a record",
-      ].slice(0, 4),
+      ],
     };
     const sessions = f.worker();
     await sessions.initialize();
-    for (const handle of ["a token with spaces", "no-date", "foreign-request", "short-request"])
+    for (const handle of [
+      "a token with spaces",
+      "no-date",
+      "foreign-request",
+      "short-request",
+      "wrong-refresh",
+    ])
       expect(sessions.expiryOf(handle)).toBeNull();
+    expect(sessions.expiryOf("kept")).toBe(START + 365 * DAY);
   });
 
   it.each([null, "tokens", [], { version: 2, sessions: [] }, { version: 1 }])(

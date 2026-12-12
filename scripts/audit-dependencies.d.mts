@@ -20,3 +20,8 @@ export interface AuditOutcome {
 export function reportedAdvisories(report: unknown): ReportedAdvisory[];
 export function readExceptions(listed: unknown): AuditException[];
 export function auditOutcome(report: unknown, listed: unknown, today: string): AuditOutcome;
+export function auditProcessOutcome(
+  audit: { status: number | null; stdout: string; error?: Error; signal?: string | null },
+  listed: unknown,
+  today: string,
+): AuditOutcome;

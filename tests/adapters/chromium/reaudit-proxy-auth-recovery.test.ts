@@ -113,6 +113,39 @@ describe("proxy route provenance recovery", () => {
     },
   );
 
+  it("releases a stalled first settings read and ignores its late answer", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const f = fixture();
+      const pending = deferred();
+      f.get.mockImplementationOnce(async (): Promise<ProxySetting> => {
+        await pending.promise;
+        return { ...f.state.regular, levelOfControl: "controlled_by_other_extensions" };
+      });
+      await f.settle();
+      expect(f.get).toHaveBeenCalledOnce();
+      f.start("first");
+      f.state.now += 16_000;
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(f.get).toHaveBeenCalledOnce();
+      for (let i = 0; i < 10; i++) f.start(`trigger-${String(i)}`);
+      await f.settle();
+      expect(f.get).toHaveBeenCalledTimes(2);
+      await expect(f.challenge("first")).resolves.toEqual({ cancel: true });
+      await expect(f.challenge("trigger-0")).resolves.toEqual({ cancel: true });
+      expect(f.getSession).not.toHaveBeenCalled();
+      f.start("recovered");
+      expect((await f.challenge("recovered")).authCredentials).toBeDefined();
+      pending.resolve();
+      await f.settle();
+      f.start("after-late-answer");
+      expect((await f.challenge("after-late-answer")).authCredentials).toBeDefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("deduplicates concurrent recovery reads and bounds repeated failures until repair", async () => {
     const f = fixture();
     f.get.mockRejectedValue(new Error("settings unavailable"));

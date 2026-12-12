@@ -64,6 +64,7 @@ function setup(initial: SiteExclusionsState) {
   const worker = { exclusions: structuredClone(initial), messages: [] as string[] };
   const context = {
     snapshot: snapshot(initial),
+    accountEpoch: 1,
     exclusionRequestPending: false,
     exclusionRequestFailed: false,
     exclusionConflict: false,

@@ -25,6 +25,12 @@ export interface PreferenceOwnerOptions {
    * unless the reset which this token names was already done.
    */
   resetLocations(token: string): Promise<void>;
+  /** A name for one reset, never given twice. */
+  token?: () => string;
+  now?: () => number;
+}
+
+export interface ExclusionReset {
   /**
    * A mark of the saved site exclusions: the same content has the same mark. Rejects
    * while a change of theirs is not settled.
@@ -35,9 +41,6 @@ export interface PreferenceOwnerOptions {
    * change of theirs is not settled: cancelled, it restores what was there before it.
    */
   resetExclusions(mark: string): Promise<void>;
-  /** A name for one reset, never given twice. */
-  token?: () => string;
-  now?: () => number;
 }
 
 /** A failed reset is tried again, but not by every publication it causes itself. */
@@ -75,22 +78,42 @@ export class PreferenceOwner {
     this.token = options.token ?? (() => crypto.randomUUID());
   }
 
-  /** Called with the account which is signed in, at each publication of its state. */
-  adopt(userId: string): Promise<void> {
+  /** Read-only preflight. A late read must never authorize an account. */
+  async matches(userId: string): Promise<boolean> {
+    const record = readRecord(await this.options.storage.read());
+    return !!record && !record.pending && record.owner === (await this.options.digest(userId));
+  }
+
+  isSettled(userId: string): boolean {
+    return this.settled === userId;
+  }
+
+  invalidate(): void {
+    this.settled = null;
+  }
+
+  adopt(userId: string, exclusions: ExclusionReset): Promise<void> {
     if (this.settled === userId) return Promise.resolve();
     if (this.running?.userId === userId) return this.running.adoption;
-    if (this.retry?.userId === userId && this.now() < this.retry.at) return Promise.resolve();
+    if (!this.running && this.retry?.userId === userId && this.now() < this.retry.at)
+      return Promise.resolve();
+    // Even an interrupted change can leave another owner in storage. Invalidate
+    // before queuing it and let only the last request establish ownership.
+    this.settled = null;
+    this.retry = null;
     const previous = this.running?.adoption.catch(() => undefined) ?? Promise.resolve();
-    const adoption = previous.then(() => this.run(userId));
+    const adoption = previous.then(() => this.run(userId, exclusions));
     const running = { userId, adoption };
     this.running = running;
     void adoption
       .then(
         () => {
+          if (this.running !== running) return;
           this.settled = userId;
           if (this.retry?.userId === userId) this.retry = null;
         },
         () => {
+          if (this.running !== running) return;
           this.retry = { userId, at: this.now() + RETRY_AFTER_MS };
         },
       )
@@ -100,20 +123,21 @@ export class PreferenceOwner {
     return adoption;
   }
 
-  private async run(userId: string): Promise<void> {
+  private async run(userId: string, exclusions: ExclusionReset): Promise<void> {
     const owner = await this.options.digest(userId);
-    let record = readRecord(await this.options.storage.read());
+    const stored = await this.options.storage.read();
+    let record = readRecord(stored);
     if (record?.owner !== owner) {
-      // Without a recorded owner the preferences were set before owners were recorded,
-      // or by this very account: nothing says they are another account's.
+      // Only a missing key identifies a legacy profile. A malformed record may
+      // contain an interrupted transfer and cannot authorize the saved routes.
       record =
-        record === null
+        stored === undefined
           ? { owner }
           : {
               owner,
               // Exclusions which are not settled have no mark yet: nothing is recorded,
               // and the owner changes at a later publication.
-              pending: { exclusions: await this.options.exclusionsMark(), locations: this.token() },
+              pending: { exclusions: await exclusions.exclusionsMark(), locations: this.token() },
             };
       await this.options.storage.write(record);
     }
@@ -123,7 +147,7 @@ export class PreferenceOwner {
       await this.options.storage.write(record);
     }
     if (record.pending?.exclusions !== undefined) {
-      await this.options.resetExclusions(record.pending.exclusions);
+      await exclusions.resetExclusions(record.pending.exclusions);
       record = withPending(record, { ...record.pending, exclusions: undefined });
       await this.options.storage.write(record);
     }

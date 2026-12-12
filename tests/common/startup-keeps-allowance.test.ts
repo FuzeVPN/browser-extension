@@ -283,6 +283,83 @@ describe("a worker which cannot be told that everything is in place", () => {
 });
 
 describe("a worker whose checks do not answer", () => {
+  it.each(["commit", "retry"])(
+    "ignores a late preflight while an exclusion %s owns the policy",
+    async (stage) => {
+      const guard = new BrowserGuard();
+      const first = await connectedThenStopped(guard);
+      let policy = emptySiteExclusionRecord();
+      let refuse = stage === "retry";
+      const read = vi.fn(async () => structuredClone(policy));
+      let releaseWrite!: () => void;
+      const writing = new Promise<void>((resolve) => {
+        releaseWrite = resolve;
+      });
+      const storage: SiteExclusionStorage = {
+        read,
+        async write(next) {
+          if (refuse) throw new Error("storage unavailable");
+          await writing;
+          policy = structuredClone(next);
+        },
+      };
+      const h = nextWorker(first, guard, {
+        startupPreflightTimeoutMs: 1_000,
+        siteExclusionStorage: storage,
+      });
+      let releaseRead!: () => void;
+      const held = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+      const transient = structuredClone(h.storage.transient);
+      vi.spyOn(h.storage, "readTransient").mockImplementationOnce(async () => {
+        await held;
+        return transient;
+      });
+      vi.useFakeTimers();
+      try {
+        const startup = h.controller.initialize();
+        await vi.advanceTimersByTimeAsync(1_100);
+        await startup;
+        expect(h.controller.getSnapshot().protected).toBe(true);
+        expect(read).toHaveBeenCalledOnce();
+        const entry = { domain: "example.org", includeSubdomains: true };
+        const edit = h.controller.updateSiteExclusions(0, true, [entry]);
+        if (refuse) {
+          await expect(edit).rejects.toThrow("storage unavailable");
+          refuse = false;
+        }
+        await vi.advanceTimersByTimeAsync(0);
+        if (stage === "retry")
+          expect(h.controller.getSnapshot().siteExclusions).toMatchObject({
+            saved: { revision: 1, entries: [entry] },
+            pending: true,
+            error: true,
+          });
+        releaseRead();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(read).toHaveBeenCalledOnce();
+        releaseWrite();
+        if (stage === "retry") await h.controller.retrySiteExclusions();
+        else await edit;
+        expect(policy).toMatchObject({ pending: false, saved: { revision: 1, entries: [entry] } });
+        expect(h.controller.getSnapshot()).toMatchObject({
+          protected: true,
+          siteExclusions: {
+            pending: false,
+            error: false,
+            saved: policy.saved,
+            applied: policy.saved,
+          },
+        });
+      } finally {
+        releaseRead();
+        releaseWrite();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("closes the guard first when the rules are not attested in time", async () => {
     const guard = new BrowserGuard();
     const first = await connectedThenStopped(guard);

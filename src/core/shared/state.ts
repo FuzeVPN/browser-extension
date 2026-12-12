@@ -77,8 +77,14 @@ export interface LogoutOutcome {
 }
 
 export interface AppSnapshot extends LanguageState {
+  /** One due read by a visible popup can finish loading the signed-in profile. */
+  profileRetryAt?: number;
   webLoginPending?: boolean;
+  /** The window has returned. The pending sign-in can no longer be cancelled. */
+  webLoginFinalizing?: boolean;
   snapshotVersion?: { workerId: string; revision: number };
+  /** Opaque account-view identifier. Stable across ordinary publications and renewals. */
+  accountContext?: string;
   logoutOutcome?: LogoutOutcome | null;
   adBlocking?: AdBlockingState;
   siteExclusions: SiteExclusionsState;
@@ -110,6 +116,7 @@ export interface AppSnapshot extends LanguageState {
 
 export const EMPTY_SNAPSHOT: AppSnapshot = {
   webLoginPending: false,
+  webLoginFinalizing: false,
   logoutOutcome: null,
   adBlocking: EMPTY_AD_BLOCKING,
   siteExclusions: structuredClone(EMPTY_SITE_EXCLUSIONS),

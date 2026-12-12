@@ -54,6 +54,17 @@ describe("independent security preferences", () => {
     );
   });
 
+  it("verifies the temporary guard marker before trusting a disconnected transaction", async () => {
+    const storage = new ExtensionSecurityStorage();
+    ignoreWrite = true;
+    await expect(storage.writeTemporaryGuard(true)).rejects.toThrow("security_storage_failed");
+    ignoreWrite = false;
+    await storage.writeTemporaryGuard(true);
+    expect(await storage.readTemporaryGuard()).toBe(true);
+    await storage.writeTemporaryGuard(false);
+    expect(await storage.readTemporaryGuard()).toBe(false);
+  });
+
   it("keeps explicit preferences and intent when account storage is cleared", async () => {
     const state = {
       ...DEFAULT_SECURITY_STATE,

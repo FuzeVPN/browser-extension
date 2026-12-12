@@ -3,6 +3,7 @@
 import { settleWorker, watched } from "./worker-settle";
 import { DIAGNOSTIC_HISTORY_ALARM } from "../../src/core/diagnostics/service";
 import { ACCOUNT_REFRESH_INTERVAL_MS } from "../../src/core/shared/config";
+import type { ExtensionResponse as Reply } from "../../src/core/shared/messages";
 import { ACCOUNT_CACHE_KEY } from "../../src/core/storage/account-cache-storage";
 import { authenticatedState, createHarness, LOCATIONS, NOW, PROFILE } from "./helpers";
 
@@ -205,10 +206,6 @@ const ONCE = { profile: 1, subscription: 1, locations: 1 };
 const FIVE_MINUTES = 5 * 60_000;
 
 type Worker = Awaited<ReturnType<typeof startWorker>>;
-interface Reply {
-  ok: boolean;
-  snapshot: { status: string; locations: unknown[]; locationsStatus: string };
-}
 
 describe("the account a worker restores from its browser session", () => {
   let now = NOW;
@@ -333,7 +330,10 @@ describe("the account a worker restores from its browser session", () => {
     now = NOW + FIVE_MINUTES;
     const worker = await startWorker(kept);
     await settle();
-    expect(await worker.send<Reply>({ type: "logout" })).toMatchObject({
+    const { snapshot } = await worker.send<Reply>({ type: "get_snapshot" });
+    expect(
+      await worker.send<Reply>({ type: "logout", accountContext: snapshot.accountContext }),
+    ).toMatchObject({
       snapshot: { status: "logged_out", locations: [] },
     });
 
