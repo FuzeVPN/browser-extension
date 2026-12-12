@@ -240,4 +240,22 @@ describe("the ad blocker of the account in the background", () => {
     await h.controller.refreshAccount();
     expect(h.controller.getSnapshot().adBlocking).toEqual(EMPTY_AD_BLOCKING);
   });
+
+  it("drops queued changes if the same credential starts referring to another account", async () => {
+    const h = signedIn();
+    await h.controller.initialize();
+    const answer = deferred<AdBlockingChoice>();
+    vi.spyOn(h.api, "getAdBlocking").mockImplementationOnce(() => answer.promise);
+    const change = vi.spyOn(h.api, "setAdBlocking");
+    const reading = h.controller.refreshAdBlocking();
+    const pending = h.controller.setAdBlocking(true);
+    await settle();
+    h.api.profile = { ...PROFILE, userId: "another-account" };
+    await h.controller.refreshAccount();
+    answer.resolve({ enabled: false, available: true });
+    expect(await reading).toMatchObject({ ok: false, superseded: true });
+    expect(await pending).toMatchObject({ ok: false, superseded: true });
+    expect(change).not.toHaveBeenCalled();
+    expect(h.controller.getSnapshot().adBlocking).toEqual(EMPTY_AD_BLOCKING);
+  });
 });

@@ -207,7 +207,7 @@
     "message": "Tabbatar da adireshin imel ɗinka kafin kunna kariya."
   },
   "errorVerificationCooldown": {
-    "message": "Za a iya neman sabon imel bayan daƙiƙa $1."
+    "message": "Lokacin da ya rage kafin neman sabon imel (a daƙiƙu) · $1"
   },
   "error_verification_email_cooldown": {
     "message": "Da fatan za ka jira kafin neman wani imel."
@@ -495,7 +495,7 @@
     "message": "An kashe keɓancewa"
   },
   "siteExclusionsSummary": {
-    "message": "Shafuka $1 a wajen VPN"
+    "message": "Shafuka a wajen VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Ana aiwatar da keɓancewa…"
@@ -519,7 +519,7 @@
     "message": "An kai iyakar shafuka 100. Cire shafi don ƙara wani."
   },
   "statusProtectedExceptions": {
-    "message": "VPN yana aiki · keɓancewa $1"
+    "message": "VPN yana aiki · keɓancewa ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Shafukan da aka keɓe kawai ake iya shiga"

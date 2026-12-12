@@ -11,6 +11,7 @@ import { connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { assertInsideProject } from "../../../scripts/validation-common.mjs";
 import { localeDirectory } from "../../../scripts/supported-locales.mjs";
@@ -342,7 +343,7 @@ async function createTlsFixture() {
 }
 
 async function message(request) {
-  const response = await popup.evaluate((value) => chrome.runtime.sendMessage(value), request);
+  const response = await sendChromiumCommand(popup, request);
   assert(response?.ok, JSON.stringify(response));
   return response.snapshot;
 }
@@ -834,10 +835,11 @@ async function verify() {
     },
     { id: selectedTarget, epoch: expectedEpoch },
   );
-  const knownConnection = await popup.evaluate(
-    (locationId) => chrome.runtime.sendMessage({ type: "connect", locationId }),
-    selectedTarget,
-  );
+  const knownConnection = await sendChromiumCommand(popup, {
+    type: "connect",
+    locationId: selectedTarget,
+    accountContext: selected.accountContext,
+  });
   assert.equal(knownConnection.ok, true);
   assert.equal(knownConnection.snapshot.status, "connected");
   assert.equal(knownConnection.snapshot.error, null);
@@ -896,7 +898,7 @@ async function verify() {
   });
   const catalogRestored = await message({ type: "refresh_locations" });
   assert(catalogRestored.locations.some(({ id }) => id === selectedTarget));
-  await message({ type: "select_location", locationId: selectedTarget });
+  const selectedAgain = await message({ type: "select_location", locationId: selectedTarget });
   const retainedLabel = await waitForRead(
     () => popup.locator("#locationName").textContent(),
     (text) => text?.includes("Native fixture " + activeSlot),
@@ -908,10 +910,11 @@ async function verify() {
     globalThis.nativeRejectNextLocation = true;
     return globalThis.nativeIpSessionCount;
   });
-  const apiFailure = await popup.evaluate(
-    (locationId) => chrome.runtime.sendMessage({ type: "connect", locationId }),
-    selectedTarget,
-  );
+  const apiFailure = await sendChromiumCommand(popup, {
+    type: "connect",
+    locationId: selectedTarget,
+    accountContext: selectedAgain.accountContext,
+  });
   assert.equal(apiFailure.ok, false);
   assert.equal(apiFailure.commandError, "invalid_location");
   assert.equal(apiFailure.snapshot.error, "invalid_location");
@@ -958,10 +961,11 @@ async function verify() {
   const beforeUnknownJournal = await connectionJournal();
   const beforeUnknownSequence = beforeUnknownJournal.events.at(-1)?.sequence ?? 0;
   const sessionsBeforeUnknown = await worker.evaluate(() => globalThis.nativeIpSessionCount);
-  const unknownFailure = await popup.evaluate(
-    (locationId) => chrome.runtime.sendMessage({ type: "connect", locationId }),
-    unknownTarget,
-  );
+  const unknownFailure = await sendChromiumCommand(popup, {
+    type: "connect",
+    locationId: unknownTarget,
+    accountContext: beforeUnknown.accountContext,
+  });
   assert.equal(unknownFailure.ok, false);
   assert.equal(unknownFailure.commandError, "invalid_location");
   assert.equal(unknownFailure.snapshot.protected, false);

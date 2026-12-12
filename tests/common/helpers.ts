@@ -25,6 +25,7 @@ import type {
 import { ProxyControlError } from "../../src/core/background/proxy-controller";
 import type { AlarmService } from "../../src/core/background/session-refresh";
 import { AppController } from "../../src/core/background/state-machine";
+import type { DiagnosticResponse } from "../../src/core/shared/diagnostics-ui";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import {
   DEFAULT_SECURITY_STATE,
@@ -36,12 +37,25 @@ import type { NetworkSafetyService } from "../../src/core/background/network-saf
 import {
   EMPTY_PERSISTED_STATE,
   EMPTY_TRANSIENT_STATE,
+  type LocalCommit,
   type PersistedState,
   type StorageService,
   type TransientState,
 } from "../../src/core/storage/storage";
 
 export const NOW = Date.parse("2026-08-26T12:00:00Z");
+
+/** Issue a manual history clear from the same view that read the current account. */
+export async function clearDiagnosticHistory(worker: {
+  send<T>(request: unknown): Promise<T>;
+}): Promise<DiagnosticResponse> {
+  const { state } = await worker.send<DiagnosticResponse>({ type: "diagnostics_state" });
+  return worker.send<DiagnosticResponse>({
+    type: "diagnostics_clear_history",
+    workerId: state.workerId,
+    accountEpoch: state.accountEpoch,
+  });
+}
 
 export const AUTH: AuthSession = {
   accessToken: "api-access-token-for-tests",
@@ -368,7 +382,8 @@ export class FakeStorage implements StorageService {
     return structuredClone(this.persisted);
   }
 
-  async writePersisted(state: PersistedState): Promise<void> {
+  async writePersisted(state: PersistedState, commit?: LocalCommit): Promise<void> {
+    if (commit) await commit({});
     this.persisted = structuredClone(state);
   }
 
@@ -585,7 +600,8 @@ export class FakeSecurityStorage implements SecurityStorage {
     };
     return structuredClone(this.state);
   }
-  async write(state: SecurityState): Promise<void> {
+  async write(state: SecurityState, commit?: LocalCommit): Promise<void> {
+    if (commit) await commit({});
     this.state = structuredClone(state);
   }
 }

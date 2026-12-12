@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { NetworkObservation } from "../shared/network";
+import { withReadDeadline } from "../shared/read-deadline";
 import { isPublicIpv4 } from "./network-observer";
 
+const CACHE_READ_MS = 1_000;
 const MAX_LOCATIONS = 64;
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 // A measurement which only confirms the stored address is written again once a day.
@@ -11,6 +13,8 @@ const CONFIRMATION_MS = 24 * 60 * 60 * 1_000;
 interface RememberedAddress {
   ip: string;
   checkedAt: number;
+  // The write throttle must not slide forward with every in-memory confirmation.
+  storedAt: number;
 }
 
 export interface VpnAddressStorage {
@@ -31,7 +35,8 @@ export class VpnAddressBook {
   private readonly forgotten = new Set<string>();
   private initialization: Promise<void> | null = null;
   private loaded = false;
-  private dirty = false;
+  // Only a successful write of this revision can mark the cache as clean.
+  private dirty: object | null = null;
   private writes: Promise<void> = Promise.resolve();
   private readonly now: () => number;
 
@@ -41,8 +46,9 @@ export class VpnAddressBook {
 
   /** Never rejects: an unreadable memory only means no address is displayed early. */
   initialize(): Promise<void> {
-    this.initialization ??= this.options.storage
-      .read()
+    this.initialization ??= withReadDeadline(CACHE_READ_MS, (wait) =>
+      wait(this.options.storage.read()),
+    )
       .then((stored) => {
         // What this worker measured or forgot while the read was pending is newer.
         const measured = [...this.addresses];
@@ -85,21 +91,26 @@ export class VpnAddressBook {
     )
       return;
     const previous = this.addresses.get(locationId);
-    if (
-      previous &&
-      // An address dated after the present clock is replaced, never trusted.
-      this.isCurrent(previous) &&
-      (previous.checkedAt >= checkedAt ||
-        (previous.ip === ip && checkedAt - previous.checkedAt < CONFIRMATION_MS))
-    )
-      return;
-    this.keep(locationId, { ip, checkedAt });
+    // An address dated after the present clock is replaced, never trusted.
+    if (previous && this.isCurrent(previous)) {
+      if (previous.checkedAt >= checkedAt) {
+        if (this.dirty) this.persist();
+        return;
+      }
+      if (previous.ip === ip && checkedAt - previous.storedAt < CONFIRMATION_MS) {
+        // Confirmations still affect eviction and retention, and travel with the next write.
+        this.keep(locationId, { ...previous, checkedAt });
+        if (this.dirty) this.persist();
+        return;
+      }
+    }
+    this.keep(locationId, { ip, checkedAt, storedAt: 0 });
     this.persist();
   }
 
   private forget(locationId: string): void {
     if (!this.loaded) this.forgotten.add(locationId);
-    if (!this.addresses.delete(locationId) && this.loaded) return;
+    if (!this.addresses.delete(locationId) && this.loaded && !this.dirty) return;
     this.persist();
   }
 
@@ -120,8 +131,8 @@ export class VpnAddressBook {
   }
 
   private persist(): void {
-    this.dirty = true;
-    // Best effort, in order: a failed write costs one early display, never a measurement.
+    this.dirty = {};
+    // Keep a failed write pending for the next measurement, including a repeated failure.
     this.writes = this.writes
       .then(() => this.initialize())
       .then(async () => {
@@ -129,15 +140,18 @@ export class VpnAddressBook {
         if (!this.loaded || !this.dirty) return;
         for (const [locationId, address] of this.addresses)
           if (!this.isCurrent(address)) this.addresses.delete(locationId);
-        this.dirty = false;
-        await this.options.storage.write({
-          version: 1,
-          addresses: [...this.addresses].map(([locationId, { ip, checkedAt }]) => ({
-            locationId,
-            ip,
-            checkedAt,
-          })),
-        });
+        const writing = this.dirty;
+        const addresses = [...this.addresses].map(([locationId, { ip, checkedAt }]) => ({
+          locationId,
+          ip,
+          checkedAt,
+        }));
+        await this.options.storage.write({ version: 1, addresses });
+        for (const { locationId, ip, checkedAt } of addresses) {
+          const current = this.addresses.get(locationId);
+          if (current?.ip === ip && current.checkedAt >= checkedAt) current.storedAt = checkedAt;
+        }
+        if (this.dirty === writing) this.dirty = null;
       })
       .catch(() => undefined);
   }
@@ -157,7 +171,10 @@ function decode(stored: unknown, now: number): [string, RememberedAddress][] {
       entry.checkedAt <= now &&
       now - entry.checkedAt < RETENTION_MS
     )
-      result.push([entry.locationId, { ip: entry.ip, checkedAt: entry.checkedAt }]);
+      result.push([
+        entry.locationId,
+        { ip: entry.ip, checkedAt: entry.checkedAt, storedAt: entry.checkedAt },
+      ]);
   }
   return result;
 }

@@ -252,6 +252,7 @@ function setup() {
   return {
     subject,
     elements,
+    pending,
     answer,
     /** What the worker publishes by itself, between two replies. */
     published: (patch: Partial<AppSnapshot>) => subject.render(publish(patch)),
@@ -294,6 +295,68 @@ describe("the Protect button", () => {
 });
 
 describe("the failure shown in the location dialog", () => {
+  it.each([true, false])(
+    "keeps the reopened dialog and its search independent of a previous selection (ok %s)",
+    async (ok) => {
+      const p = setup();
+      await p.openDialog();
+      p.published(DISCONNECTED);
+      p.subject.selectLocation(BERLIN.id);
+      p.dialog.pressEscape();
+      await p.openDialog();
+      p.elements.locationSearch!.value = "Paris";
+      p.elements.locationSearch!.dispatch("input");
+      await p.answer(
+        "select_location",
+        ok ? { ok } : { ok, commandError: "storage_unavailable" },
+        ok ? { selectedLocationId: BERLIN.id } : {},
+      );
+      expect(p.dialog.open).toBe(true);
+      expect(p.elements.locationSearch!.value).toBe("Paris");
+      expect(p.shownFailure()).toBeNull();
+      expect(p.subject.snapshot.selectedLocationId).toBe(ok ? BERLIN.id : PARIS.id);
+      p.subject.selectLocation(p.subject.snapshot.selectedLocationId!);
+      expect(p.dialog.open).toBe(false);
+    },
+  );
+
+  it.each([true, false])(
+    "closes only the original dialog after a confirmed automatic choice loses its reply (reopened %s)",
+    async (reopen) => {
+      const p = setup();
+      await p.openDialog();
+      p.elements.automaticLocationButton!.click();
+      expect(p.pending[0]!.message.type).toBe("select_automatic_location");
+      if (reopen) {
+        p.dialog.pressEscape();
+        await p.openDialog();
+      }
+      const preferences = {
+        ...EMPTY_SNAPSHOT.locationPreferences,
+        automatic: true,
+        recommendedLocationId: PARIS.id,
+      };
+      expect(p.subject.render(state(4, { locationPreferences: preferences }), true)).toBe(true);
+      p.pending[0]!.reject(new Error("completion_reply_lost"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(p.subject.snapshot.locationPreferences.automatic).toBe(true);
+      expect(p.shownFailure()).toBeNull();
+      expect(p.dialog.open).toBe(reopen);
+      expect(p.elements.automaticLocationButton!.disabled).toBe(false);
+    },
+  );
+
+  it("keeps a late favorite refusal out of a reopened dialog", async () => {
+    const p = setup();
+    await p.openDialog();
+    p.subject.favoriteButton(BERLIN.id, "Berlin", false).click();
+    p.dialog.pressEscape();
+    await p.openDialog();
+    await p.answer("set_location_favorite", { ok: false, commandError: "storage_unavailable" });
+    expect(p.dialog.open).toBe(true);
+    expect(p.shownFailure()).toBeNull();
+  });
+
   it("reports a refused location change in the dialog, which stays open", async () => {
     const { subject, dialog, openDialog, answer, shownFailure } = setup();
     await openDialog();

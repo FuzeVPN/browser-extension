@@ -1,18 +1,45 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { lstat, mkdir, readFile, writeFile, link, unlink, open } from "node:fs/promises";
-import { resolve } from "node:path";
+import { lstat, mkdir, mkdtemp, open, readFile, link, unlink, rmdir } from "node:fs/promises";
+import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { randomUUID } from "node:crypto";
 import { assertInsideProject, projectRoot } from "./validation-common.mjs";
-import { distributionDirectory, manifestBytes, selectTargets } from "./targets.mjs";
-import { canonical, digest, verifyDist, verifyChromiumParity } from "./verify-dist.mjs";
+import { distributionDirectory, manifestBytes, selectTargets, TARGETS } from "./targets.mjs";
+import { canonical, digest, inventory, verifyDist, verifyChromiumParity } from "./verify-dist.mjs";
 import { createZip, readZip } from "./zip.mjs";
-import { assertPublicEntry, readPublicFile, readPublicSources } from "./public-inputs.mjs";
+import { assertPublicEntry, readPublicFile, readReleaseSources } from "./public-inputs.mjs";
 import { auditDist } from "./audit-dist.mjs";
 
 export async function safeOutput(path) {
   return assertInsideProject(path);
+}
+
+const cache = resolve(projectRoot, "node_modules/.cache/package");
+
+// Keep one OS-backed lock throughout validation and publication. There are no
+// rows to commit. Closing the connection or exiting releases the lock, even on
+// abrupt termination. Never unlink the shared file or guess which PID owns it.
+export async function withPackageLock(action) {
+  const { DatabaseSync } = await import("node:sqlite");
+  await mkdir(await safeOutput(cache), { recursive: true });
+  const path = await safeOutput(resolve(cache, "publication.sqlite"));
+  if (await exists(path)) {
+    const stat = await lstat(path);
+    if (!stat.isFile() || stat.nlink !== 1) throw new Error("Invalid package lock file");
+  }
+  const lock = new DatabaseSync(path);
+  try {
+    try {
+      // No data is stored, so a crash must not leave a rollback journal either.
+      lock.exec("PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE");
+    } catch (error) {
+      if (error.errcode === 5) throw new Error("Packaging is already running", { cause: error });
+      throw error;
+    }
+    return await action();
+  } finally {
+    lock.close();
+  }
 }
 
 async function exists(path) {
@@ -33,12 +60,11 @@ export function verifyArchive(bytes, expected) {
     throw new Error("ZIP inventory differs from distribution");
 }
 
-export async function publishArchive({ directory, name, entries, expected }) {
+async function prepareArchive({ directory, name, entries, expected }, pending) {
   entries = [...entries];
   for (const [entry, contents] of entries) assertPublicEntry(entry, contents);
   directory = await safeOutput(directory);
   if (!/^[a-z0-9][a-z0-9.-]*\.zip$/.test(name)) throw new Error("Invalid publication filename");
-  await mkdir(directory, { recursive: true });
   const zipPath = await safeOutput(resolve(directory, name));
   const hashPath = await safeOutput(resolve(directory, name.replace(/\.zip$/, ".sha256")));
   const hasZip = await exists(zipPath);
@@ -56,28 +82,49 @@ export async function publishArchive({ directory, name, entries, expected }) {
   const bytes = createZip(entries);
   verifyArchive(bytes, expected);
   const checksum = `${digest(bytes).toUpperCase()}  ${name}\n`;
-  const stage = await safeOutput(resolve(projectRoot, "node_modules/.cache/package", randomUUID()));
-  await mkdir(stage, { recursive: true });
-  const stageZip = resolve(stage, name);
-  const stageHash = resolve(stage, name.replace(/\.zip$/, ".sha256"));
-  await writeFile(stageZip, bytes, { flag: "wx" });
-  await writeFile(stageHash, checksum, { flag: "wx" });
-  let committedZip = false;
+  pending.push([zipPath, bytes], [hashPath, checksum]);
+  return { archive: name, sha256: digest(bytes), preserved: false };
+}
+
+async function publishBatch(directory, pending) {
+  if (pending.length === 0) return;
+  const stage = await mkdtemp(await safeOutput(resolve(cache, "stage-")));
+  const staged = [];
+  const committed = [];
   try {
-    // Hard-link creation is atomic and never replaces an existing destination.
-    await safeOutput(zipPath);
-    await safeOutput(hashPath);
-    await link(stageZip, zipPath);
-    committedZip = true;
-    await link(stageHash, hashPath);
+    for (const [destination, contents] of pending) {
+      const file = await safeOutput(resolve(stage, basename(destination)));
+      const handle = await open(file, "wx");
+      staged.push([file, destination]);
+      try {
+        await handle.writeFile(contents);
+      } finally {
+        await handle.close();
+      }
+    }
+    await mkdir(await safeOutput(directory), { recursive: true });
+    for (const [file, destination] of staged) {
+      // Link creation is atomic and never replaces an existing destination.
+      await link(file, await safeOutput(destination));
+      committed.push(destination);
+    }
   } catch (error) {
-    if (committedZip) await unlink(zipPath);
+    // Roll back only entries created by this invocation, never an old release.
+    await Promise.all(committed.map((destination) => unlink(destination)));
     throw error;
   } finally {
-    await unlink(stageZip);
-    await unlink(stageHash);
+    await Promise.all(staged.map(([file]) => unlink(file)));
+    await rmdir(stage);
   }
-  return { archive: name, sha256: digest(bytes), preserved: false };
+}
+
+export async function publishArchive(options) {
+  return withPackageLock(async () => {
+    const pending = [];
+    const result = await prepareArchive(options, pending);
+    await publishBatch(options.directory, pending);
+    return result;
+  });
 }
 
 /** Edge Add-ons rejects the manifest key that pins the identity of unpacked installs. */
@@ -88,55 +135,96 @@ export function edgeStoreManifest(contents) {
   return Buffer.from(manifestBytes(manifest));
 }
 
-export async function packageTarget(target) {
-  readPublicSources();
-  await auditDist(target);
-  const releaseDirectory = await safeOutput(resolve(projectRoot, "releases"));
-  await mkdir(releaseDirectory, { recursive: true });
-  const lockPath = resolve(releaseDirectory, ".package.lock");
-  const lock = await open(await safeOutput(lockPath), "wx");
-  try {
-    const inputs = await verifyDist(target);
-    if (target !== "firefox") await verifyChromiumParity();
-    const directory = distributionDirectory(target);
-    const entries = Object.keys(inputs.files).map((name) => [
-      name,
-      readPublicFile(resolve(directory, name), name),
-    ]);
-    const after = await verifyDist(target);
-    if (canonical(inputs) !== canonical(after)) throw new Error("Inputs changed during packaging");
-    const result = await publishArchive({
-      directory: releaseDirectory,
-      name: `fuzevpn-${target}-v${inputs.version}.zip`,
-      entries,
-      expected: inputs.files,
-    });
-    const packaged = { target, version: inputs.version, ...result };
-    if (target !== "edge") return packaged;
-    const storeEntries = entries.map(([name, contents]) => [
-      name,
-      name === "manifest.json" ? edgeStoreManifest(contents) : contents,
-    ]);
-    const store = await publishArchive({
-      directory: releaseDirectory,
-      name: `fuzevpn-edge-v${inputs.version}-store.zip`,
+function hashes(entries) {
+  return Object.fromEntries([...entries].map(([name, contents]) => [name, digest(contents)]));
+}
+
+async function prepareTarget({ target, version, files }, directory, pending) {
+  const dist = distributionDirectory(target);
+  const entries = Object.keys(files).map((name) => [
+    name,
+    readPublicFile(resolve(dist, name), name),
+  ]);
+  if (canonical(hashes(entries)) !== canonical(files))
+    throw new Error(`Distribution changed during packaging: ${target}`);
+  const result = await prepareArchive(
+    { directory, name: `fuzevpn-${target}-v${version}.zip`, entries, expected: files },
+    pending,
+  );
+  const packaged = { target, version, ...result };
+  if (target !== "edge") return packaged;
+  const storeEntries = entries.map(([name, contents]) => [
+    name,
+    name === "manifest.json" ? edgeStoreManifest(contents) : contents,
+  ]);
+  const store = await prepareArchive(
+    {
+      directory,
+      name: `fuzevpn-edge-v${version}-store.zip`,
       entries: storeEntries,
-      expected: Object.fromEntries(
-        storeEntries.map(([name, contents]) => [name, digest(contents)]),
-      ),
-    });
-    return { ...packaged, store };
-  } finally {
-    await lock.close();
-    await unlink(lockPath);
-  }
+      expected: hashes(storeEntries),
+    },
+    pending,
+  );
+  return { ...packaged, store };
+}
+
+export async function packageRelease(targets, includeSources = false) {
+  return withPackageLock(async () => {
+    const directory = await safeOutput(resolve(projectRoot, "releases"));
+    const sources = readReleaseSources();
+    const before = hashes(sources);
+    const { version } = JSON.parse(sources.get("package.json").toString("utf8"));
+    const verified = [];
+    // A source archive must rebuild every distribution, including when requested alone.
+    for (const target of includeSources ? TARGETS : targets) {
+      await auditDist(target);
+      const inputs = await verifyDist(target);
+      if (inputs.version !== version) throw new Error("Version changed during packaging");
+      if (verified.some((previous) => previous.sourceSha256 !== inputs.sourceSha256))
+        throw new Error("Sources changed between targets");
+      verified.push(inputs);
+    }
+    if (verified.some(({ target }) => target !== "firefox")) await verifyChromiumParity();
+
+    // Do not publish even the first ZIP until the whole batch, including existing
+    // releases and their checksums, has been checked and the inputs revalidated.
+    const pending = [];
+    const results = [];
+    for (const inputs of verified)
+      if (targets.includes(inputs.target))
+        results.push(await prepareTarget(inputs, directory, pending));
+    if (includeSources) {
+      const result = await prepareArchive(
+        {
+          directory,
+          name: `fuzevpn-extensions-v${version}-sources.zip`,
+          entries: sources,
+          expected: before,
+        },
+        pending,
+      );
+      results.push({ ...result, files: sources.size });
+    }
+    for (const { target, files } of verified) {
+      const after = await inventory(distributionDirectory(target));
+      if (canonical(files) !== canonical(after))
+        throw new Error(`Distribution changed during packaging: ${target}`);
+    }
+    if (canonical(before) !== canonical(hashes(readReleaseSources())))
+      throw new Error("Sources changed during packaging");
+    await publishBatch(directory, pending);
+    return results;
+  });
+}
+
+export async function packageTarget(target) {
+  const [result] = await packageRelease([target]);
+  return result;
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const targets = selectTargets();
-  readPublicSources();
-  // Reject an unsafe later target before publishing the first selected archive.
-  for (const target of targets) await auditDist(target);
-  for (const target of targets)
-    process.stdout.write(`${JSON.stringify(await packageTarget(target))}\n`);
+  const all = process.argv.length === 3 && process.argv[2] === "--all";
+  const results = await packageRelease(all ? TARGETS : selectTargets(), all);
+  for (const result of results) process.stdout.write(`${JSON.stringify(result)}\n`);
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ControllerDependencies } from "../../src/core/background/state-machine";
+import { requiresAccountContext } from "../../src/core/shared/messages";
 import type {
   CommandResult,
   ExtensionRequest,
@@ -15,6 +16,7 @@ import { proxySession } from "./helpers";
 
 const worker = vi.hoisted<{
   controller: Record<string, unknown>;
+  preferences?: ControllerDependencies["preferences"];
   publish: ControllerDependencies["onStateChanged"] | undefined;
   apiFailure: (() => Error) | undefined;
   accountChanged?: ControllerDependencies["onDiagnosticAccountChanged"];
@@ -34,7 +36,22 @@ vi.mock("../../src/core/background/state-machine", async (importOriginal) => {
     ...original,
     AppController: vi.fn(function (this: Record<string, unknown>, deps: ControllerDependencies) {
       Object.assign(this, worker.controller);
-      worker.publish = deps.onStateChanged;
+      worker.preferences = deps.preferences;
+      worker.publish = (snapshot) => {
+        if (snapshot.profile)
+          void deps.preferences
+            ?.adopt(snapshot.profile.userId, snapshot.siteExclusions, async (revision) => {
+              await (
+                this.updateSiteExclusions as (
+                  revision: number,
+                  enabled: boolean,
+                  entries: [],
+                ) => Promise<void>
+              )(revision, false, []);
+            })
+            .catch(() => undefined);
+        deps.onStateChanged(snapshot);
+      };
       worker.accountChanged = deps.onDiagnosticAccountChanged;
       worker.captureConnectionEvents = deps.captureConnectionEvents;
     }),
@@ -82,7 +99,9 @@ function deferred() {
 async function fixture(
   options: {
     catalogsUnavailable?: boolean;
+    catalogGate?: Promise<void>;
     favorites?: string[];
+    deferOwnership?: boolean;
     initializationFailure?: Error;
     diagnosticRecorder?: boolean;
     diagnosticMaintenance?: boolean;
@@ -268,12 +287,17 @@ async function fixture(
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith(`moz-extension://${EXTENSION_HOST}/`))
       throw new Error("External network access is forbidden in worker tests");
+    if (url.includes("/_locales/") && options.catalogGate) await options.catalogGate;
     if (url.includes("/_locales/") && !options.catalogsUnavailable)
       return new Response(JSON.stringify({}), { status: 200 });
     return new Response(null, { status: 404 });
   });
   vi.stubGlobal("fetch", fetcher);
   await import("../../src/core/background/service-worker");
+  if (!options.deferOwnership) {
+    stored[OWNER_KEY] = { owner: await preferenceOwnerDigest("test-account") };
+    await worker.preferences!.adopt("test-account", snapshot.siteExclusions, async () => {});
+  }
   const sender: browser.runtime.MessageSender = {
     id: EXTENSION_ID,
     url: `moz-extension://${EXTENSION_HOST}/popup.html`,
@@ -286,10 +310,15 @@ async function fixture(
     if (!listener) throw new Error("Worker message listener was not registered");
     return listener(message, from, respond);
   };
-  const send = (message: ExtensionRequest) =>
+  const raw = (message: ExtensionRequest) =>
     new Promise<ExtensionResponse>((resolve, reject) => {
       if (dispatch(message, sender, resolve) !== true) reject(new Error("Message was rejected"));
     });
+  const send = async (message: ExtensionRequest) => {
+    if (!requiresAccountContext(message.type)) return raw(message);
+    const view = await raw({ type: "get_snapshot" });
+    return raw({ ...message, accountContext: view.snapshot.accountContext! });
+  };
   const emitEvent = (name: string, ...args: unknown[]) => {
     const registered = events.get(name);
     if (!registered) throw new Error(`Event ${name} was not registered`);
@@ -301,6 +330,7 @@ async function fixture(
     business,
     fetcher,
     send,
+    raw,
     dispatch,
     sender,
     sendMessage,
@@ -381,9 +411,9 @@ describe("worker command responses and fallback publication", () => {
 
   it("clears both histories and ignores a connection that completes after the clear", async () => {
     const f = await fixture({ diagnosticMaintenance: true });
-    const sendDiagnostic = (type: string) =>
+    const sendDiagnostic = (type: string, context?: { workerId: string; accountEpoch: number }) =>
       new Promise<unknown>((resolve) => {
-        f.dispatch({ type }, f.sender, resolve);
+        f.dispatch({ type, ...context }, f.sender, resolve);
       });
     const pending = deferred();
     f.business.mockImplementationOnce(async () => {
@@ -398,7 +428,12 @@ describe("worker command responses and fallback publication", () => {
     recordOperation?.({ event: "target", operation: 7, source: "requested" });
     const state = await sendDiagnostic("diagnostics_state");
     expect(state).toMatchObject({ ok: true, state: { connectionHistoryCount: 2 } });
-    expect(await sendDiagnostic("diagnostics_clear_history")).toMatchObject({
+    const { workerId, accountEpoch } = (
+      state as { state: { workerId: string; accountEpoch: number } }
+    ).state;
+    expect(
+      await sendDiagnostic("diagnostics_clear_history", { workerId, accountEpoch }),
+    ).toMatchObject({
       ok: true,
       state: { historyCount: 0, connectionHistoryCount: 0 },
     });
@@ -471,12 +506,12 @@ describe("worker command responses and fallback publication", () => {
     {
       request: { type: "select_automatic_location" },
       method: "selectLocation",
-      args: [LOCATION_ID, expect.any(Function)],
+      args: [LOCATION_ID, expect.any(Function), true],
     },
     {
       request: { type: "select_location", locationId: LOCATION_ID },
       method: "selectLocation",
-      args: [LOCATION_ID, expect.any(Function)],
+      args: [LOCATION_ID, expect.any(Function), false],
     },
     {
       request: { type: "connect", locationId: LOCATION_ID },
@@ -609,6 +644,34 @@ describe("worker command responses and fallback publication", () => {
     });
   });
 
+  it("answers and publishes a protection change even when language catalogs never answer", async () => {
+    const gate = deferred();
+    const f = await fixture({ catalogGate: gate.promise });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const done = vi.fn();
+      const reply = f.send({ type: "get_snapshot" }).then(done);
+      f.snapshot.status = "blocked";
+      f.snapshot.error = "proxy_authentication_failed";
+      worker.publish?.(f.snapshot);
+      await vi.advanceTimersByTimeAsync(1_501);
+      expect(
+        f.fetcher.mock.calls.some(
+          ([input]) => typeof input === "string" && input.includes("/_locales/"),
+        ),
+      ).toBe(true);
+      expect(done).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+      expect(f.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+        type: "state_changed",
+        snapshot: { status: "blocked", error: "proxy_authentication_failed" },
+      });
+      await reply;
+    } finally {
+      gate.resolve();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps snapshots and state publications available when both language catalogs fail", async () => {
     const f = await fixture({ catalogsUnavailable: true });
     await expect(f.send({ type: "get_snapshot" })).resolves.toMatchObject({
@@ -646,6 +709,41 @@ describe("worker command responses and fallback publication", () => {
     expect(f.stored[LOCATION_KEY]).toMatchObject({ favoriteIds: [LOCATION_ID] });
     expect(f.storageWrite).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(f.sendMessage).toHaveBeenCalled());
+  });
+
+  it("refuses account mutations from an unbound view, a previous account or an earlier visit to the same account", async () => {
+    const f = await fixture();
+    const a = (await f.raw({ type: "get_snapshot" })).snapshot;
+    expect(a.accountContext).toBeTruthy();
+    const mutations: ExtensionRequest[] = [
+      { type: "logout" },
+      { type: "resend_verification" },
+      { type: "set_ad_blocking", enabled: true },
+      { type: "delete_device", deviceId: "one" },
+      { type: "reset_device_identity" },
+      { type: "set_location_favorite", locationId: LOCATION_ID, favorite: true },
+      { type: "select_location", locationId: LOCATION_ID },
+      { type: "select_automatic_location" },
+      { type: "change_location", locationId: LOCATION_ID },
+      { type: "connect", locationId: LOCATION_ID },
+    ];
+    for (const command of mutations)
+      expect(await f.raw(command)).toMatchObject({ ok: false, superseded: true });
+    for (const userId of ["other-account", a.profile!.userId]) {
+      f.snapshot.profile = { ...a.profile!, userId };
+      for (const command of mutations) {
+        const reply = await f.raw({ ...command, accountContext: a.accountContext! });
+        expect(reply).toMatchObject({
+          ok: false,
+          superseded: true,
+          snapshot: { profile: { userId } },
+        });
+        expect(reply.snapshot.accountContext).not.toBe(a.accountContext);
+      }
+    }
+    expect(f.business).not.toHaveBeenCalled();
+    expect(f.storageWrite).not.toHaveBeenCalled();
+    expect(await f.send({ type: "set_ad_blocking", enabled: false })).toMatchObject({ ok: true });
   });
 
   it("refuses adding an unavailable favorite without writing preferences", async () => {
@@ -694,6 +792,7 @@ describe("worker command responses and fallback publication", () => {
     "does not open web authentication after a newer %s during language initialization",
     async (type) => {
       const f = await fixture();
+      const { snapshot } = await f.raw({ type: "get_snapshot" });
       const { LanguageController } = await import("../../src/core/background/language-controller");
       const reading = deferred();
       const initializeLanguage = vi
@@ -701,7 +800,7 @@ describe("worker command responses and fallback publication", () => {
         .mockImplementation(() => reading.promise);
       const pending = f.send({ type: "web_login", disconnectFirst: true });
       expect(initializeLanguage).toHaveBeenCalled();
-      const newer = f.send({ type });
+      const newer = f.raw({ type, accountContext: snapshot.accountContext! });
       expect(f.business).toHaveBeenCalledWith(type);
       reading.resolve();
       const result = await pending;
@@ -710,6 +809,47 @@ describe("worker command responses and fallback publication", () => {
       expect(f.business.mock.calls.some(([method]) => method === "webLogin")).toBe(false);
     },
   );
+
+  it.each([false, true])(
+    "cancels a web sign-in before language initialization releases it (disconnectFirst=%s)",
+    async (disconnectFirst) => {
+      const f = await fixture();
+      f.snapshot.profile = null;
+      const { LanguageController } = await import("../../src/core/background/language-controller");
+      const reading = deferred();
+      const language = vi
+        .spyOn(LanguageController.prototype, "initialize")
+        .mockImplementationOnce(() => reading.promise);
+      const pending = f.send({ type: "web_login", disconnectFirst });
+      expect(language).toHaveBeenCalledOnce();
+      expect(await f.send({ type: "web_login", disconnectFirst })).toMatchObject({
+        ok: false,
+        commandError: "web_login_busy",
+      });
+      expect(await f.send({ type: "cancel_web_login" })).toMatchObject({ ok: true });
+      // The cancelled command settles even if language storage never answers.
+      expect(await pending).toMatchObject({ ok: false, commandError: "web_login_cancelled" });
+      expect(f.business).not.toHaveBeenCalled();
+      expect(await f.send({ type: "web_login", disconnectFirst: false })).toMatchObject({
+        ok: true,
+      });
+      reading.resolve();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(f.business).toHaveBeenCalledExactlyOnceWith("webLogin", false, "fr");
+    },
+  );
+
+  it("does not confirm a cancellation sent from a view that missed finalization", async () => {
+    const f = await fixture();
+    f.snapshot.webLoginPending = true;
+    f.snapshot.webLoginFinalizing = true;
+    expect(await f.send({ type: "cancel_web_login" })).toMatchObject({
+      ok: false,
+      superseded: true,
+      snapshot: { webLoginPending: true, webLoginFinalizing: true },
+    });
+    expect(f.business).not.toHaveBeenCalled();
+  });
 
   it.each([false, true])(
     "keeps an in-flight request valid during catalog, device and language publications (protected=%s)",
@@ -1299,7 +1439,7 @@ describe("preferences kept in the profile when the signed-in account changes", (
   const leftByPrevious = () => preferenceMark(JSON.stringify([true, [["example.com", true]]]));
 
   async function signedIn(recordedOwner?: { owner: string; pending?: object }) {
-    const f = await fixture({ favorites: [LOCATION_ID] });
+    const f = await fixture({ favorites: [LOCATION_ID], deferOwnership: true });
     f.stored[LOCATION_KEY] = {
       favoriteIds: [LOCATION_ID],
       recentIds: [LOCATION_ID],
@@ -1309,6 +1449,18 @@ describe("preferences kept in the profile when the signed-in account changes", (
     f.snapshot.siteExclusions = structuredClone(EXCLUSIONS);
     return f;
   }
+
+  it("hides another owner's preferences and refuses connection before adoption", async () => {
+    const f = await signedIn({ owner: await preferenceOwnerDigest("previous-account") });
+    const result = await f.send({ type: "get_snapshot" });
+    expect(result.snapshot.siteExclusions.applied.entries).toEqual([]);
+    expect(result.snapshot.locationPreferences.favoriteIds).toEqual([]);
+    expect(await f.send({ type: "connect", locationId: LOCATION_ID })).toMatchObject({
+      ok: false,
+      commandError: "storage_unavailable",
+    });
+    expect(f.business).not.toHaveBeenCalled();
+  });
 
   it("resets favourites, recent locations and site exclusions for another account", async () => {
     const f = await signedIn({ owner: await preferenceOwnerDigest("previous-account") });

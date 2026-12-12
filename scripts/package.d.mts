@@ -6,6 +6,11 @@ export interface ArchiveResult {
   preserved: boolean;
 }
 export function safeOutput(path: string): Promise<string>;
+export function withPackageLock<T>(action: () => Promise<T>): Promise<T>;
+export function packageRelease(
+  targets: string[],
+  includeSources?: boolean,
+): Promise<ArchiveResult[]>;
 export function verifyArchive(bytes: Uint8Array, expected: Record<string, string>): void;
 export function publishArchive(options: {
   directory: string;

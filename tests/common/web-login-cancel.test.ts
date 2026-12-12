@@ -130,15 +130,26 @@ describe("giving up a web sign-in from the popup", () => {
       });
     const signingIn = h.controller.webLogin(false);
     await vi.waitFor(() => expect(webAuth.windows).toHaveLength(1));
+    expect(h.controller.getSnapshot().webLoginFinalizing).toBe(false);
     webAuth.windows[0]?.release(AUTHORIZATION);
     await vi.waitFor(() => expect(exchanged).toHaveBeenCalledOnce());
+    expect(h.snapshots.at(-1)).toMatchObject({ webLoginPending: true, webLoginFinalizing: true });
+    expect(h.controller.getSnapshot()).toMatchObject({
+      webLoginPending: true,
+      webLoginFinalizing: true,
+    });
 
     // The one-use code is being exchanged: the account it opens is not dropped.
     expect(h.controller.cancelWebLogin()).toEqual({ ok: true });
     finishExchange();
 
     expect(await signingIn).toEqual({ ok: true });
-    expect(h.controller.getSnapshot()).toMatchObject({ profile: PROFILE, error: null });
+    expect(h.controller.getSnapshot()).toMatchObject({
+      profile: PROFILE,
+      error: null,
+      webLoginPending: false,
+      webLoginFinalizing: false,
+    });
   });
 
   it("changes nothing without a pending sign-in", async () => {

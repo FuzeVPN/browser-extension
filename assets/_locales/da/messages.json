@@ -207,7 +207,7 @@
     "message": "Bekræft din e-mailadresse, før du aktiverer beskyttelsen."
   },
   "errorVerificationCooldown": {
-    "message": "Du kan anmode om en ny e-mail om $1 sekunder."
+    "message": "Du kan anmode om en ny e-mail om $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Vent, før du anmoder om endnu en e-mail."
@@ -495,7 +495,7 @@
     "message": "Undtagelser deaktiveret"
   },
   "siteExclusionsSummary": {
-    "message": "$1 websteder uden for VPN"
+    "message": "Websteder uden for VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Anvender undtagelser…"
@@ -519,7 +519,7 @@
     "message": "Grænsen på 100 websteder er nået. Fjern et websted for at tilføje et andet."
   },
   "statusProtectedExceptions": {
-    "message": "VPN aktiv · $1 undtagelser"
+    "message": "VPN aktiv · Undtagelser ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Kun undtagne websteder er fortsat tilgængelige"
@@ -606,7 +606,7 @@
     "message": "Den tekniske historik forbliver lokal: op til 200 hændelser pr. log inden for 10 minutter, også uden automatisk afsendelse. Den indeholder ingen browserhistorik og ryddes manuelt, når browseren lukkes, eller når kontoen skiftes."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 lokale tekniske hændelser"
+    "message": "Lokale tekniske hændelser ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Eksportér forbindelseslog"

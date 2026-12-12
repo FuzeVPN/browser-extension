@@ -131,9 +131,13 @@ function setup(initial = state()) {
   const order = new PopupSnapshotOrder();
   order.accept(initial);
   const control = () => ({ checked: false, disabled: false });
+  const devicesDialog = { open: true, close: vi.fn() };
   const context: Record<string, unknown> = {
     snapshot: initial,
     accountEpoch: 1,
+    BOOT_FAILURE_MS: 10_000,
+    setTimeout,
+    clearTimeout,
     communicationFailed: false,
     renderSequence: 0,
     confirmedSnapshotSequence: 0,
@@ -155,6 +159,7 @@ function setup(initial = state()) {
     message: (key: string) => key,
     elements: {
       confirmationDialog: { close: vi.fn() },
+      devicesDialog,
       locationDialog: { close: vi.fn() },
       killSwitchEnabled: control(),
       webRtcProtectionEnabled: control(),
@@ -183,7 +188,7 @@ function setup(initial = state()) {
     context[marker] = false;
   // Execute the production functions, with only messaging and DOM rendering replaced.
   runInNewContext(executable, Object.assign(context, popupDom));
-  return { subject: context as Subject, pending };
+  return { subject: context as Subject, pending, devicesDialog };
 }
 
 // Lets fire-and-forget click handlers finish their promise chains.
@@ -204,16 +209,18 @@ describe("XQ-07 popup request markers share one ownership idiom", () => {
     "releases every PendingRequest marker when the %s changes, and only then",
     (boundary) => {
       expect(markers.length).toBeGreaterThan(0);
-      const { subject } = setup();
+      const { subject, devicesDialog } = setup();
       const tokens = new Map(markers.map((marker) => [marker, {}]));
       for (const [marker, token] of tokens) subject[marker] = token;
       expect(subject.render(state(2), true)).toBe(true);
+      expect(devicesDialog.close).not.toHaveBeenCalled();
       for (const [marker, token] of tokens) expect(subject[marker], marker).toBe(token);
       const replacement =
         boundary === "account"
           ? { profile: PROFILE_B }
           : { snapshotVersion: { workerId: "worker-b", revision: 1 } };
       expect(subject.render(state(3, replacement), true)).toBe(true);
+      expect(devicesDialog.close).toHaveBeenCalledTimes(boundary === "account" ? 1 : 0);
       for (const marker of markers) expect(subject[marker], marker).toBe(false);
     },
   );

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { extensionApi, configureTrustedStorage } from "@platform/bridge";
+import { bearerToken } from "../api/types";
 import type {
   AuthSession,
   BillingSubscription,
@@ -22,6 +23,8 @@ export interface PersistedState {
   subscription: BillingSubscription | null;
   selectedLocationId: string | null;
   autoConnect: boolean;
+  /** Confirmed browser removal whose local identity still needs clearing. */
+  pendingDeviceCleanup?: string;
 }
 
 export interface TransientState {
@@ -53,10 +56,13 @@ export const EMPTY_TRANSIENT_STATE: TransientState = {
   retiredSessions: [],
 };
 
+/** A related local change can include these entries in its single storage.set call. */
+export type LocalCommit = (entries: Record<string, unknown>) => Promise<void>;
+
 export interface StorageService {
   configureTrustedContexts(): Promise<void>;
   readPersisted(): Promise<PersistedState>;
-  writePersisted(state: PersistedState): Promise<void>;
+  writePersisted(state: PersistedState, commit?: LocalCommit): Promise<void>;
   clearPersisted(): Promise<void>;
   readTransient(): Promise<TransientState>;
   writeTransient(state: TransientState): Promise<void>;
@@ -85,8 +91,10 @@ export class ExtensionStorageService implements StorageService {
     return state;
   }
 
-  async writePersisted(state: PersistedState): Promise<void> {
-    await extensionApi.storage.local.set({ [LOCAL_KEY]: state });
+  async writePersisted(state: PersistedState, commit?: LocalCommit): Promise<void> {
+    const entries = { [LOCAL_KEY]: state };
+    if (commit) await commit(entries);
+    else await extensionApi.storage.local.set(entries);
     this.observer.stored?.(state.auth);
   }
 
@@ -111,9 +119,15 @@ export class ExtensionStorageService implements StorageService {
 
 function sanitizePersisted(value: unknown): PersistedState {
   if (!isRecord(value)) return { ...EMPTY_PERSISTED_STATE };
+  const auth = isAuth(value.auth) ? value.auth : null;
+  const profile = isProfile(value.profile) ? value.profile : null;
+  const pendingDeviceCleanup = value.pendingDeviceCleanup;
   return {
-    auth: isAuth(value.auth) ? value.auth : null,
-    profile: isProfile(value.profile) ? value.profile : null,
+    auth,
+    profile,
+    ...(auth && profile && typeof pendingDeviceCleanup === "string" && pendingDeviceCleanup.trim()
+      ? { pendingDeviceCleanup }
+      : {}),
     subscription: normalizeSubscription(value.subscription),
     selectedLocationId:
       typeof value.selectedLocationId === "string" ? value.selectedLocationId : null,
@@ -224,8 +238,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isAuth(value: unknown): value is AuthSession {
   return (
     isRecord(value) &&
-    typeof value.accessToken === "string" &&
-    value.accessToken.trim().length > 0 &&
+    bearerToken(value.accessToken) &&
     typeof value.expiresAt === "string" &&
     Number.isFinite(Date.parse(value.expiresAt))
   );

@@ -140,7 +140,7 @@ async function fixture() {
   };
   const boundary = async (change: ContextBoundary) => {
     if (change === "clear-history") {
-      expect(await service.handle({ type: "diagnostics_clear_history" })).toMatchObject({
+      expect(await service.handle(bind({ type: "diagnostics_clear_history" }))).toMatchObject({
         ok: true,
       });
     } else {
@@ -333,7 +333,7 @@ describe("CODE07 / EXTRA04 — consent lifecycle through the real diagnostic ser
       let disabling: ReturnType<DiagnosticService["handle"]> | undefined;
       if (change === "automatic-disabled") {
         disabling = f.service.handle(f.bind({ type: "diagnostics_set_auto", enabled: false }));
-        await vi.waitFor(() => expect(f.service.delivery.getAuto(A.ownerId)).toBe(false));
+        await vi.waitFor(() => expect(f.service.delivery.allowsAutomatic(A.ownerId)).toBe(false));
       } else if (change === "permission-removed") f.revokePermission();
       else if (change === "account-expired") f.advance(3 * TTL);
       else await f.boundary(change);

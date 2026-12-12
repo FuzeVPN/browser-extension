@@ -207,7 +207,7 @@
     "message": "אמתו את כתובת הדוא״ל לפני הפעלת ההגנה."
   },
   "errorVerificationCooldown": {
-    "message": "ניתן יהיה לבקש דוא״ל חדש בעוד $1 שניות."
+    "message": "ניתן יהיה לבקש דוא״ל חדש בעוד $1 שנ׳."
   },
   "error_verification_email_cooldown": {
     "message": "המתינו לפני שתבקשו דוא״ל נוסף."
@@ -495,7 +495,7 @@
     "message": "החריגים מושבתים"
   },
   "siteExclusionsSummary": {
-    "message": "$1 אתרים מחוץ ל-VPN"
+    "message": "אתרים מחוץ ל-VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "מחיל חריגים…"
@@ -519,7 +519,7 @@
     "message": "הגעתם למגבלה של 100 אתרים. הסירו אתר כדי להוסיף אחר."
   },
   "statusProtectedExceptions": {
-    "message": "VPN פעיל · $1 חריגים"
+    "message": "VPN פעיל · חריגים ($1)"
   },
   "statusBlockedExceptions": {
     "message": "רק אתרים מוחרגים נשארים נגישים"
@@ -606,7 +606,7 @@
     "message": "ההיסטוריה הטכנית נשמרת מקומית: עד 200 אירועים ליומן במשך 10 דקות, גם כשהשליחה האוטומטית כבויה. היא אינה כוללת היסטוריית גלישה ונמחקת ידנית, בסגירת הדפדפן או בהחלפת חשבון."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 אירועים טכניים מקומיים"
+    "message": "אירועים טכניים מקומיים ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "ייצוא יומן החיבור"

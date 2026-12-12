@@ -37,6 +37,43 @@ describe("a proxy session refused again after its first rejection report", () =>
     vi.unstubAllGlobals();
   });
 
+  it("releases a stalled verification and ignores its result after a later report", async () => {
+    const session = proxySession();
+    const stalled = deferred();
+    let resumed = false;
+    const onAuthenticationFailure = vi.fn(async () => undefined);
+    const handler = new ProxyAuthHandler({
+      getSession: async () => session,
+      isConfiguredProxyChallenge: async (target) => {
+        // Only the report verifies the session object itself.
+        if (target === session && !resumed) await stalled.promise;
+        return true;
+      },
+      wasUsedProxyChallenge: async () => true,
+      isSessionCurrent: () => true,
+      onAuthenticationFailure,
+      now: () => NOW,
+    });
+    const captured = await captureProxyAuthRequest(handler, "first", session);
+    vi.useFakeTimers();
+    try {
+      await refuse(handler, session, "first");
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(onAuthenticationFailure).not.toHaveBeenCalled();
+      resumed = true;
+      captured.start("second");
+      await refuse(handler, session, "second");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onAuthenticationFailure).toHaveBeenCalledExactlyOnceWith(session);
+      stalled.resolve();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onAuthenticationFailure).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports the later rejection of a session its owner kept", async () => {
     const session = proxySession();
     const onAuthenticationFailure = vi.fn(async () => undefined);

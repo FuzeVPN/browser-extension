@@ -1856,6 +1856,12 @@ div.location-option {
 :root[dir="rtl"] .setting-label input:checked::before {
   transform: translateX(-16px);
 }
+.setting-label input:indeterminate::before {
+  inset-inline-start: 11px;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+}
 .setting-label input:disabled {
   cursor: not-allowed;
   opacity: 0.48;

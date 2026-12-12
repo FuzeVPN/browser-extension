@@ -15,10 +15,14 @@ import type {
   DiagnosticWorkerRequest,
 } from "../../src/core/shared/diagnostics-ui";
 import { DiagnosticConnection } from "../../src/ui/diagnostics-page/client";
+import { withReadDeadline } from "../../src/core/shared/read-deadline";
 
 interface Subject {
   busy: boolean;
   content: DiagnosticReport | null;
+  exportingConnectionLog: boolean;
+  localFailure: string | null;
+  exportConnectionLog(): Promise<void>;
   changed(): void;
   command(request: DiagnosticRequest): Promise<void>;
 }
@@ -34,6 +38,7 @@ const functionNames = new Set([
   "resetSelection",
   "selectReport",
   "command",
+  "exportConnectionLog",
   "schedulePoll",
 ]);
 const declarations = ast.statements
@@ -118,6 +123,8 @@ function setup() {
   const context = {
     busy: false,
     localFailure: null,
+    exportingConnectionLog: false,
+    withReadDeadline,
     poll: undefined,
     selectedId: null,
     content: null,
@@ -172,6 +179,117 @@ async function refusedCommand(elapsed: number, refusal: (typeof refusals)[number
 describe("the diagnostics page while a command is refused", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it("releases the journal export after the deadline and discards a late download", async () => {
+    const f = setup();
+    const held = deferred<unknown>();
+    const sendMessage = vi.fn<() => Promise<unknown>>().mockReturnValueOnce(held.promise);
+    const downloadJson = vi.fn();
+    Object.assign(f.subject, { extensionApi: { runtime: { sendMessage } }, downloadJson });
+    const exporting = f.subject.exportConnectionLog();
+    await f.subject.exportConnectionLog();
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(f.subject.exportingConnectionLog).toBe(true);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await exporting;
+    expect(f.subject.exportingConnectionLog).toBe(false);
+    expect(f.subject.localFailure).toBe("diagnosticsFailure");
+    const journal = { schemaVersion: 1, extensionVersion: "1.0", events: [] };
+    sendMessage.mockResolvedValueOnce({ ok: true, journal });
+    await f.subject.exportConnectionLog();
+    expect(f.subject.localFailure).toBeNull();
+    held.resolve({ ok: true, journal: { ...journal, extensionVersion: "old" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(downloadJson).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify(journal, null, 2),
+      "fuzevpn-connection-journal.json",
+    );
+  });
+
+  it.each([true, false])(
+    "reads the first report once, including a broadcast before the reply (%s)",
+    async (broadcastFirst) => {
+      const f = setup();
+      const initial = { ...STATE, revision: 0, reports: [] };
+      f.client.receive({ type: "diagnostics_changed", state: initial });
+      const running = f.subject.command({ type: "diagnostics_run" });
+      if (broadcastFirst) {
+        f.client.receive({ type: "diagnostics_changed", state: STATE });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(f.subject.content?.report_id).toBe(REPORT_ID);
+      }
+      f.refusal.resolve({ ...reply(), reportId: REPORT_ID });
+      await running;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.send.mock.calls.map(([r]) => r.type)).toEqual([
+        "diagnostics_run",
+        "diagnostics_report",
+      ]);
+      expect(f.subject.content?.report_id).toBe(REPORT_ID);
+      expect(f.client.available).toBe(true);
+    },
+  );
+
+  it("restores the original deletion target if the draft returns after a refusal", async () => {
+    const f = setup();
+    const second = "a1000000-0000-4000-8000-000000000002";
+    const before = { ...STATE, reports: [...STATE.reports, { ...STATE.reports[0]!, id: second }] };
+    const during = { ...before, revision: 2, reports: [before.reports[1]!] };
+    const restored = { ...before, revision: 3 };
+    let state = before;
+    f.send.mockImplementation(async (request) => {
+      if (request.type === "diagnostics_delete") return f.refusal.promise;
+      if (request.type === "diagnostics_report")
+        return { ...reply(), state, report: { ...REPORT, report_id: request.reportId } };
+      return { ...reply(), state };
+    });
+    f.client.receive({ type: "diagnostics_changed", state });
+    await vi.advanceTimersByTimeAsync(0);
+    const deleting = f.subject.command({ type: "diagnostics_delete", reportId: REPORT_ID });
+    state = during;
+    f.client.receive({ type: "diagnostics_changed", state });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.subject.content?.report_id).toBe(second);
+    state = restored;
+    f.refusal.resolve({ ...reply("storage_unavailable"), state });
+    await deleting;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.subject.content?.report_id).toBe(REPORT_ID);
+    expect(f.client.error).toBe("storage_unavailable");
+  });
+
+  it.each([true, false])(
+    "retains a failed deletion when the next report is selected before its reply (%s)",
+    async (broadcastFirst) => {
+      const f = setup();
+      const second = "a1000000-0000-4000-8000-000000000002";
+      const before = {
+        ...STATE,
+        reports: [...STATE.reports, { ...STATE.reports[0]!, id: second }],
+      };
+      const after = { ...before, revision: 2, reports: [before.reports[1]!] };
+      f.send.mockImplementation(async (request) => {
+        if (request.type === "diagnostics_delete") return f.refusal.promise;
+        if (request.type === "diagnostics_report" && request.reportId === REPORT_ID)
+          return { ...reply(), state: before, report: REPORT };
+        return { ...reply(), state: after, report: { ...REPORT, report_id: second } };
+      });
+      f.client.receive({ type: "diagnostics_changed", state: before });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.subject.content?.report_id).toBe(REPORT_ID);
+      const deletion = f.subject.command({ type: "diagnostics_delete", reportId: REPORT_ID });
+      if (broadcastFirst) {
+        f.client.receive({ type: "diagnostics_changed", state: after });
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      f.refusal.resolve({ ...reply("storage_unavailable"), state: after });
+      await deletion;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(f.subject.content?.report_id).toBe(second);
+      expect(f.send).toHaveBeenLastCalledWith({ type: "diagnostics_state" });
+      expect(f.client.error).toBe("storage_unavailable");
+    },
+  );
 
   it.each(refusals)("displays $name when no poll is due", async (refusal) => {
     const f = await refusedCommand(1_000, refusal);

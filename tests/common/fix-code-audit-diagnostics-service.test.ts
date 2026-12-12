@@ -120,7 +120,7 @@ async function fixture() {
   });
   const boundary = async (kind: "aba" | "clear-history") => {
     if (kind === "clear-history") {
-      expect(await service.handle({ type: "diagnostics_clear_history" })).toMatchObject({
+      expect(await service.handle(bind({ type: "diagnostics_clear_history" }))).toMatchObject({
         ok: true,
       });
       return;

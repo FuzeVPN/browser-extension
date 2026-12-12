@@ -83,6 +83,18 @@ export function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
+// Directory traversal order and locale-sensitive sorting can differ. Hash flat
+// inventories in full-path order, including when they come from a JSON report.
+export function canonical(value) {
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+  );
+}
+
+export function inventorySha256(files) {
+  return sha256(canonical(files));
+}
+
 export function fileHashes(directory, { skipDirectories = [] } = {}) {
   directory = assertInsideProject(directory);
   if (!lstatSync(directory).isDirectory()) throw new Error(`Invalid input directory: ${directory}`);

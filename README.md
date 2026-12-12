@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.5**.
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.7**.
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -16,7 +16,14 @@ Authentication opens the FuzeVPN client at **https://app.fuzevpn.com/extension/c
 
 Chrome and Edge use the same compiled files except `manifest.json`. Their public manifest keys are distinct. Firefox retains its native background, proxy, authentication and Mozilla consent integration.
 
-See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction and validation, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
+See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
+
+## What changed in 1.1.7
+
+- **Stopping the VPN.** A disconnect takes priority over a simultaneous settings or permission change. Editing an exclusion while disconnected no longer requests a new VPN session.
+- **Accounts and devices.** Commands that depend on the displayed account are checked against that view. If the background service restarts and rejects a sign-out, the settings stay open so you can check the account and try again. A failed local cleanup after device removal can be retried without repeating the remote deletion.
+- **Locations and status.** The extension saves the selection mode and destination together. It displays the current protection state while translations load and keeps the controls available when the public IP service is unavailable.
+- **Diagnostics.** The page distinguishes an unreadable reporting preference from a disabled one. A failed deletion keeps the report available for retry. A background refresh no longer clears the error.
 
 ## Build from source
 
@@ -46,8 +53,10 @@ Report security vulnerabilities privately as described in [SECURITY.md](SECURITY
 Do not include account credentials, proxy credentials, unredacted diagnostics or
 browser profiles in an issue or pull request.
 
-The GitHub Actions workflow validates the shared project and produces all three
-packages and a source archive. It does not publish a release or deploy any service.
+GitHub Actions validates the project and builds five candidate ZIPs for Chrome,
+Edge, Edge Add-ons, Firefox and the shared sources. It rebuilds from the source
+ZIP and compares the three distributions. Native qualification and store
+publication are separate steps.
 
 ## Repository layout
 

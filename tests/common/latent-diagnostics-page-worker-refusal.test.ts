@@ -12,6 +12,9 @@ import type {
 } from "../../src/core/shared/diagnostics-ui";
 import { EMPTY_SNAPSHOT } from "../../src/core/shared/state";
 import { EMPTY_NETWORK_OBSERVATION } from "../../src/core/shared/network";
+import type { DiagnosticReport } from "../../src/core/shared/diagnostic-report";
+import { LANGUAGE_NAMES, localeDirectory, type Language } from "../../src/core/shared/language";
+import { interpolate, type Catalog } from "../../src/core/shared/translator";
 import { DiagnosticConnection, diagnosticErrorKey } from "../../src/ui/diagnostics-page/client";
 
 const source = readFileSync(
@@ -37,14 +40,23 @@ const ACCOUNT: DiagnosticAccount = {
   expiresAt: NOW + 3_600_000,
 };
 
+interface PageOption {
+  textContent: string;
+  value: string;
+}
+
 interface PageNode {
   hidden: boolean;
   disabled: boolean;
   checked: boolean;
+  indeterminate: boolean;
   value: string;
   textContent: string;
   dataset: Record<string, string>;
-  replaceChildren(): void;
+  options: PageOption[];
+  replaceChildren(...options: PageOption[]): void;
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
 }
 
 /** The production render of the page over a document reduced to the fields it writes. */
@@ -53,14 +65,21 @@ function page(send: (request: DiagnosticWorkerRequest) => Promise<unknown>) {
   const node = (id: string): PageNode => {
     const existing = nodes.get(id);
     if (existing) return existing;
+    const attributes = new Map<string, string>();
     const created: PageNode = {
       hidden: false,
       disabled: false,
       checked: false,
+      indeterminate: false,
       value: "",
       textContent: "",
       dataset: {},
-      replaceChildren: () => undefined,
+      options: [],
+      replaceChildren(...options) {
+        this.options = options;
+      },
+      getAttribute: (name) => attributes.get(name) ?? null,
+      setAttribute: (name, value) => attributes.set(name, value),
     };
     nodes.set(id, created);
     return created;
@@ -72,13 +91,13 @@ function page(send: (request: DiagnosticWorkerRequest) => Promise<unknown>) {
     localFailure: null,
     busy: false,
     exportingConnectionLog: false,
-    selectedId: null,
-    content: null,
+    selectedId: null as string | null,
+    content: null as Pick<DiagnosticReport, "report_id" | "created_at" | "app_version"> | null,
     contentFailure: false,
     client,
     diagnosticErrorKey,
     // Message keys stand for their translations.
-    message: (key: string) => key,
+    message: (key: string, _substitutions?: string[]) => key,
     configureLegalLinks: () => undefined,
     languageDirection: () => "ltr",
     document: { documentElement: { lang: "", dir: "" }, title: "", querySelectorAll: () => [] },
@@ -97,6 +116,10 @@ function page(send: (request: DiagnosticWorkerRequest) => Promise<unknown>) {
       export: node("exportButton"),
     },
     Option: class {
+      get textContent() {
+        return this.text;
+      }
+
       constructor(
         readonly text: string,
         readonly value: string,
@@ -107,6 +130,8 @@ function page(send: (request: DiagnosticWorkerRequest) => Promise<unknown>) {
   const render = (context as unknown as { render(): void }).render;
   return {
     client,
+    context,
+    node,
     /** The page-level feedback and whether its commands can still be used. */
     shown() {
       render();
@@ -214,6 +239,76 @@ async function worker() {
 describe("the diagnostics page feedback when a command cannot be completed", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("shows a temporarily unreadable automatic preference as unknown until confirmed", async () => {
+    const state = {
+      ...(await worker()).service.state(),
+      signedIn: true,
+      autoReporting: false,
+      autoReportingUnavailable: true,
+    };
+    const opened = page(async () => ({
+      diagnosticsVersion: 1,
+      ok: false,
+      error: "storage_unavailable",
+      state,
+    }));
+    await opened.client.request({ type: "diagnostics_state" });
+    expect(opened.shown()).toMatchObject({ banner: "diagnosticsFailure", reloadOffered: true });
+    expect(opened.context.elements.auto).toMatchObject({ indeterminate: true, disabled: true });
+    opened.client.receive({
+      type: "diagnostics_changed",
+      state: {
+        ...state,
+        revision: state.revision + 1,
+        autoReporting: true,
+        autoReportingUnavailable: false,
+      },
+    });
+    expect(opened.shown()).toMatchObject({ banner: null, reloadOffered: false });
+    expect(opened.context.elements.auto).toMatchObject({
+      indeterminate: false,
+      checked: true,
+      disabled: false,
+    });
+  });
+
+  it("keeps a failed history deletion visible and retryable when both counts are zero", async () => {
+    const state = {
+      ...(await worker()).service.state(),
+      ownerEpoch: 1,
+      accountEpoch: 1,
+      historyCount: 1,
+    };
+    const pending = {
+      ...state,
+      historyCount: 0,
+      connectionHistoryCount: 0,
+      historyClearPending: true,
+      accountEpoch: 2,
+      revision: state.revision + 1,
+    };
+    const opened = page(async () => ({
+      diagnosticsVersion: 1,
+      ok: false,
+      error: "storage_unavailable",
+      state: pending,
+    }));
+    opened.client.receive({ type: "diagnostics_changed", state });
+    await opened.client.request({ type: "diagnostics_clear_history" });
+    expect(opened.shown().banner).not.toBeNull();
+    expect(opened.context.elements.clear.disabled).toBe(false);
+    const other = page(async () => undefined);
+    other.client.receive({ type: "diagnostics_changed", state: pending });
+    expect(other.shown().banner).not.toBeNull();
+    expect(other.context.elements.clear.disabled).toBe(false);
+    other.client.receive({
+      type: "diagnostics_changed",
+      state: { ...pending, revision: pending.revision + 1, historyClearPending: false },
+    });
+    expect(other.shown().banner).toBeNull();
+    expect(other.context.elements.clear.disabled).toBe(true);
+  });
+
   it("asks to reload the extension when the worker does not answer", async () => {
     const opened = page(async () => {
       throw new Error("message channel closed");
@@ -254,5 +349,97 @@ describe("the diagnostics page feedback when a command cannot be completed", () 
       deadWorkerNotice: refused.banner === "diagnosticsUnavailable",
       reloadOffered: refused.reloadOffered,
     }).toEqual({ deadWorkerNotice: false, reloadOffered: false });
+  });
+});
+
+describe("diagnostics page announcements and report selection", () => {
+  const first = "a1000000-0000-4000-8000-000000000001";
+  const second = "a1000000-0000-4000-8000-000000000002";
+  const sameSuffix = "a1000000-0000-4000-8001-000000000001";
+  const createdAt = new Date(NOW).toISOString();
+  function open(ids: string[]) {
+    const opened = page(async () => undefined);
+    const state: DiagnosticUiState = {
+      version: 1,
+      workerId: "worker",
+      revision: 1,
+      language: "en",
+      signedIn: true,
+      autoReporting: false,
+      preparing: false,
+      historyCount: 0,
+      reports: ids.map((id) => ({
+        id,
+        type: "simple",
+        createdAt,
+        status: "pending",
+        attempts: 1,
+        nextAttemptAt: NOW + 60_000,
+        canSend: false,
+      })),
+    };
+    const publish = () => opened.client.receive({ type: "diagnostics_changed", state });
+    publish();
+    opened.context.selectedId = ids[0] ?? null;
+    return { ...opened, state, publish };
+  }
+
+  it("distinguishes simultaneous reports even with matching short identifiers in every locale", () => {
+    const { context, shown, node } = open([first, second, sameSuffix]);
+    context.content = { report_id: first, created_at: createdAt, app_version: "1.0.0" };
+    for (const language of Object.keys(LANGUAGE_NAMES) as Language[]) {
+      const path = new URL(
+        `../../assets/_locales/${localeDirectory(language)}/messages.json`,
+        import.meta.url,
+      );
+      const catalog = JSON.parse(readFileSync(path, "utf8")) as Catalog;
+      context.language = language;
+      context.message = (key, substitutions = []) => interpolate(catalog[key]!, substitutions);
+      shown();
+      const labels = context.elements.select.options.map((option) => option.textContent);
+      expect(new Set(labels).size, language).toBe(3);
+      expect(labels[0]).toContain(first);
+      expect(labels[1]).toContain(second.slice(-8));
+      expect(node("reportSummary").textContent).toContain(first);
+    }
+  });
+
+  it("keeps unchanged option nodes and announces a status change only once", () => {
+    const { context, node, shown, state, publish } = open([first, second]);
+    context.message = (key, substitutions = []) => [key, ...substitutions].join(" ");
+    const writes: string[] = [];
+    Object.defineProperty(node("reportStatus"), "textContent", {
+      get: () => writes.at(-1),
+      set: (value: string) => writes.push(value),
+    });
+    shown();
+    const initial = context.elements.select.options;
+    state.revision++;
+    publish();
+    shown();
+    expect(context.elements.select.options).toBe(initial);
+    expect(writes).toEqual(["diagnosticsStatus_pending"]);
+    state.revision++;
+    state.reports[0]!.status = "sending";
+    publish();
+    shown();
+    shown();
+    expect(writes).toEqual(["diagnosticsStatus_pending", "diagnosticsStatus_sending"]);
+    expect(context.elements.select.options[0]?.textContent).toContain("diagnosticsStatus_sending");
+    expect(context.elements.select.value).toBe(first);
+  });
+
+  it("describes the account requirement only when signed out", () => {
+    const { context, node, shown, state, publish } = open([]);
+    for (const signedIn of [true, false, true]) {
+      state.signedIn = signedIn;
+      state.revision++;
+      publish();
+      shown();
+      expect(node("accountRequired").hidden).toBe(signedIn);
+      expect(context.elements.auto.getAttribute("aria-describedby")).toBe(
+        signedIn ? "autoHelp" : "autoHelp accountRequired",
+      );
+    }
   });
 });

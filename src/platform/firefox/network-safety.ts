@@ -379,7 +379,7 @@ export class PlatformNetworkSafetyService implements NetworkSafetyService {
     }
   }
 
-  async verifyAllowance(killSwitchEnabled: boolean): Promise<boolean> {
+  async verifyAllowance(killSwitchEnabled: boolean, webRtcRequired = false): Promise<boolean> {
     try {
       // A guard of this event page, or the rules of one an earlier page left, forbid it.
       if (this.exclusionGuard !== null) return false;
@@ -400,7 +400,12 @@ export class PlatformNetworkSafetyService implements NetworkSafetyService {
       // The same statement allow() requires: it also refuses any foreign allowance, and
       // speculative connections which this extension no longer keeps disabled.
       const status = await this.inspect();
-      return status.filterActive && status.blockingScope === "none" && !status.trafficBlocked;
+      return (
+        status.filterActive &&
+        status.blockingScope === "none" &&
+        !status.trafficBlocked &&
+        (!webRtcRequired || status.webRtcProtected)
+      );
     } catch {
       return false;
     }
@@ -439,19 +444,36 @@ export class PlatformNetworkSafetyService implements NetworkSafetyService {
     }
   }
 
+  async assertExclusionControl(): Promise<void> {
+    await this.assertPrivacyControl("webRTCIPHandlingPolicy");
+    await this.assertPrivacyControl("networkPredictionEnabled");
+  }
+
+  private async assertPrivacyControl(
+    key: "webRTCIPHandlingPolicy" | "networkPredictionEnabled",
+  ): Promise<void> {
+    const error =
+      key === "webRTCIPHandlingPolicy" ? "webrtc_control_unavailable" : "traffic_guard_failed";
+    try {
+      const { levelOfControl } = await browser.privacy.network[key].get({});
+      if (
+        levelOfControl === "controllable_by_this_extension" ||
+        levelOfControl === "controlled_by_this_extension"
+      )
+        return;
+    } catch {
+      // An unreadable control cannot be relied on for a new transaction.
+    }
+    throw new SafetyError(error);
+  }
+
   async setWebRtc(enabled: boolean): Promise<void> {
     try {
       // Firefox privacy settings are global. An incognito-specific get reports
       // not_controllable even while the global override is correctly applied.
       const setting = browser.privacy.network.webRTCIPHandlingPolicy;
       if (enabled) {
-        const before = await setting.get({});
-        if (
-          before.levelOfControl !== "controllable_by_this_extension" &&
-          before.levelOfControl !== "controlled_by_this_extension"
-        ) {
-          throw new SafetyError("webrtc_control_unavailable");
-        }
+        await this.assertPrivacyControl("webRTCIPHandlingPolicy");
         await setting.set({ scope: "regular", value: WEBRTC_POLICY });
       } else {
         await setting.clear({ scope: "regular" });
@@ -564,12 +586,7 @@ export class PlatformNetworkSafetyService implements NetworkSafetyService {
   private async setPredictionProtection(enabled: boolean): Promise<void> {
     const setting = browser.privacy.network.networkPredictionEnabled;
     if (enabled) {
-      const before = await setting.get({});
-      if (
-        before.levelOfControl !== "controllable_by_this_extension" &&
-        before.levelOfControl !== "controlled_by_this_extension"
-      )
-        throw new SafetyError("traffic_guard_failed");
+      await this.assertPrivacyControl("networkPredictionEnabled");
       await setting.set({ scope: "regular", value: false });
     } else {
       // Clearing our override restores the user's underlying preference.

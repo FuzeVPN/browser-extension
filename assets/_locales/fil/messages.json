@@ -495,7 +495,7 @@
     "message": "Hindi pinagana ang mga pagbubukod"
   },
   "siteExclusionsSummary": {
-    "message": "$1 mga site sa labas ng VPN"
+    "message": "Mga site sa labas ng VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Naglalapat ng mga exception..."
@@ -519,7 +519,7 @@
     "message": "Naabot na ang 100-site na limitasyon. Mag-alis ng site para magdagdag ng isa pa."
   },
   "statusProtectedExceptions": {
-    "message": "VPN active · $1 exception"
+    "message": "VPN active · Mga exception ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Ang mga ibinukod na site lamang ang mananatiling naa-access"
@@ -606,7 +606,7 @@
     "message": "Nananatiling lokal ang teknikal na kasaysayan: hanggang 200 kaganapan sa bawat tala sa loob ng 10 minuto, kahit naka-off ang awtomatikong pagpapadala. Wala itong kasaysayan ng pag-browse at nabubura nang mano-mano, kapag isinara ang browser o kapag nagpalit ng account."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 mga lokal na teknikal na kaganapan"
+    "message": "Mga lokal na teknikal na kaganapan ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "I-export ang tala ng koneksyon"

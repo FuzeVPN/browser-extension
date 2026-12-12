@@ -100,6 +100,51 @@ describe("the IPv4 remembered for each VPN location", () => {
     expect(f.write).not.toHaveBeenCalled();
   });
 
+  it("retries a failed removal on another failed measurement and leaves no stale address on restart", async () => {
+    const f = fixture({
+      version: 1,
+      addresses: [{ locationId: "fr-paris", ip: "8.8.4.4", checkedAt: NOW - 1_000 }],
+    });
+    await f.book.initialize();
+    f.write.mockRejectedValueOnce(new Error("storage unavailable"));
+    const failure = measured("fr-paris", "8.8.4.4", { status: "unavailable", ip: null });
+    f.book.record(failure);
+    await f.settle();
+    expect(f.book.recall("fr-paris")).toBeNull();
+    expect(f.write).toHaveBeenCalledTimes(1);
+    f.book.record(failure);
+    await f.settle();
+    f.book.record(failure);
+    await f.settle();
+    expect(f.write).toHaveBeenCalledTimes(2);
+    const restarted = new VpnAddressBook({
+      storage: { read: f.read, write: f.write },
+      now: () => NOW,
+    });
+    await restarted.initialize();
+    expect(restarted.recall("fr-paris")).toBeNull();
+  });
+
+  it("does not mark a newer measurement as persisted when an earlier write finishes", async () => {
+    const f = fixture();
+    await f.book.initialize();
+    let release!: () => void;
+    f.write.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    f.book.record(measured("fr-paris", "8.8.4.4"));
+    await f.settle();
+    f.book.record(measured("de-berlin", "9.9.9.9"));
+    release();
+    await f.settle();
+    expect(f.state.stored).toMatchObject({
+      addresses: [{ locationId: "fr-paris" }, { locationId: "de-berlin" }],
+    });
+  });
+
   it("does not bring back an address forgotten while its stored record was being read", async () => {
     const f = fixture({
       version: 1,
@@ -301,6 +346,78 @@ describe("the IPv4 remembered for each VPN location", () => {
     expect(f.book.recall("location-0")).toBeNull();
     expect(f.book.recall("location-1")).toBe("8.8.1.1");
     expect(f.book.recall("location-64")).toBe("8.8.64.1");
+  });
+
+  it("counts a new confirmation for eviction without an extra write, even across a restart", async () => {
+    const f = fixture({
+      version: 1,
+      addresses: Array.from({ length: 64 }, (_, index) => ({
+        locationId: `location-${String(index)}`,
+        ip: `8.8.${String(index)}.1`,
+        checkedAt: NOW - 65_000 + index * 1_000,
+      })),
+    });
+    await f.book.initialize();
+    f.book.record(measured("location-0", "8.8.0.1"));
+    // A late sample for this location is now older than the confirmation.
+    f.book.record(measured("location-0", "9.9.9.9", { checkedAt: NOW - 10_000 }));
+    await f.settle();
+    expect(f.write).not.toHaveBeenCalled();
+    f.state.now += 1_000;
+    f.book.record(measured("location-64", "8.8.64.1", { checkedAt: f.state.now }));
+    await f.settle();
+    expect(f.write).toHaveBeenCalledTimes(1);
+    expect(f.book.recall("location-0")).toBe("8.8.0.1");
+    expect(f.book.recall("location-1")).toBeNull();
+    const next = new VpnAddressBook({
+      storage: { read: f.read, write: f.write },
+      now: () => f.state.now,
+    });
+    await next.initialize();
+    expect(next.recall("location-0")).toBe("8.8.0.1");
+    expect(next.recall("location-1")).toBeNull();
+    expect(next.recall("location-64")).toBe("8.8.64.1");
+  });
+
+  it("does not keep delaying the daily refresh on every confirmation", async () => {
+    const f = fixture();
+    await f.book.initialize();
+    for (let hour = 0; hour <= 24; hour += 6) {
+      f.state.now = NOW + hour * 3_600_000;
+      f.book.record(measured("fr-paris", "8.8.4.4", { checkedAt: f.state.now }));
+      await f.settle();
+      expect(f.write).toHaveBeenCalledTimes(hour < 24 ? 1 : 2);
+    }
+    expect(f.state.stored).toMatchObject({ addresses: [{ checkedAt: NOW + DAY }] });
+  });
+
+  it("retries a silent read and discards its late answer after a new successful read", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture({
+        version: 1,
+        addresses: [{ locationId: "fr-paris", ip: "8.8.4.4", checkedAt: NOW - 1_000 }],
+      });
+      let finishRead!: (value: unknown) => void;
+      f.read.mockReturnValueOnce(new Promise((resolve) => (finishRead = resolve)));
+      const first = f.book.initialize();
+      expect(f.book.initialize()).toBe(first);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await first;
+      expect(f.book.recall("fr-paris")).toBeNull();
+      expect(f.write).not.toHaveBeenCalled();
+      await f.book.initialize();
+      expect(f.read).toHaveBeenCalledTimes(2);
+      expect(f.book.recall("fr-paris")).toBe("8.8.4.4");
+      finishRead({
+        version: 1,
+        addresses: [{ locationId: "fr-paris", ip: "9.9.9.9", checkedAt: NOW - 2_000 }],
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.book.recall("fr-paris")).toBe("8.8.4.4");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not rewrite storage for a measurement which only confirms the address", async () => {

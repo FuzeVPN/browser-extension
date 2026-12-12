@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { NetworkError } from "../../src/core/api/client";
+import { ApiError, NetworkError } from "../../src/core/api/client";
 import { AccountSessions, RenewingApi } from "../../src/core/background/account-sessions";
 import { AppController } from "../../src/core/background/state-machine";
+import { API_TIMEOUT_MS, STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../src/core/shared/config";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import type { StorageService } from "../../src/core/storage/storage";
 import {
@@ -44,7 +45,7 @@ function setup() {
   const safety = new FakeSafety();
   const snapshots: AppSnapshot[] = [];
   /** A service worker: its own memory, the storage of the browser profile. */
-  const worker = (renewable = true) => {
+  const worker = (renewable = true, cached = false) => {
     const sessions = new AccountSessions({
       api: server,
       storage: sessionStorage,
@@ -72,7 +73,11 @@ function setup() {
       writeTransient: (state) => account.writeTransient(state),
       clearTransient: () => account.clearTransient(),
     };
+    const authorize = vi.fn(async () => {
+      throw new Error("test window closed");
+    });
     const controller = new AppController({
+      webAuth: { authorize },
       api: new RenewingApi(accountRoutes(fake, server, presented), sessions),
       storage,
       identity,
@@ -83,9 +88,16 @@ function setup() {
       now: () => clock.now,
       remoteCleanupTimeoutMs: 250,
       onStateChanged: (snapshot) => snapshots.push(snapshot),
-      ...(renewable ? { accountSessionExpiry: (auth) => sessions.expiryOf(auth.accessToken) } : {}),
+      accountCache: cached
+        ? {
+            read: async () => ({ locations: fake.locations, refreshedAt: NOW }),
+            write: async () => undefined,
+            clear: async () => undefined,
+          }
+        : undefined,
+      ...(renewable ? { accountSessions: sessions } : {}),
     });
-    return { controller, sessions };
+    return { controller, sessions, authorize };
   };
   /** The proxy session the API issues next, valid at the current time. */
   const issue = (id: string) => {
@@ -100,6 +112,8 @@ function setup() {
   };
   return {
     clock,
+    snapshots,
+    alarms,
     server,
     sessionStorage,
     account,
@@ -110,6 +124,343 @@ function setup() {
     issue,
   };
 }
+
+describe("an unreadable session store", () => {
+  it("releases startup, reads and explicit stops at the deadline and ignores the late records", async () => {
+    const f = setup();
+    const old = f.worker();
+    old.sessions.follow(AUTH.accessToken);
+    f.server.revokeAll();
+    await expect(old.sessions.credential(AUTH.accessToken)).rejects.toMatchObject({ status: 401 });
+    const refused = structuredClone(f.sessionStorage.value);
+    f.sessionStorage.value = undefined;
+    f.server.signIn(AUTH.accessToken);
+    let release!: (value: unknown) => void;
+    const delayed = new Promise<unknown>((resolve) => {
+      release = resolve;
+    });
+    const read = vi.spyOn(f.sessionStorage, "read").mockReturnValueOnce(delayed);
+    const next = f.worker(true, true);
+    vi.useFakeTimers();
+    try {
+      const start = next.controller.initialize();
+      const ready = next.controller.ready();
+      const stop = next.controller.disconnect();
+      const leave = next.controller.logout();
+      await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS + 1);
+      await Promise.all([start, ready]);
+      for (const result of await Promise.all([stop, leave]))
+        expect(result).toMatchObject({ ok: false, commandError: "storage_unavailable" });
+      expect(read).toHaveBeenCalledOnce();
+      expect(next.controller.getSnapshot()).toMatchObject({ error: "storage_unavailable" });
+      expect(f.account.persisted.auth).toEqual(AUTH);
+      expect(f.sessionStorage.value).toBeUndefined();
+      await next.controller.ready();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(next.controller.getSnapshot().profile).toEqual(PROFILE);
+      release(refused);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(next.sessions.status(AUTH).kind).toBe("classic");
+      expect(next.controller.getSnapshot().profile).toEqual(PROFILE);
+      expect(await next.controller.disconnect()).toEqual({ ok: true });
+    } finally {
+      release(refused);
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a definitive refusal outside an account command", () => {
+  it("finishes a refused account's removal even when disconnect interrupts restoration", async () => {
+    const f = setup();
+    const old = f.worker();
+    old.sessions.follow(AUTH.accessToken);
+    f.server.revokeAll();
+    await expect(old.sessions.credential(AUTH.accessToken)).rejects.toMatchObject({ status: 401 });
+    expect(f.sessionStorage.value).toMatchObject({ sessions: [{ refused: true }] });
+    const next = f.worker();
+    const start = next.controller.initialize();
+    const stop = next.controller.disconnect();
+    await start;
+    expect(await stop).toEqual({ ok: true });
+    expect(next.controller.getSnapshot()).toMatchObject({
+      status: "logged_out",
+      profile: null,
+      protected: false,
+      protectionRequested: false,
+    });
+    expect(f.account.persisted).toMatchObject({ auth: null, profile: null, autoConnect: false });
+    expect(f.snapshots.some((s) => s.protected || s.profile)).toBe(false);
+    expect(f.fake.proofs).toHaveLength(0);
+    await next.controller.webLogin(false);
+    expect(next.authorize).toHaveBeenCalledOnce();
+    const restarted = f.worker();
+    await restarted.controller.initialize();
+    expect(restarted.controller.getSnapshot()).toMatchObject({
+      status: "logged_out",
+      profile: null,
+    });
+  });
+
+  it("withdraws the active account and does not restore it with a fresh catalogue", async () => {
+    const f = setup();
+    const first = f.worker();
+    await first.controller.initialize();
+    await first.sessions.credential(AUTH.accessToken);
+    f.clock.now = NOW + 53 * 60_000;
+    f.issue("recent");
+    expect(await first.controller.connect("frankfurt-01")).toEqual({ ok: true });
+    const account = structuredClone(f.account.persisted);
+    const transient = structuredClone(f.account.transient);
+    const security = structuredClone(f.securityStorage.state);
+    f.clock.now = NOW + 55 * 60_000 + 1_000;
+    f.server.revokeAll();
+    first.sessions.touch(AUTH.accessToken);
+    await vi.waitFor(() => expect(f.account.persisted.auth).toBeNull());
+    expect(first.controller.getSnapshot()).toMatchObject({ protected: false, profile: null });
+    expect(await first.controller.getActiveSession()).toBeNull();
+
+    // A worker which quit after recording the refusal but before clearing the account.
+    const refused = f.sessionStorage.written.find((write) =>
+      JSON.stringify(write).includes('"refused":true'),
+    );
+    expect(refused).toBeDefined();
+    f.account.persisted = account;
+    f.account.transient = transient;
+    f.securityStorage.state = security;
+    f.sessionStorage.value = structuredClone(refused);
+    f.snapshots.length = 0;
+    const next = f.worker(true, true);
+    await next.controller.initialize();
+    expect(next.controller.getSnapshot()).toMatchObject({
+      protected: false,
+      profile: null,
+      error: "unauthorized",
+    });
+    expect(f.snapshots.some((s) => s.protected || s.profile)).toBe(false);
+    expect(f.account.persisted.auth).toBeNull();
+  });
+});
+
+describe("a lost conversion at the original session deadline", () => {
+  async function lostConversion() {
+    const f = setup();
+    f.clock.now = Date.parse(AUTH.expiresAt) - 1_000;
+    const first = f.worker();
+    first.sessions.follow(AUTH.accessToken);
+    f.server.faults.push("lost");
+    await first.sessions.credential(AUTH.accessToken);
+    expect(first.sessions.status(AUTH).kind).toBe("pending");
+    f.clock.now += 5_000;
+    return f;
+  }
+
+  function delayConversion(server: FakeRenewalServer) {
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const original = server.upgradeSession.bind(server);
+    const retry = vi.spyOn(server, "upgradeSession").mockImplementation(async (...args) => {
+      await hold;
+      return original(...args);
+    });
+    return { retry, release };
+  }
+
+  it.each([400, 404])(
+    "checks the refused account only after two %i responses a day apart",
+    async (status) => {
+      const f = await lostConversion();
+      const unsupported = new ApiError("not_found", status);
+      f.server.faults.push(unsupported, unsupported);
+      const first = f.worker();
+      await first.controller.initialize();
+      expect(first.sessions.status(AUTH).kind).toBe("pending");
+      expect(f.account.persisted.auth).toEqual(AUTH);
+      expect(f.presented).toEqual([]);
+      f.clock.now += DAY;
+      const next = f.worker();
+      await next.controller.initialize();
+      expect(f.server.rotations).toHaveLength(3);
+      expect(f.presented).toEqual([AUTH.accessToken]);
+      expect(f.account.persisted.auth).toBeNull();
+      expect(f.server.sessionCount).toBe(0);
+      expect(f.server.calls.filter((call) => call.route === "logout")).toHaveLength(1);
+      expect(next.controller.getSnapshot()).toMatchObject({
+        status: "logged_out",
+        profile: null,
+        error: "unauthorized",
+        protected: false,
+      });
+      expect(f.alarms.reconnectAt).toBeNull();
+    },
+  );
+
+  it("retains the unresolved conversion when the final account check is inconclusive", async () => {
+    const f = await lostConversion();
+    f.server.supported = false;
+    await f.worker().controller.initialize();
+    f.clock.now += DAY;
+    vi.spyOn(f.server, "accepts").mockReturnValueOnce(true);
+    vi.spyOn(f.fake, "getProfile").mockRejectedValueOnce(new NetworkError("timeout"));
+    const next = f.worker();
+    await next.controller.initialize();
+    expect(f.presented).toEqual([AUTH.accessToken]);
+    expect(next.sessions.status(AUTH).kind).toBe("pending");
+    expect(f.account.persisted.auth).toEqual(AUTH);
+    expect(f.alarms.reconnectAt).toBeGreaterThan(f.clock.now);
+    expect(f.server.sessionCount).toBe(1);
+    expect(f.server.calls.some((call) => call.route === "logout")).toBe(false);
+    await next.controller.initialize();
+    expect(f.presented).toEqual([AUTH.accessToken]);
+    expect(f.server.rotations).toHaveLength(3);
+    f.clock.now = f.alarms.reconnectAt!;
+    f.server.supported = true;
+    await next.controller.initialize();
+    expect(next.sessions.status(AUTH).kind).toBe("renewable");
+    expect(f.account.persisted.auth).toEqual(AUTH);
+  });
+
+  it("ignores a refusal delivered after the account check expired", async () => {
+    const f = await lostConversion();
+    f.server.supported = false;
+    await f.worker().controller.initialize();
+    f.clock.now += DAY;
+    vi.spyOn(f.server, "accepts").mockReturnValueOnce(true);
+    let reject!: (error: Error) => void;
+    const delayed = new Promise<never>((_, fail) => {
+      reject = fail;
+    });
+    vi.spyOn(f.fake, "getProfile").mockReturnValueOnce(delayed);
+    const next = f.worker();
+    vi.useFakeTimers();
+    try {
+      const restore = next.controller.initialize();
+      await vi.advanceTimersByTimeAsync(API_TIMEOUT_MS + 1);
+      await restore;
+      expect(f.presented).toEqual([AUTH.accessToken]);
+      reject(new ApiError("unauthorized", 401));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(next.sessions.status(AUTH).kind).toBe("pending");
+      expect(f.account.persisted.auth).toEqual(AUTH);
+      expect(f.server.calls.some((call) => call.route === "logout")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("also confirms a refusal when the deadline passes while the worker is awake", async () => {
+    const f = setup();
+    const current = f.worker(true, true);
+    await current.controller.initialize();
+    f.clock.now = Date.parse(AUTH.expiresAt) - 1_000;
+    f.server.faults.push("lost");
+    await current.sessions.credential(AUTH.accessToken);
+    f.server.supported = false;
+    f.clock.now += 5_000;
+    await current.controller.refreshDevices();
+    await vi.waitFor(() => expect(f.server.rotations).toHaveLength(2));
+    expect(f.presented).toEqual([]);
+    f.clock.now += DAY;
+    await current.controller.refreshDevices();
+    await vi.waitFor(() => expect(f.account.persisted.auth).toBeNull());
+    expect(f.presented).toEqual([AUTH.accessToken]);
+    expect(f.server.sessionCount).toBe(0);
+    expect(current.controller.getSnapshot().profile).toBeNull();
+  });
+
+  it("recovers the stored request before deciding whether to remove the account", async () => {
+    const f = await lostConversion();
+    const pending = delayConversion(f.server);
+    const next = f.worker();
+    const restore = next.controller.initialize();
+    await vi.waitFor(() => expect(pending.retry).toHaveBeenCalledOnce());
+    expect(f.account.persisted.auth).toEqual(AUTH);
+    expect(next.controller.getSnapshot().protected).toBe(false);
+    pending.release();
+    await restore;
+    expect(f.server.rotations[1]).toEqual(f.server.rotations[0]);
+    expect(next.sessions.status(AUTH).kind).toBe("renewable");
+    expect(next.controller.getSnapshot().profile).toEqual(PROFILE);
+    expect(f.account.persisted.auth).toEqual(AUTH);
+  });
+
+  it("preserves the request through another outage and resumes after backoff", async () => {
+    const f = await lostConversion();
+    f.server.faults.push(new NetworkError("network"));
+    const next = f.worker();
+    await next.controller.initialize();
+    expect(next.controller.getSnapshot()).toMatchObject({
+      error: "network_error",
+      protected: false,
+    });
+    expect(f.account.persisted.auth).toEqual(AUTH);
+    expect(f.sessionStorage.value).toMatchObject({
+      sessions: [{ pending: f.server.rotations[0] }],
+    });
+    expect(f.alarms.reconnectAt).toBeGreaterThan(f.clock.now);
+    f.clock.now = f.alarms.reconnectAt!;
+    await next.controller.initialize();
+    expect(next.sessions.status(AUTH).kind).toBe("renewable");
+    expect(f.server.rotations[2]).toEqual(f.server.rotations[0]);
+  });
+
+  it("reconciles a lost refresh after its previous right to renew has expired", async () => {
+    const f = setup();
+    const first = f.worker();
+    first.sessions.follow(AUTH.accessToken);
+    await first.sessions.credential(AUTH.accessToken);
+    f.clock.now = NOW + 365 * DAY - 1_000;
+    f.server.faults.push("lost");
+    await expect(first.sessions.credential(AUTH.accessToken)).rejects.toThrow(
+      "session_renewal_unavailable",
+    );
+    f.clock.now += 5_000;
+    const next = f.worker();
+    await next.controller.initialize();
+    expect(next.sessions.status(AUTH).kind).toBe("renewable");
+    expect(f.server.rotations[2]).toEqual(f.server.rotations[1]);
+    expect(f.account.persisted.auth).toEqual(AUTH);
+  });
+
+  it("bounds recovery and keeps a late result for the next restoration", async () => {
+    const f = await lostConversion();
+    const pending = delayConversion(f.server);
+    const next = f.worker();
+    vi.useFakeTimers();
+    try {
+      const restore = next.controller.initialize();
+      await vi.advanceTimersByTimeAsync(API_TIMEOUT_MS + 1);
+      await restore;
+      expect(pending.retry).toHaveBeenCalledOnce();
+      expect(next.sessions.status(AUTH).kind).toBe("pending");
+      expect(f.account.persisted.auth).toEqual(AUTH);
+      expect(next.controller.getSnapshot().protected).toBe(false);
+    } finally {
+      pending.release();
+      vi.useRealTimers();
+    }
+    await next.controller.initialize();
+    expect(next.sessions.status(AUTH).kind).toBe("renewable");
+  });
+
+  it("allows explicit logout during a delayed response without restoring the account", async () => {
+    const f = await lostConversion();
+    const pending = delayConversion(f.server);
+    const next = f.worker();
+    const restore = next.controller.initialize();
+    await vi.waitFor(() => expect(pending.retry).toHaveBeenCalledOnce());
+    const logout = next.controller.logout();
+    await vi.waitFor(() => expect(f.account.persisted.auth).toBeNull());
+    pending.release();
+    await restore;
+    expect(await logout).toEqual({ ok: true });
+    expect(f.server.sessionCount).toBe(0);
+    expect(f.sessionStorage.value).toMatchObject({ sessions: [] });
+    expect(next.controller.getSnapshot()).toMatchObject({ profile: null, protected: false });
+  });
+});
 
 describe("an account whose session is renewable", () => {
   it("is converted by its first account request and keeps its sign-in token as identity", async () => {
@@ -186,9 +537,44 @@ describe("an account whose session is renewable", () => {
     f.issue("proxy-after-refusal");
     // The refusal ends the account, which supersedes the connection it interrupted.
     await expect(next.controller.connect("frankfurt-01")).resolves.toMatchObject({ ok: false });
-    // The account is no longer shown from the instant its removal begins.
     expect(next.controller.getSnapshot().profile).toBeNull();
     await vi.waitFor(() => expect(f.account.persisted.auth).toBeNull());
+    await vi.waitFor(() =>
+      expect(next.controller.getSnapshot()).toMatchObject({
+        profile: null,
+        status: "blocked",
+        error: "unauthorized",
+      }),
+    );
+  });
+
+  it("waits for the durable purge when renewal supersedes an interactive connection", async () => {
+    const f = setup();
+    const next = f.worker();
+    await next.controller.connect("frankfurt-01");
+    await next.controller.disconnect();
+    f.server.revokeAll();
+    f.clock.now += 2 * HOUR;
+    f.issue("proxy-after-refusal");
+    // Hide the account immediately, but do not finish the command before
+    // the durable purge has completed.
+    const clear = f.account.clearPersisted.bind(f.account);
+    let release!: () => void;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    const purge = vi.spyOn(f.account, "clearPersisted").mockImplementationOnce(async () => {
+      await held;
+      await clear();
+    });
+    const finished = vi.fn();
+    const connecting = next.controller.connect("frankfurt-01").finally(finished);
+    await vi.waitFor(() => expect(purge).toHaveBeenCalledOnce());
+    expect(next.controller.getSnapshot().profile).toBeNull();
+    expect(finished).not.toHaveBeenCalled();
+    release();
+    await expect(connecting).resolves.toMatchObject({ ok: false });
+    expect(f.account.persisted.auth).toBeNull();
     // The protection which was asked for stays guarded, as for any account which ends.
     await vi.waitFor(() =>
       expect(next.controller.getSnapshot()).toMatchObject({

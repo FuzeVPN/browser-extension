@@ -207,7 +207,7 @@
     "message": "Bestätige deine E-Mail-Adresse, bevor du den Schutz aktivierst."
   },
   "errorVerificationCooldown": {
-    "message": "Eine neue E-Mail kann in $1 Sekunden angefordert werden."
+    "message": "Eine neue E-Mail kann in $1 s angefordert werden."
   },
   "error_verification_email_cooldown": {
     "message": "Bitte warte, bevor du eine weitere E-Mail anforderst."
@@ -495,7 +495,7 @@
     "message": "Ausnahmen deaktiviert"
   },
   "siteExclusionsSummary": {
-    "message": "$1 Websites ohne VPN"
+    "message": "Websites ohne VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Ausnahmen werden angewendet…"
@@ -519,7 +519,7 @@
     "message": "Das Limit von 100 Websites ist erreicht. Entfernen Sie eine Website, um eine weitere hinzuzufügen."
   },
   "statusProtectedExceptions": {
-    "message": "VPN aktiv · $1 Ausnahmen"
+    "message": "VPN aktiv · Ausnahmen ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Nur ausgeschlossene Websites bleiben erreichbar"
@@ -606,7 +606,7 @@
     "message": "Der technische Verlauf bleibt lokal: bis zu 200 Ereignisse je Protokoll innerhalb von 10 Minuten, auch ohne automatischen Versand. Er enthält keinen Browserverlauf und wird manuell, beim Schließen des Browsers oder beim Kontowechsel gelöscht."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 lokale technische Ereignisse"
+    "message": "Lokale technische Ereignisse ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Verbindungsprotokoll exportieren"

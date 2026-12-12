@@ -2,6 +2,8 @@
 
 import { extensionApi } from "@platform/bridge";
 import type { Location } from "../api/types";
+import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
+import { withReadDeadline } from "../shared/read-deadline";
 
 export const ACCOUNT_CACHE_KEY = "fuzevpnAccountCache";
 const MAX_CACHED_LOCATIONS = 2_000;
@@ -33,11 +35,14 @@ export class ExtensionAccountCacheStorage implements AccountCacheStorage {
   constructor(private readonly digest: (userId: string) => Promise<string>) {}
 
   read(userId: string): Promise<AccountCache | null> {
-    return this.enqueue(async () => {
-      const owner = await this.digest(userId);
-      const stored = await extensionApi.storage.session.get(ACCOUNT_CACHE_KEY);
-      return decodeAccountCache(stored[ACCOUNT_CACHE_KEY], owner);
-    });
+    // Expire the read inside the queue so a later write or logout can still finish.
+    return this.enqueue(() =>
+      withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, async (wait) => {
+        const owner = await wait(this.digest(userId));
+        const stored = await wait(extensionApi.storage.session.get(ACCOUNT_CACHE_KEY));
+        return decodeAccountCache(stored[ACCOUNT_CACHE_KEY], owner);
+      }),
+    );
   }
 
   write(userId: string, cache: AccountCache): Promise<void> {

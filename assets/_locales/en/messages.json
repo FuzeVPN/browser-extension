@@ -207,7 +207,7 @@
     "message": "Verify your email address before enabling protection."
   },
   "errorVerificationCooldown": {
-    "message": "A new email can be requested in $1 seconds."
+    "message": "A new email can be requested in $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Please wait before requesting another email."
@@ -495,7 +495,7 @@
     "message": "Exceptions disabled"
   },
   "siteExclusionsSummary": {
-    "message": "$1 sites outside VPN"
+    "message": "Sites outside VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Applying exceptions…"
@@ -519,7 +519,7 @@
     "message": "The 100-site limit has been reached. Remove a site to add another."
   },
   "statusProtectedExceptions": {
-    "message": "VPN active · $1 exceptions"
+    "message": "VPN active · Exceptions ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Only excluded sites remain accessible"
@@ -606,7 +606,7 @@
     "message": "Technical history stays local: up to 200 events per journal over 10 minutes, even when automatic sending is off. It contains no browsing history and is cleared manually, when the browser closes or when the account changes."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 local technical events"
+    "message": "Local technical events ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Export connection log"

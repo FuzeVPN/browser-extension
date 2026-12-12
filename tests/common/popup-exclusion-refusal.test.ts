@@ -91,6 +91,7 @@ function setup(reply: {
   });
   const context = {
     snapshot: snapshot(CLEAN),
+    accountEpoch: 1,
     locale: "en",
     exclusionRequestPending: false,
     exclusionRequestFailed: false,

@@ -136,7 +136,7 @@ describe("diagnostic delivery retention deadline", () => {
     const written = f.write.mock.calls.map(([value]) => persisted(value).reports);
     expect(written.flat().filter((saved) => saved.status === "sending")).toEqual([]);
     expect(persisted(f.state.stored).reports).toEqual([]);
-    expect(persisted(f.state.stored).accounts[0]!.attempts).toEqual([]);
+    expect(persisted(f.state.stored).accounts).toEqual([]);
   });
 
   it("does not start a request when the report expires during the durable claim write", async () => {
@@ -151,7 +151,7 @@ describe("diagnostic delivery retention deadline", () => {
     expect(f.fetcher).not.toHaveBeenCalled();
     expect(persisted(f.state.stored).reports).toEqual([]);
     // No request left the extension: the hourly upload quota is returned.
-    expect(persisted(f.state.stored).accounts[0]!.attempts).toEqual([]);
+    expect(persisted(f.state.stored).accounts).toEqual([]);
   });
 
   it("re-checks retention after the final delivery consent read", async () => {
@@ -170,7 +170,7 @@ describe("diagnostic delivery retention deadline", () => {
     await pumping;
     expect(f.fetcher).not.toHaveBeenCalled();
     expect(persisted(f.state.stored).reports).toEqual([]);
-    expect(persisted(f.state.stored).accounts[0]!.attempts).toEqual([]);
+    expect(persisted(f.state.stored).accounts).toEqual([]);
   });
 
   it("still sends a fresher report in the same pass, charging only its own attempt", async () => {

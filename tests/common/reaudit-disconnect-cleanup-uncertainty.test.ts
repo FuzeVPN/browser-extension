@@ -40,6 +40,50 @@ function legacyHarness() {
 describe("disconnect cleanup after unread legacy storage", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("offers a local cleanup retry when logout failed before any profile was published", async () => {
+    const h = legacyHarness();
+    const read = vi.spyOn(h.ledger, "read").mockRejectedValue(new Error("ledger_unavailable"));
+    const write = vi
+      .spyOn(h.securityStorage, "write")
+      .mockRejectedValue(new Error("local_unavailable"));
+    const remote = vi.spyOn(h.api, "logout");
+    const clear = vi.spyOn(h.storage, "clearPersisted");
+    expect((await h.controller.logout()).ok).toBe(false);
+    expect(h.storage.persisted.auth).toEqual(AUTH);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "error",
+      profile: null,
+      error: "storage_unavailable",
+      protected: false,
+    });
+    await h.controller.ready({ retryProfile: true });
+    expect(clear).not.toHaveBeenCalled();
+    expect(h.controller.getSnapshot().error).toBe("storage_unavailable");
+    read.mockRestore();
+    write.mockRestore();
+    await h.controller.ready();
+    expect(clear).not.toHaveBeenCalled();
+    await Promise.all([
+      h.controller.ready({ retryProfile: true }),
+      h.controller.ready({ retryProfile: true }),
+    ]);
+    expect(clear).toHaveBeenCalledOnce();
+    expect(remote).toHaveBeenCalledOnce();
+    expect(h.storage.persisted.auth).toBeNull();
+    expect(h.storage.transient.proxySession).toBeNull();
+    expect(h.ledger.sessions).toContainEqual({
+      userId: PROFILE.userId,
+      sessionId: h.session.id,
+      expiresAt: h.session.expiresAt,
+    });
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "logged_out",
+      profile: null,
+      error: null,
+      logoutOutcome: { proxySessions: "unconfirmed" },
+    });
+  });
+
   it("persists unknown remote cleanup before clearing legacy credentials and keeps logout unconfirmed after restart", async () => {
     const first = legacyHarness();
     vi.spyOn(first.storage, "readTransient").mockRejectedValue(new Error("temporary read failure"));

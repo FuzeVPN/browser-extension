@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { ALARM_REFRESH } from "../../src/core/shared/config";
+import {
+  ALARM_EXPIRY,
+  ALARM_REFRESH,
+  EXPIRY_RECONNECT_DELAY_MS,
+  PROXY_EXPIRY_MARGIN_MS,
+} from "../../src/core/shared/config";
 import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import { AUTH, NOW, PROFILE, authenticatedState, createHarness, proxySession } from "./helpers";
 
@@ -32,6 +37,113 @@ function connectedHarness() {
   });
   return { ...h, session, transient };
 }
+
+describe("expiry while restoring a stored session", () => {
+  function expiringSession(retryDelay = 0) {
+    const session = proxySession("expires-at-startup");
+    const due = Date.parse(session.expiresAt) - PROXY_EXPIRY_MARGIN_MS;
+    const h = createHarness({
+      persisted: authenticatedState({ autoConnect: true }),
+      security: {
+        ...DEFAULT_SECURITY_STATE,
+        protectionRequested: true,
+        retryNotBefore: retryDelay ? due + retryDelay : null,
+      },
+      transient: { proxySession: session, refreshAttempts: 0, retiredSessions: [] },
+      activeProxy: session,
+    });
+    h.api.sessions = [
+      proxySession(
+        "replacement",
+        "frankfurt-01",
+        new Date(due).toISOString(),
+        new Date(due + 600_000).toISOString(),
+      ),
+    ];
+    h.setNow(due - 50);
+    return { ...h, due };
+  }
+
+  function expireAtScheduling(h: ReturnType<typeof expiringSession>, delivered?: () => void) {
+    const schedule = h.alarms.scheduleSession.bind(h.alarms);
+    vi.spyOn(h.alarms, "scheduleSession").mockImplementationOnce(async (...args) => {
+      await schedule(...args);
+      h.setNow(h.due);
+      delivered?.();
+    });
+  }
+
+  it.each(["alarm", "late identity read"])(
+    "replaces the session exactly once after expiry during the %s",
+    async (boundary) => {
+      const h = expiringSession();
+      const reconnect = vi.spyOn(h.alarms, "scheduleReconnect");
+      let alarm: Promise<void> | undefined;
+      if (boundary === "alarm") {
+        expireAtScheduling(h, () => {
+          alarm = h.controller.handleAlarm(ALARM_EXPIRY);
+        });
+      } else {
+        const read = h.identity.getDeviceId.bind(h.identity);
+        vi.spyOn(h.identity, "getDeviceId").mockImplementation(async (userId) => {
+          if (h.safety.events.includes("allow")) h.setNow(h.due);
+          return read(userId);
+        });
+      }
+
+      await h.controller.initialize();
+      if (boundary === "alarm") expect(alarm).toBeDefined();
+      await alarm;
+      await h.controller.startupConnectionSettled();
+      expect(reconnect).toHaveBeenCalledWith(h.due + EXPIRY_RECONNECT_DELAY_MS);
+      expect(h.api.proofs).toHaveLength(1);
+      expect(h.alarms.reconnectAt).toBeNull();
+      expect(h.alarms.session?.id).toBe("replacement");
+      expect(h.storage.transient.proxySession?.id).toBe("replacement");
+      expect(h.securityStorage.state).toMatchObject({ retrySuspended: false, nextRetryAt: null });
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: "connected",
+        protected: true,
+        error: null,
+      });
+    },
+  );
+
+  it("preserves a longer server delay when restoration crosses the expiry margin", async () => {
+    const h = expiringSession(30_000);
+    expireAtScheduling(h);
+    await h.controller.initialize();
+    await h.controller.startupConnectionSettled();
+    expect(h.api.proofs).toHaveLength(0);
+    expect(h.storage.transient.proxySession).toBeNull();
+    expect(h.alarms.reconnectAt).toBe(h.due + 30_000);
+    expect(h.securityStorage.state).toMatchObject({
+      retrySuspended: false,
+      nextRetryAt: h.due + 30_000,
+      reconnectAttempts: 0,
+    });
+  });
+
+  it("cancels the replacement if a stop arrives while recording the retry", async () => {
+    const h = expiringSession();
+    expireAtScheduling(h);
+    const schedule = h.alarms.scheduleReconnect.bind(h.alarms);
+    let stop: ReturnType<typeof h.controller.disconnect> | undefined;
+    vi.spyOn(h.alarms, "scheduleReconnect").mockImplementationOnce(async (when) => {
+      await schedule(when);
+      stop = h.controller.disconnect();
+    });
+    await h.controller.initialize();
+    expect(await stop).toEqual({ ok: true });
+    await h.controller.startupConnectionSettled();
+    expect(h.api.proofs).toHaveLength(0);
+    expect(h.alarms.reconnectAt).toBeNull();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "disconnected",
+      protectionRequested: false,
+    });
+  });
+});
 
 describe("startup retry after an unavailable transient store", () => {
   it("preserves unknown credentials and resumes the same session after one failed read", async () => {

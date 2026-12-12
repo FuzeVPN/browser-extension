@@ -207,7 +207,7 @@
     "message": "ጥበቃን ከማንቃትዎ በፊት የኢሜይል አድራሻዎን ያረጋግጡ።"
   },
   "errorVerificationCooldown": {
-    "message": "አዲስ ኢሜይል ከ$1 ሰከንዶች በኋላ መጠየቅ ይቻላል።"
+    "message": "አዲስ ኢሜይል ለመጠየቅ የቀረው ጊዜ (በሰከንድ) · $1"
   },
   "error_verification_email_cooldown": {
     "message": "ሌላ ኢሜይል ከመጠየቅዎ በፊት እባክዎ ይጠብቁ።"
@@ -495,7 +495,7 @@
     "message": "ልዩ ሁኔታዎች ተሰናክለዋል"
   },
   "siteExclusionsSummary": {
-    "message": "ከVPN ውጭ $1 ጣቢያዎች"
+    "message": "ከVPN ውጭ ያሉ ጣቢያዎች ($1)"
   },
   "siteExclusionsPending": {
     "message": "ልዩ ሁኔታዎችን በመተግበር ላይ…"
@@ -519,7 +519,7 @@
     "message": "የ100 ጣቢያዎች ገደብ ላይ ደርሰዋል። ሌላ ለማከል አንድ ጣቢያ ያስወግዱ።"
   },
   "statusProtectedExceptions": {
-    "message": "VPN ንቁ ነው · $1 ልዩ ሁኔታዎች"
+    "message": "VPN ንቁ ነው · ልዩ ሁኔታዎች ($1)"
   },
   "statusBlockedExceptions": {
     "message": "ተደራሽ ሆነው የሚቆዩት የተገለሉ ጣቢያዎች ብቻ ናቸው"
@@ -606,7 +606,7 @@
     "message": "ቴክኒካዊ ታሪክ በአካባቢው ይቆያል፦ ራስ-ሰር መላክ ጠፍቶ እንኳ፣ በ10 ደቂቃ ውስጥ በእያንዳንዱ ጆርናል እስከ 200 ክስተቶች። ምንም የአሰሳ ታሪክ አይይዝም፤ የሚጸዳውም በእጅ፣ አሳሹ ሲዘጋ ወይም መለያው ሲቀየር ነው።"
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 አካባቢያዊ ቴክኒካዊ ክስተቶች"
+    "message": "አካባቢያዊ ቴክኒካዊ ክስተቶች ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "የግንኙነት ምዝግብ ማስታወሻ ወደ ውጭ ላክ"

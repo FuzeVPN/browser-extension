@@ -54,8 +54,8 @@ const proof = {
 describe("required API identities", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each(["", " \t\r\n"])(
-    "rejects an empty API token %j, including cached sessions",
+  it.each(["", " \t\r\n", "a".repeat(513), "two words", "a\u007f", "ñ"])(
+    "rejects an invalid API token %j, including cached sessions",
     async (token) => {
       expect(decodeAuthSession({ access_token: token, expires_at: date })).toBeNull();
       vi.stubGlobal("browser", {
@@ -84,6 +84,7 @@ describe("required API identities", () => {
       expect(decodeDeviceList({ limit: 1, devices: [{ ...device, device_id: id }] })).toEqual({
         limit: 1,
         devices: [],
+        omittedDeviceIds: [null],
       });
       expect(decodeBrowserDeviceEnrollment({ ...device, device_id: id })).toBeNull();
       expect(decodeProxySession({ ...session, id })).toBeNull();
@@ -112,6 +113,7 @@ describe("required API identities", () => {
     expect(decodeDeviceList({ limit: 3, devices: [broken, device] })).toEqual({
       limit: 3,
       devices: [expect.objectContaining({ deviceId: device.device_id })],
+      omittedDeviceIds: [typeof broken === "string" ? null : "other"],
     });
   });
 

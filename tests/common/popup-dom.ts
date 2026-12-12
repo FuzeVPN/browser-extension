@@ -9,8 +9,16 @@ import { setContent, setText } from "../../src/ui/popup/dom";
  * the focus which a disabled control gets back is tested with the writer itself.
  */
 export const popupDom = {
+  initialAccountRefreshDue: false,
+  initialReadPending: false,
+  logoutSuperseded: false,
+  locationDialogEpoch: 0,
+  queueMicrotask,
   setText,
   setContent,
+  // Suites with no settings panel omit its reset. The communication suite loads the
+  // production declaration into the VM and exercises it with the real click handlers.
+  resetAccountSettings() {},
   setDisabled(control: { disabled: boolean }, disabled: boolean): void {
     control.disabled = disabled;
   },

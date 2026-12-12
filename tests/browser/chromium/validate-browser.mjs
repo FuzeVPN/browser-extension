@@ -15,6 +15,7 @@ import {
   fileHashes,
   formatJsonTree,
   guardPath,
+  inventorySha256,
   projectRoot,
   runDirectory,
   assertInsideProject,
@@ -366,8 +367,8 @@ function captureInputs() {
 }
 function inputPin(inputs) {
   return {
-    sourcesSha256: sha256(JSON.stringify(inputs.sources)),
-    distSha256: sha256(JSON.stringify(inputs.dist)),
+    sourcesSha256: inventorySha256(inputs.sources),
+    distSha256: inventorySha256(inputs.dist),
     manifestSha256: inputs.dist["manifest.json"],
     workerSha256: inputs.dist["background/service-worker.js"],
   };

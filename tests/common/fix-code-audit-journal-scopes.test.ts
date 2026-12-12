@@ -5,7 +5,13 @@ import type { ConnectionEvent } from "../../src/core/background/connection-journ
 import type { DiagnosticResponse, DiagnosticUiState } from "../../src/core/shared/diagnostics-ui";
 import type { ExtensionRequest, ExtensionResponse } from "../../src/core/shared/messages";
 import type { PersistedState } from "../../src/core/storage/storage";
-import { authenticatedState, createHarness, LOCATIONS, NOW } from "./helpers";
+import {
+  authenticatedState,
+  clearDiagnosticHistory,
+  createHarness,
+  LOCATIONS,
+  NOW,
+} from "./helpers";
 
 const shared = vi.hoisted<{ harness: ReturnType<typeof createHarness> | null }>(() => ({
   harness: null,
@@ -95,6 +101,8 @@ async function startWorker(
   options: {
     session?: Record<string, unknown>;
     readPersisted?: () => Promise<PersistedState>;
+    beforeRead?: (key: string) => Promise<void>;
+    beforeWrite?: (change: Record<string, unknown>) => Promise<void>;
     rejectJournalWrites?: boolean;
   } = {},
 ) {
@@ -111,8 +119,12 @@ async function startWorker(
   let onAlarm: ((alarm: { name: string }) => void) | undefined;
   const event = () => ({ addListener: vi.fn() });
   const area = (values: Record<string, unknown>) => ({
-    get: async (key: string) => ({ [key]: structuredClone(values[key]) }),
+    get: async (key: string) => {
+      if (options.beforeRead) await options.beforeRead(key);
+      return { [key]: structuredClone(values[key]) };
+    },
     set: async (change: Record<string, unknown>) => {
+      if (options.beforeWrite) await options.beforeWrite(change);
       if (options.rejectJournalWrites && JOURNAL_KEY in change)
         throw new Error("scope-journal-write-unavailable");
       Object.assign(values, structuredClone(change));
@@ -200,7 +212,7 @@ async function startWorker(
   };
   const state = () => send<DiagnosticResponse>({ type: "diagnostics_state" });
   const clear = async () => {
-    expect((await send<DiagnosticResponse>({ type: "diagnostics_clear_history" })).ok).toBe(true);
+    expect((await clearDiagnosticHistory({ send })).ok).toBe(true);
     expect(await journal()).toEqual([]);
   };
   return { h, send, command, journal, state, clear, publications, alarm: () => onAlarm! };
@@ -211,10 +223,15 @@ const operationEvents = (events: ConnectionEvent[]) => events.filter((e) => e.ev
 
 async function ready() {
   const worker = await startWorker();
-  expect((await worker.command({ type: "get_snapshot" })).ok).toBe(true);
+  const view = await worker.command({ type: "get_snapshot" });
+  expect(view.ok).toBe(true);
   expect((await worker.state()).state.signedIn).toBe(true);
   await settle();
-  return worker;
+  return {
+    ...worker,
+    command: (request: ExtensionRequest) =>
+      worker.command({ ...request, accountContext: view.snapshot.accountContext }),
+  };
 }
 
 async function expectFreshCatalog(worker: Worker) {
@@ -230,6 +247,138 @@ async function expectFreshCatalog(worker: Worker) {
   expect((await worker.state()).state.connectionHistoryCount).toBe(events.length);
   return operationEvents(events);
 }
+
+describe("optional storage in the worker", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("answers the popup and starts observation while the address cache is still loading", async () => {
+    const reading = deferred<undefined>();
+    let attempts = 0;
+    const worker = await startWorker({
+      beforeRead: async (key) => {
+        if (key === "fuzevpnVpnAddresses") {
+          attempts++;
+          await reading.promise;
+        }
+      },
+    });
+    expect((await worker.state()).state.signedIn).toBe(true);
+    const { NetworkObserver } = await import("../../src/core/background/network-observer");
+    const measurement = vi.spyOn(NetworkObserver.prototype, "refresh");
+    // Neither command requires the clock to advance to the cache timeout.
+    const snapshot = await worker.command({ type: "get_snapshot" });
+    expect(snapshot.ok).toBe(true);
+    expect((await worker.command({ type: "refresh_network" })).ok).toBe(true);
+    expect(measurement).toHaveBeenCalledOnce();
+    expect(attempts).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await worker.command({ type: "get_snapshot" })).ok).toBe(true);
+    expect(attempts).toBe(2);
+    reading.resolve(undefined);
+  });
+
+  it("keeps current events and answers diagnostics and export despite a silent journal read", async () => {
+    const reading = deferred<undefined>();
+    const old = { event: "catalog", at: NOW - 1_000, sequence: 20, count: 15 };
+    const worker = await startWorker({
+      session: { [JOURNAL_KEY]: [old] },
+      beforeRead: async (key) => {
+        if (key === JOURNAL_KEY) await reading.promise;
+      },
+      rejectJournalWrites: true,
+    });
+    expect((await worker.command({ type: "get_snapshot" })).ok).toBe(true);
+    const journal = worker.journal();
+    const diagnostics = worker.state();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await diagnostics).ok).toBe(true);
+    const events = await journal;
+    expect(events.length).toBeGreaterThan(0);
+    expect(events).not.toContainEqual(old);
+    reading.resolve(undefined);
+    await settle();
+    expect(await worker.journal()).toEqual(events);
+    await expectFreshCatalog(worker);
+  });
+
+  it("reports an incomplete journal purge and retries it on the next maintenance alarm", async () => {
+    const session: Record<string, unknown> = {};
+    const options = { session, rejectJournalWrites: false };
+    const worker = await startWorker(options);
+    await worker.state();
+    await expectFreshCatalog(worker);
+    await settle();
+    const before = structuredClone(session[JOURNAL_KEY]);
+    expect(before).toContainEqual(
+      expect.objectContaining({ action: "refresh_locations", phase: "end" }),
+    );
+    options.rejectJournalWrites = true;
+    expect(await clearDiagnosticHistory(worker)).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { historyClearPending: true, connectionHistoryCount: 0 },
+    });
+    expect(await worker.journal()).toEqual([]);
+    expect(session[JOURNAL_KEY]).toEqual(before);
+    options.rejectJournalWrites = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    worker.alarm()({ name: "fuzevpn-diagnostics-history" });
+    await settle();
+    expect(session[JOURNAL_KEY]).toEqual([]);
+    const retried = await clearDiagnosticHistory(worker);
+    expect(retried.ok).toBe(true);
+    expect(retried.state.historyClearPending).toBeFalsy();
+  });
+
+  it.each([JOURNAL_KEY, "fuzevpnDiagnosticHistory"])(
+    "bounds the manual confirmation when the write of %s is silent",
+    async (key) => {
+      const release = deferred<undefined>();
+      const started = deferred<undefined>();
+      let blocked = false;
+      const worker = await startWorker({
+        beforeWrite: async (change) => {
+          if (blocked && key in change) {
+            started.resolve(undefined);
+            await release.promise;
+          }
+        },
+      });
+      await worker.state();
+      await expectFreshCatalog(worker);
+      await settle();
+      blocked = true;
+      const replied = vi.fn();
+      const clearing = clearDiagnosticHistory(worker).then((response) => {
+        replied();
+        return response;
+      });
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(replied).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await clearing).toMatchObject({
+        ok: false,
+        error: "storage_unavailable",
+        state: { historyClearPending: true },
+      });
+      blocked = false;
+      release.resolve(undefined);
+      await settle();
+      await worker.clear();
+    },
+  );
+});
 
 describe("CODE-08 independent worker journal scopes", () => {
   beforeEach(() => {

@@ -8,6 +8,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
@@ -205,7 +206,7 @@ async function intercept(route) {
 }
 
 async function request(value) {
-  return page.evaluate((message) => chrome.runtime.sendMessage(message), value);
+  return sendChromiumCommand(page, value);
 }
 async function command(value) {
   if (value.type === "web_login") await installSyntheticWebAuth(context);

@@ -207,7 +207,7 @@
     "message": "Před aktivací ochrany ověřte svou e-mailovou adresu."
   },
   "errorVerificationCooldown": {
-    "message": "O nový e-mail lze požádat za $1 sekund."
+    "message": "O nový e-mail lze požádat za $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Před vyžádáním dalšího e-mailu prosím počkejte."
@@ -495,7 +495,7 @@
     "message": "Výjimky zakázány"
   },
   "siteExclusionsSummary": {
-    "message": "$1 stránek mimo VPN"
+    "message": "Weby mimo VPN ($1)"
   },
   "siteExclusionsPending": {
     "message": "Použití výjimek…"
@@ -519,7 +519,7 @@
     "message": "Bylo dosaženo limitu 100 stránek. Chcete-li přidat další web, odeberte web."
   },
   "statusProtectedExceptions": {
-    "message": "VPN aktivní · $1 výjimky"
+    "message": "VPN aktivní · Výjimky ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Přístupné zůstanou pouze vyloučené stránky"
@@ -606,7 +606,7 @@
     "message": "Technická historie zůstává místní: až 200 událostí v každém protokolu za 10 minut, i bez automatického odesílání. Neobsahuje historii prohlížení a maže se ručně, při zavření prohlížeče nebo při změně účtu."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 místní technické akce"
+    "message": "Místní technické události ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Exportovat protokol připojení"

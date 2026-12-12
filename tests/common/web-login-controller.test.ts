@@ -246,6 +246,7 @@ describe("web authentication controller", () => {
         commandError: code,
       });
       expect(harness.api.exchangedCodes).toEqual([]);
+      expect(harness.snapshots.some((snapshot) => snapshot.webLoginFinalizing)).toBe(false);
       expect(harness.controller.getSnapshot()).toMatchObject({
         error: code,
         profile: null,
@@ -362,7 +363,12 @@ describe("web authentication controller", () => {
     expect(harness.api.exchangedCodes).toEqual([AUTHORIZATION]);
     expect(harness.storage.persisted.auth).toBeNull();
     expect(harness.alarms.reconnectAt).toBeNull();
-    expect(harness.controller.getSnapshot()).toMatchObject({ error: code, webLoginPending: false });
+    expect(harness.snapshots.some((snapshot) => snapshot.webLoginFinalizing)).toBe(true);
+    expect(harness.controller.getSnapshot()).toMatchObject({
+      error: code,
+      webLoginPending: false,
+      webLoginFinalizing: false,
+    });
   });
 
   it("rejects an already expired token before any persistence or account hydration", async () => {

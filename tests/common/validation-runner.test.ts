@@ -26,6 +26,70 @@ afterEach(() => {
 });
 
 describe("validation runner result", () => {
+  it("isolates Firefox selectors and requires a complete, matching set of runtime reports", () => {
+    const fixture = createFixture();
+    const directory = join(fixture, "tests/browser/firefox");
+    mkdirSync(directory, { recursive: true });
+    copyFileSync(
+      join(root, "tests/browser/firefox/qualification.mjs"),
+      join(directory, "qualification.mjs"),
+    );
+    writeFileSync(
+      join(fixture, "probe.mjs"),
+      `import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  assertFirefoxReport, firefoxSuiteEnvironment, verifyFirefoxQualification,
+} from "./tests/browser/firefox/qualification.mjs";
+const evidence = join(import.meta.dirname, "evidence");
+const counts = { "web-auth-only": 17, "consent-only": 12, "proxy-conflict-only": 8, full: 72 };
+const ids = ["open-page", "waking-request", "cached-location:/v1/locations",
+  "cached-location:/v1/me", "cached-location:/v1/billing/subscription",
+  "disconnected-browsing", "missing-selection", "location-retry"];
+const base = { FIREFOX_EXECUTABLE: "firefox.exe", FIREFOX_LOCATION_AUDIT: "baseline-disconnected",
+  firefox_location_audit: "baseline", FIREFOX_DESIGN_ONLY: "1", FIREFOX_LEGAL_ONLY: "1",
+  FIREFOX_WEB_AUTH_ONLY: "1", FIREFOX_PROXY_CONFLICT_ONLY: "1", FIREFOX_CONSENT_ONLY: "1" };
+function save(name, report) {
+  const dir = join(evidence, "firefox", name + "-runtime");
+  mkdirSync(dir, {recursive:true});
+  writeFileSync(join(dir, "report.json"), JSON.stringify(report));
+}
+for (const [mode, length] of Object.entries(counts)) {
+  const expected = { FIREFOX_EXECUTABLE: "firefox.exe" };
+  if (mode === "web-auth-only") expected.FIREFOX_WEB_AUTH_ONLY = "1";
+  if (mode === "consent-only") expected.FIREFOX_CONSENT_ONLY = "1";
+  if (mode === "proxy-conflict-only") expected.FIREFOX_PROXY_CONFLICT_ONLY = "1";
+  assert.deepEqual(firefoxSuiteEnvironment(base, mode), expected);
+  const checks = Array.from({length}, (_,i) => ({name:"check "+i, passed:true,
+    id:mode === "full" ? ids[i] : undefined}));
+  const report = {mode, checks, distSha256:"current", success:true, distUnchanged:true};
+  assertFirefoxReport(report, mode);
+  assert.throws(() => assertFirefoxReport({...report, checks: checks.slice(1)}, mode));
+  assert.throws(() => assertFirefoxReport({...report, distUnchanged:false}, mode));
+  if (mode === "full") {
+    assert.throws(() => verifyFirefoxQualification(evidence, "current"), /Missing Firefox suite/);
+    assert.throws(() => assertFirefoxReport({...report, mode:"location-audit"}, mode));
+    for (const id of ids) {
+      save(mode, {...report, checks:checks.map(c => c.id===id ? {...c, id:undefined} : c)});
+      assert.throws(() => verifyFirefoxQualification(evidence,"current"), /restoration checks/);
+    }
+  }
+  save(mode, report);
+}
+assert.deepEqual(verifyFirefoxQualification(evidence,"current"),counts);
+assert.throws(() => verifyFirefoxQualification(evidence,"stale"),/mismatched/);
+`,
+    );
+    const result = spawnSync(process.execPath, ["probe.mjs"], {
+      cwd: fixture,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 15_000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+  });
+
   it.each([
     { pass: true, mutate: false, unhandledErrors: 0, exitCode: 0, success: true },
     { pass: false, mutate: false, unhandledErrors: 0, exitCode: 0, success: false },

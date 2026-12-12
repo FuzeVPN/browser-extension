@@ -141,7 +141,9 @@ function fixture(signedIn = true) {
     send: (request: Record<string, unknown>) => {
       const state = service.state();
       return service.handle(
-        request.type === "diagnostics_set_auto" || request.type === "diagnostics_send"
+        request.type === "diagnostics_set_auto" ||
+          request.type === "diagnostics_send" ||
+          request.type === "diagnostics_clear_history"
           ? { ...request, workerId: state.workerId, accountEpoch: state.accountEpoch }
           : request,
       );
@@ -178,6 +180,60 @@ function fixture(signedIn = true) {
 
 describe("diagnostic service manual consent and account boundaries", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("leaves draft space for a second owner and restores both sets separately", async () => {
+    const f = fixture();
+    for (let index = 0; index < 20; index++)
+      expect(await f.send({ type: "diagnostics_run" })).toMatchObject({ ok: true });
+    expect(await f.send({ type: "diagnostics_run" })).toMatchObject({
+      ok: false,
+      error: "queue_full",
+    });
+    const originals = f.service.state().reports;
+    f.setAccount(accountB);
+    f.service.syncAccount();
+    expect(f.service.state().reports).toEqual([]);
+    const second = await f.send({ type: "diagnostics_run" });
+    expect(second.ok).toBe(true);
+    const next = f.restart();
+    await next.initialize();
+    expect(next.state().reports).toMatchObject([{ id: second.reportId }]);
+    f.setAccount(accountA);
+    next.syncAccount();
+    expect(next.state().reports).toEqual(originals);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("keeps the session-wide draft limit even across many account switches", async () => {
+    const f = fixture();
+    for (let index = 0; index < 80; index++) {
+      f.setAccount({ ...accountA, ownerId: String(Math.floor(index / 20)) });
+      f.service.syncAccount();
+      expect(await f.send({ type: "diagnostics_run" })).toMatchObject({ ok: true });
+    }
+    f.setAccount(accountB);
+    f.service.syncAccount();
+    expect(await f.send({ type: "diagnostics_run" })).toMatchObject({
+      ok: false,
+      error: "queue_full",
+      state: { reports: [] },
+    });
+    f.setNow(NOW + 86_400_000);
+    expect(await f.send({ type: "diagnostics_run" })).toMatchObject({ ok: true });
+  });
+
+  it("leaves no delivery owner after an idle login, account switch and logout", async () => {
+    const f = fixture();
+    await f.service.initialize();
+    await f.settle();
+    for (const owner of [accountB, null]) {
+      f.setAccount(owner);
+      f.service.syncAccount();
+      await f.settle();
+    }
+    expect(f.storage.local.set).not.toHaveBeenCalled();
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
 
   it("invalidates pre-clear diagnostic completions while accepting later commands", async () => {
     const f = fixture();
@@ -575,6 +631,35 @@ describe("diagnostic service manual consent and account boundaries", () => {
     expect((await f.send({ type: "diagnostics_report", reportId: prepared.reportId })).ok).toBe(
       true,
     );
+  });
+
+  it("releases manual preparation before a stalled native read returns", async () => {
+    const f = fixture();
+    await f.service.initialize();
+    await f.settle();
+    const held = deferred<boolean>();
+    const inspect = vi.spyOn(f.dependencies, "inspectWebRtc").mockReturnValueOnce(held.promise);
+    vi.useFakeTimers();
+    try {
+      const pending = f.send({ type: "diagnostics_run" });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.service.state().preparing).toBe(true);
+      await vi.advanceTimersByTimeAsync(2_000);
+      const first = await pending;
+      expect(first).toMatchObject({ ok: true, state: { preparing: false } });
+      const second = await f.send({ type: "diagnostics_run" });
+      expect(second).toMatchObject({ ok: true, state: { preparing: false } });
+      expect(second.reportId).not.toBe(first.reportId);
+      expect(inspect).toHaveBeenCalledTimes(2);
+      expect(f.dependencies.probe).toHaveBeenCalledTimes(2);
+      held.resolve(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.service.state().reports).toHaveLength(2);
+    } finally {
+      held.resolve(true);
+      inspect.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("discards a manual preparation when its account changes during the probe", async () => {
@@ -1104,6 +1189,288 @@ describe("diagnostic service automatic incident policy", () => {
 describe("diagnostic service worker restart and failed storage", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("drops the previous owner's in-memory events even if a partial load never completed", async () => {
+    const f = fixture();
+    await f.service.initialize();
+    f.service.record("refresh_account", { ok: false, commandError: "network_error" }, 1324);
+    await f.settle();
+    const restored = f.restart();
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementationOnce(read).mockRejectedValue(new Error("storage"));
+    await expect(restored.initialize()).rejects.toThrow("storage");
+    expect(restored.state().historyCount).toBe(1);
+    f.setAccount(accountB);
+    restored.syncAccount(true);
+    expect(restored.state().historyCount).toBe(0);
+    const created = await restored.handle({ type: "diagnostics_run" });
+    expect(created.ok).toBe(true);
+    f.storage.session.get.mockImplementation(read);
+    const viewed = await restored.handle({
+      type: "diagnostics_report",
+      reportId: created.reportId,
+    });
+    expect(viewed.ok).toBe(true);
+    expect(viewed.report?.events ?? []).toEqual([]);
+    expect(viewed.state.reports).toMatchObject([{ id: created.reportId, canSend: true }]);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("never overwrites unread drafts and merges in-memory exports after storage recovery", async () => {
+    const f = fixture();
+    const first = await f.send({ type: "diagnostics_run" });
+    const original = structuredClone(f.session[DIAGNOSTIC_DRAFTS_KEY]);
+    expect(original).toMatchObject({ drafts: [{ owner: accountA.ownerId }] });
+    f.setAccount(accountB);
+    const restored = f.restart();
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
+    const second = await restored.handle({ type: "diagnostics_run" });
+    expect(second).toMatchObject({ ok: true, state: { reports: [{ canSend: false }] } });
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toEqual(original);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
+    await restored.historyAlarm();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toMatchObject({
+      drafts: [
+        { owner: accountA.ownerId, report: { report_id: first.reportId } },
+        { owner: accountB.ownerId, report: { report_id: second.reportId } },
+      ],
+    });
+    expect(restored.state().reports).toMatchObject([{ id: second.reportId, canSend: true }]);
+    f.setAccount(accountA);
+    const again = f.restart();
+    expect(
+      await again.handle({ type: "diagnostics_report", reportId: first.reportId }),
+    ).toMatchObject({ ok: true, state: { reports: [{ id: first.reportId }] } });
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("counts recovered in-memory drafts towards the owner limit without evicting earlier ones", async () => {
+    const f = fixture();
+    for (let index = 0; index < 19; index++)
+      expect((await f.send({ type: "diagnostics_run" })).ok).toBe(true);
+    const saved = f.service.state().reports.map((draft) => draft.id);
+    const restored = f.restart();
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
+    const transient = await restored.handle({ type: "diagnostics_run" });
+    expect(transient.ok).toBe(true);
+    expect(await restored.handle({ type: "diagnostics_run" })).toMatchObject({
+      ok: false,
+      error: "queue_full",
+    });
+    const again = f.restart();
+    await again.initialize();
+    expect(again.state().reports.map((draft) => draft.id)).toEqual([...saved, transient.reportId]);
+  });
+
+  it("keeps an accepted export when recovery reveals a full store without replacing a saved draft", async () => {
+    const f = fixture();
+    for (let index = 0; index < 20; index++)
+      expect((await f.send({ type: "diagnostics_run" })).ok).toBe(true);
+    const saved = structuredClone(f.session[DIAGNOSTIC_DRAFTS_KEY]);
+    const restored = f.restart();
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
+    const transient = await restored.handle({ type: "diagnostics_run" });
+    expect(transient.ok).toBe(true);
+    const reportId = transient.reportId;
+    const retrieve = () => restored.handle({ type: "diagnostics_report", reportId });
+    const viewed = await retrieve();
+    expect(viewed).toMatchObject({ ok: true, report: { report_id: reportId } });
+    expect(viewed.state.reports).toHaveLength(21);
+    expect(serializeDiagnosticReport(viewed.report)).toContain(reportId!);
+    expect(await restored.handle({ type: "diagnostics_run" })).toMatchObject({
+      ok: false,
+      error: "queue_full",
+    });
+    f.setAccount(accountB);
+    restored.syncAccount(true);
+    expect(await retrieve()).toMatchObject({
+      ok: false,
+      error: "not_found",
+      state: { reports: [] },
+    });
+    f.setAccount(accountA);
+    restored.syncAccount(true);
+    expect(await retrieve()).toMatchObject({ ok: true });
+    expect(await restored.handle({ type: "diagnostics_delete", reportId })).toMatchObject({
+      ok: true,
+    });
+    expect(await retrieve()).toMatchObject({ ok: false, error: "not_found" });
+    await f.settle(restored);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toEqual(saved);
+    expect(restored.state().reports).toHaveLength(20);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("keeps the byte budget on recovery even when the last export fits the count budget", async () => {
+    const f = fixture();
+    // Include JSON escaping in the stored owner size.
+    const owner = "\u0001".repeat(256);
+    f.setAccount({ ...accountA, ownerId: owner });
+    const template = await f.send({ type: "diagnostics_run" });
+    const { report } = await f.send({ type: "diagnostics_report", reportId: template.reportId });
+    const event = {
+      source: "controller",
+      stage: "certificate_renewal",
+      event: "cancelled",
+      offset_ms: 600_000,
+      duration_ms: 604_800_000,
+      code: "proxy_controlled_by_extension",
+      http_status: 599,
+      span_id: 2000,
+      parent_span_id: 2000,
+    };
+    const drafts = Array.from({ length: 19 }, (_, index) => ({
+      owner,
+      report: {
+        ...report,
+        report_id: `b1000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, "0")}`,
+        error: {
+          domain: "protection",
+          code: event.code,
+          operation: "authenticate",
+          stage: event.stage,
+          http_status: 599,
+        },
+        environment: {
+          architecture: "unknown",
+          os_family: "windows",
+          os_major: 10,
+          network_type: "ethernet",
+          browser_name: "chrome",
+          browser_version: "140.0.0.0",
+        },
+        snapshot: {
+          ...report!.snapshot,
+          phase: event.stage,
+          ip_families: ["ipv4", "ipv6"],
+          handshake_age_ms: 604_800_000,
+          connection_duration_ms: 604_800_000,
+          freshness_ms: 604_800_000,
+          bytes_sent: Number.MAX_SAFE_INTEGER,
+          bytes_received: Number.MAX_SAFE_INTEGER,
+          certificate_state: "renewing",
+          cleanup_state: "not_requested",
+        },
+        checks: Array.from({ length: 64 }, () => ({
+          id: "service_availability",
+          result: "unknown",
+          code: event.code,
+          duration_ms: 604_800_000,
+          age_ms: 604_800_000,
+        })),
+        events: Array.from({ length: 200 }, () => ({ ...event })),
+      },
+    }));
+    f.session[DIAGNOSTIC_DRAFTS_KEY] = { drafts, incidents: [] };
+    f.session[DIAGNOSTIC_HISTORY_KEY] = {
+      owner,
+      items: Array.from({ length: 200 }, (_, i) => ({ at: NOW - 200_000 + i, event })),
+    };
+    const restored = f.restart();
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
+    const transient = await restored.handle({ type: "diagnostics_run" });
+    expect(transient.ok).toBe(true);
+    const viewed = await restored.handle({
+      type: "diagnostics_report",
+      reportId: transient.reportId,
+    });
+    expect(viewed.ok).toBe(true);
+    expect(viewed.state.reports).toHaveLength(20);
+    const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+    expect(bytes(drafts)).toBeLessThanOrEqual(1_048_576);
+    expect(bytes([...drafts, { owner, report: viewed.report }])).toBeGreaterThan(1_048_576);
+    const saved = (f.session[DIAGNOSTIC_DRAFTS_KEY] as { drafts: unknown[] }).drafts;
+    expect(saved).toHaveLength(19);
+    expect(bytes(saved)).toBeLessThanOrEqual(1_048_576);
+  });
+
+  it.each(["refused", "pending"] as const)(
+    "withdraws automatic consent while session storage is %s",
+    async (failure) => {
+      const f = fixture();
+      expect((await f.send({ type: "diagnostics_set_auto", enabled: true })).ok).toBe(true);
+      f.fetcher.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+      f.service.record("connect", { ok: false, commandError: "unknown_error" });
+      await f.settle();
+      const report = f.service.state().reports[0]!;
+      expect(report).toMatchObject({ status: "pending", attempts: 1 });
+      const restored = f.restart();
+      const read = f.storage.session.get.getMockImplementation()!;
+      const gate = deferred<undefined>();
+      const blocked = deferred<undefined>();
+      f.storage.session.get.mockImplementationOnce(async (key) => {
+        blocked.resolve(undefined);
+        if (failure === "refused") throw new Error("session");
+        await gate.promise;
+        return read(key);
+      });
+      restored.establishAccount();
+      await f.settle(restored);
+      const loading = restored.handle({ type: "diagnostics_state" });
+      await blocked.promise;
+      const state = restored.state();
+      expect(state.autoReporting).toBe(true);
+      const off = restored.handle({
+        type: "diagnostics_set_auto",
+        enabled: false,
+        workerId: state.workerId,
+        accountEpoch: state.accountEpoch,
+      });
+      expect(restored.delivery.allowsAutomatic(accountA.ownerId)).toBe(false);
+      expect(await off).toMatchObject({ ok: true, state: { autoReporting: false } });
+      gate.resolve(undefined);
+      await loading;
+      f.setNow(report.nextAttemptAt!);
+      await restored.alarm();
+      await f.settle(restored);
+      const next = f.restart();
+      await next.initialize();
+      await f.settle(next);
+      expect(f.fetcher).toHaveBeenCalledOnce();
+      expect(next.state()).toMatchObject({ autoReporting: false, reports: [] });
+    },
+  );
+
+  it("marks the automatic choice unknown while local storage is unreadable", async () => {
+    const f = fixture();
+    expect((await f.send({ type: "diagnostics_set_auto", enabled: true })).ok).toBe(true);
+    await f.settle();
+    const restored = f.restart();
+    const read = f.storage.local.get.getMockImplementation()!;
+    f.storage.local.get.mockRejectedValue(new Error("read"));
+    restored.establishAccount();
+    await f.settle(restored);
+    expect(await restored.handle({ type: "diagnostics_state" })).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { signedIn: true, autoReportingUnavailable: true },
+    });
+    f.storage.local.get.mockImplementation(read);
+    const result = await restored.handle({ type: "diagnostics_state" });
+    expect(result).toMatchObject({ ok: true, state: { autoReporting: true } });
+    expect(result.state.autoReportingUnavailable).toBeUndefined();
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("keeps a rejected draft deletion retryable without losing another report", async () => {
+    const f = fixture();
+    const first = await f.send({ type: "diagnostics_run" });
+    const second = await f.send({ type: "diagnostics_run" });
+    f.storage.session.set.mockRejectedValueOnce(new Error("quota"));
+    const remove = { type: "diagnostics_delete", reportId: first.reportId };
+    const rejected = await f.send(remove);
+    expect(rejected).toMatchObject({ ok: false, error: "storage_unavailable" });
+    expect(rejected.state.reports.map((r) => r.id)).toEqual([first.reportId, second.reportId]);
+    expect((await f.send({ type: "diagnostics_report", reportId: first.reportId })).ok).toBe(true);
+    expect(await f.send(remove)).toMatchObject({ ok: true });
+    const restored = f.restart();
+    await restored.initialize();
+    expect(restored.state().reports).toMatchObject([{ id: second.reportId }]);
+  });
+
   it("waits for the worker's existing startup before deciding the owner of restored history", async () => {
     const f = fixture();
     await f.service.initialize();
@@ -1194,7 +1561,13 @@ describe("diagnostic service worker restart and failed storage", () => {
     expect(viewed.report!.events).toHaveLength(200);
     f.setNow(NOW + 600_001);
     expect(restored.state().historyCount).toBe(0);
-    await restored.handle({ type: "diagnostics_clear_history" });
+    expect(
+      await restored.handle({
+        type: "diagnostics_clear_history",
+        workerId: restored.state().workerId,
+        accountEpoch: restored.state().accountEpoch,
+      }),
+    ).toMatchObject({ ok: true });
     expect((f.session[DIAGNOSTIC_HISTORY_KEY] as { items: unknown[] }).items).toEqual([]);
     expect(f.fetcher).not.toHaveBeenCalled();
   });

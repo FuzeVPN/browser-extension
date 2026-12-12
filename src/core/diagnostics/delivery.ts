@@ -36,13 +36,22 @@ export interface DiagnosticAccount {
   generation: number;
 }
 
+// A credential refresh may delay or replay an upload. The transport must know
+// the same absolute deadline as the delivery queue and track actual dispatch.
+export type DiagnosticFetch = (
+  input: Parameters<typeof fetch>[0],
+  init?: RequestInit,
+  expiresAt?: number,
+  upload?: { dispatched: boolean },
+) => Promise<Response>;
+
 interface DeliveryOptions {
   read(): Promise<unknown>;
   write(value: unknown): Promise<void>;
   getAccount(): DiagnosticAccount | null;
   now(): number;
   random?(): number;
-  fetch?: typeof fetch;
+  fetch?: DiagnosticFetch;
   onChanged(): void;
   schedule(when: number | null): Promise<void>;
   canSendDiagnostics?(): Promise<boolean>;
@@ -83,11 +92,11 @@ interface StoredDelivery {
 
 interface ActiveDelivery {
   key: string;
+  automatic: boolean;
   account: DiagnosticAccount;
   abort: AbortController;
   generation: number;
   permissionRevision: number;
-  attempted: boolean;
   attemptAt: number;
 }
 
@@ -110,6 +119,7 @@ export class DiagnosticDeliveryError extends Error {
 export class DiagnosticDelivery {
   private state: StoredDelivery = { version: 1, accounts: [], reports: [] };
   private initialization: Promise<void> | null = null;
+  private initialized = false;
   private changes: Promise<void> = Promise.resolve();
   private scheduling: Promise<void> = Promise.resolve();
   private scheduleRetry: ReturnType<typeof setTimeout> | undefined;
@@ -121,17 +131,21 @@ export class DiagnosticDelivery {
   private nativeConsentGranted = false;
   private permissionRevision = 0;
   private readonly cancelled = new Set<string>();
-  private readonly automaticDisabled = new Set<string>();
+  private readonly withdrawals = new Map<string, symbol>();
   private readonly observedAccounts = new Map<string, DiagnosticAccount>();
   private readonly rejectedTokens = new Map<string, Set<string>>();
   /** Tokens already compared with the stored digests and found to be none of them. */
   private readonly comparedTokens = new Set<string>();
   private readonly resumeAccounts = new Set<string>();
   private readonly waitingAccounts = new Set<string>();
-  private readonly fetcher: typeof fetch;
+  private readonly fetcher: DiagnosticFetch;
 
   constructor(private readonly options: DeliveryOptions) {
     this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
+  }
+
+  isInitialized(): boolean {
+    return this.initialized;
   }
 
   initialize(): Promise<void> {
@@ -153,12 +167,16 @@ export class DiagnosticDelivery {
         // An interrupted request may already have reached the server. Keep its
         // body and attempt count; only an idempotent retry can establish receipt.
         await this.recoverInterrupted();
+        this.initialized = true;
         this.notify();
         await this.reschedule();
       })();
       this.initialization = pending;
       void pending.catch(() => {
-        if (this.initialization === pending) this.initialization = null;
+        if (this.initialization === pending) {
+          this.initialization = null;
+          this.initialized = false;
+        }
       });
     }
     return this.initialization;
@@ -202,10 +220,12 @@ export class DiagnosticDelivery {
   }
 
   getAuto(ownerId: string): boolean {
-    return (
-      !this.automaticDisabled.has(ownerId) &&
-      this.state.accounts.some((account) => account.ownerId === ownerId && account.automatic)
-    );
+    // The checkbox shows the persisted choice, including after a failed write.
+    return this.state.accounts.some((account) => account.ownerId === ownerId && account.automatic);
+  }
+
+  allowsAutomatic(ownerId: string): boolean {
+    return !this.withdrawals.has(ownerId) && this.getAuto(ownerId);
   }
 
   async setAuto(
@@ -214,50 +234,34 @@ export class DiagnosticDelivery {
     assertContext: () => void = () => undefined,
   ): Promise<void> {
     assertContext();
-    const optedOut = !enabled && !this.automaticDisabled.has(ownerId);
-    const withdrawn: string[] = [];
+    // Suspend immediately, before any storage wait. A failed withdrawal remains
+    // suspended in this worker, but must never look durable in the interface.
+    let withdrawal = this.withdrawals.get(ownerId);
     if (!enabled) {
-      this.automaticDisabled.add(ownerId);
-      for (const entry of this.state.reports) {
-        if (entry.ownerId === ownerId && isQueued(entry) && isAutomatic(entry)) {
-          const target = entryKey(entry);
-          if (!this.cancelled.has(target)) withdrawn.push(target);
-          this.invalidate(target);
-        }
-      }
+      withdrawal = Symbol();
+      this.withdrawals.set(ownerId, withdrawal);
+      if (this.active?.automatic && this.active.account.ownerId === ownerId)
+        this.active.abort.abort();
     }
-    try {
-      await this.initialize();
+    await this.initialize();
+    assertContext();
+    this.requireOwner(ownerId);
+    if (enabled) await this.requireNativeConsent();
+    await this.change(async (next) => {
       assertContext();
       this.requireOwner(ownerId);
       if (enabled) await this.requireNativeConsent();
-      await this.change(async (next) => {
-        assertContext();
-        this.requireOwner(ownerId);
-        if (enabled) await this.requireNativeConsent();
-        assertContext();
-        this.requireOwner(ownerId);
-        settings(next, ownerId).automatic = enabled;
-        if (!enabled)
-          next.reports = next.reports.filter(
-            (entry) => !(entry.ownerId === ownerId && isQueued(entry) && isAutomatic(entry)),
-          );
-      }, assertContext);
-    } catch (error) {
-      if (error instanceof DiagnosticDeliveryError && error.code === "storage_unavailable") {
-        // An opt-out which storage refused exists in this worker's memory only: the next
-        // worker would resume automatic reports. It is not shown as effective, and the
-        // command can be repeated.
-        if (optedOut) this.automaticDisabled.delete(ownerId);
-        for (const target of withdrawn) this.cancelled.delete(target);
-        if (optedOut || withdrawn.length > 0) {
-          this.notify();
-          this.kick();
-        }
-      }
-      throw error;
-    }
-    if (enabled) this.automaticDisabled.delete(ownerId);
+      assertContext();
+      this.requireOwner(ownerId);
+      if (enabled && this.withdrawals.has(ownerId) && this.withdrawals.get(ownerId) !== withdrawal)
+        throw new DiagnosticDeliveryError("consent_required");
+      settings(next, ownerId).automatic = enabled;
+      if (!enabled)
+        next.reports = next.reports.filter(
+          (entry) => !(entry.ownerId === ownerId && isQueued(entry) && isAutomatic(entry)),
+        );
+    }, assertContext);
+    if (this.withdrawals.get(ownerId) === withdrawal) this.withdrawals.delete(ownerId);
     await this.reschedule();
     this.kick();
   }
@@ -296,7 +300,7 @@ export class DiagnosticDelivery {
         throw new DiagnosticDeliveryError("not_found");
       const automatic = prepared.consent.mode === "automatic_opt_in";
       const account = settings(next, ownerId);
-      if (automatic && (!account.automatic || this.automaticDisabled.has(ownerId)))
+      if (automatic && (!account.automatic || this.withdrawals.has(ownerId)))
         throw new DiagnosticDeliveryError("consent_required");
       if (automatic && account.automaticReports.length >= 5)
         throw new DiagnosticDeliveryError("queue_full");
@@ -572,7 +576,6 @@ export class DiagnosticDelivery {
         this.waitingAccounts.has(account.ownerId)
       )
         return;
-      const limits = settings(next, account.ownerId);
       const now = this.options.now();
       // Retention can lapse while native consent is awaited: purge, never claim, expired reports.
       next.reports = next.reports.filter((candidate) => candidate.expiresAt > now);
@@ -582,12 +585,10 @@ export class DiagnosticDelivery {
           candidate.status === "pending" &&
           (candidate.nextAttemptAt ?? now) <= now &&
           !this.cancelled.has(entryKey(candidate)) &&
-          !(
-            isAutomatic(candidate) &&
-            (!limits.automatic || this.automaticDisabled.has(account.ownerId))
-          ),
+          !(isAutomatic(candidate) && !this.allowsAutomatic(account.ownerId)),
       );
       if (!entry) return;
+      const limits = settings(next, account.ownerId);
       if (entry.attempts >= DELAYS.length) {
         entry.status = "failed";
         entry.error = "delivery_failed";
@@ -607,11 +608,11 @@ export class DiagnosticDelivery {
       }
       const active: ActiveDelivery = {
         key: entryKey(entry),
+        automatic: isAutomatic(entry),
         account: { ...account },
         abort: new AbortController(),
         generation: this.generation,
         permissionRevision: this.permissionRevision,
-        attempted: false,
         attemptAt: now,
       };
       this.active = active;
@@ -627,6 +628,8 @@ export class DiagnosticDelivery {
 
   private async deliver(entry: Entry, active: ActiveDelivery): Promise<void> {
     let outcome: Outcome = { kind: "retry" };
+    let attempted = false;
+    const upload = { dispatched: false };
     try {
       // Retention is checked after the last await, in the turn that invokes fetch: the
       // claim write or a consent read may outlast the 24-hour window.
@@ -635,13 +638,16 @@ export class DiagnosticDelivery {
         this.isCurrent(active) &&
         entry.expiresAt > this.options.now()
       ) {
-        active.attempted = true;
+        // A failed credential lookup still needs normal backoff, even if it
+        // never dispatches an upload and therefore owes no HTTP quota.
+        attempted = true;
         outcome = await sendReport(
           this.fetcher,
           entry,
           active.account.token,
           active.abort.signal,
           () => this.options.now(),
+          upload,
         );
       }
     } finally {
@@ -657,7 +663,7 @@ export class DiagnosticDelivery {
       }
       await this.change((next) => {
         const saved = next.reports.find((candidate) => entryKey(candidate) === active.key);
-        if (!active.attempted) {
+        if (!upload.dispatched) {
           // No request left the extension: the claim must not consume the hourly upload
           // quota, even when its report was cancelled or purged on expiry meanwhile.
           const limits = settings(next, entry.ownerId);
@@ -665,7 +671,7 @@ export class DiagnosticDelivery {
           if (reserved >= 0) limits.attempts.splice(reserved, 1);
         }
         if (saved?.status !== "sending" || this.cancelled.has(active.key)) return;
-        if (!active.attempted) {
+        if (!attempted) {
           // Nor an HTTP attempt, e.g. after permission loss while persisting the claim.
           saved.attempts = Math.max(0, saved.attempts - 1);
           saved.status = "pending";
@@ -793,6 +799,14 @@ export class DiagnosticDelivery {
         account.automaticReports = account.automaticReports.filter((at) => at > now - HOUR);
       }
       await update(next);
+      // Old versions recorded even owners who never enabled or sent anything.
+      // Keep only an explicit preference, a report, a refusal or a live quota.
+      next.accounts = next.accounts.filter(
+        (account) =>
+          hasDeliveryState(next, account) ||
+          account.attempts.length ||
+          account.automaticReports.length,
+      );
       // Reserve receipt space so a confirmed upload can always replace pending metadata.
       const receiptReserve = next.reports.filter((entry) => !entry.receipt).length * 512;
       if (byteLength(JSON.stringify(next)) + receiptReserve > MAX_STORAGE_BYTES)
@@ -820,25 +834,41 @@ export class DiagnosticDelivery {
       .catch(() => undefined)
       .then(async () => {
         const account = this.currentAccount();
+        const now = this.options.now();
+        const retryAt = now + SCHEDULE_RETRY_MS;
         let when: number | null = null;
         for (const entry of this.state.reports) {
+          // A failed purge leaves expired entries in memory. Back off rather than
+          // scheduling their past deadlines, but preserve nearer future expiries.
+          if (afterFailure) {
+            const expiry = entry.expiresAt > now ? entry.expiresAt : retryAt;
+            when = Math.min(when ?? retryAt, expiry);
+            continue;
+          }
           const deadline =
             entry.status === "pending" &&
             entry.ownerId === account?.ownerId &&
             this.nativeConsentGranted &&
             !this.waitingAccounts.has(entry.ownerId) &&
-            !(isAutomatic(entry) && !this.getAuto(entry.ownerId)) &&
+            !(isAutomatic(entry) && !this.allowsAutomatic(entry.ownerId)) &&
             !this.cancelled.has(entryKey(entry))
-              ? Math.min(entry.expiresAt, entry.nextAttemptAt ?? this.options.now())
+              ? Math.min(entry.expiresAt, entry.nextAttemptAt ?? now)
               : entry.expiresAt;
           when = when === null ? deadline : Math.min(when, deadline);
         }
-        if (afterFailure && this.state.reports.some(isQueued))
-          when = Math.min(
-            ...this.state.reports.map((entry) => entry.expiresAt),
-            this.options.now() + SCHEDULE_RETRY_MS,
-          );
-        if (when === null) this.clearScheduleRetry();
+        // After the last report was deleted, a quota can be the only reason
+        // to retain its owner. Wake once when that final quota expires.
+        for (const owner of this.state.accounts) {
+          if (hasDeliveryState(this.state, owner)) continue;
+          const last = Math.max(...owner.attempts, ...owner.automaticReports);
+          if (!Number.isFinite(last)) continue;
+          const deadline = afterFailure ? retryAt : last + HOUR;
+          when = when === null ? deadline : Math.min(when, deadline);
+        }
+        // A quota-only purge can wait until the next startup if alarms fail.
+        // Without any reports, never keep the delivery retry loop running.
+        const hasReports = this.state.reports.length > 0;
+        if (!hasReports) this.clearScheduleRetry();
         try {
           await this.options.schedule(when);
           this.clearScheduleRetry();
@@ -846,7 +876,7 @@ export class DiagnosticDelivery {
           // Best effort while this worker lives; initialize() restores durable work
           // after suspension. One timer retries scheduling without bypassing claim's
           // deadlines, account/consent checks, attempt limits or retention.
-          if (when !== null && this.scheduleRetry === undefined)
+          if (hasReports && this.scheduleRetry === undefined)
             this.scheduleRetry = setTimeout(() => {
               this.scheduleRetry = undefined;
               this.kick();
@@ -876,6 +906,15 @@ export class DiagnosticDelivery {
       /* UI observers never control delivery. */
     }
   }
+}
+
+function hasDeliveryState(state: StoredDelivery, account: AccountSettings): boolean {
+  return (
+    account.automatic ||
+    account.sessionRequired ||
+    (account.rejected?.length ?? 0) > 0 ||
+    state.reports.some((entry) => entry.ownerId === account.ownerId)
+  );
 }
 
 function settings(state: StoredDelivery, ownerId: string): AccountSettings {
@@ -1048,11 +1087,12 @@ function decodeStored(value: unknown): StoredDelivery {
 }
 
 async function sendReport(
-  fetcher: typeof fetch,
+  fetcher: DiagnosticFetch,
   entry: Entry,
   token: string,
   signal: AbortSignal,
   now: () => number,
+  upload: { dispatched: boolean },
 ): Promise<Outcome> {
   const abort = new AbortController();
   const cancel = () => abort.abort();
@@ -1071,20 +1111,28 @@ async function sendReport(
     return await Promise.race([
       cancelled,
       (async (): Promise<Outcome> => {
-        const response = await fetcher(ENDPOINT, {
-          method: "POST",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
+        // Plain fetch dispatches immediately. A credential-aware transport
+        // takes over this flag while it waits for the account.
+        upload.dispatched = true;
+        const response = await fetcher(
+          ENDPOINT,
+          {
+            method: "POST",
+            headers: {
+              Accept: "application/json",
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: entry.body,
+            signal: abort.signal,
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
           },
-          body: entry.body,
-          signal: abort.signal,
-          credentials: "omit",
-          cache: "no-store",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-        });
+          entry.expiresAt,
+          upload,
+        );
         observed = response;
         let payload: unknown = null;
         try {

@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 import { installSyntheticWebAuth, assertSyntheticTokenRequest } from "./synthetic-web-auth.mjs";
@@ -59,7 +60,7 @@ async function reply(route, status, body) {
 }
 async function command(page, request) {
   if (request.type === "web_login") await installSyntheticWebAuth(context);
-  return page.evaluate((value) => chrome.runtime.sendMessage(value), request);
+  return sendChromiumCommand(page, request);
 }
 async function snapshot(page) {
   return (await command(page, { type: "get_snapshot" })).snapshot;
@@ -121,7 +122,7 @@ try {
         manifest_version: 3,
         name: "Proxy rival (validation fixture)",
         version: "1.0.0",
-        permissions: ["proxy"],
+        permissions: ["proxy", "privacy"],
         background: { service_worker: "worker.js" },
       },
       null,
@@ -358,6 +359,38 @@ try {
   });
 
   assert.equal((await command(page, { type: "disconnect" })).ok, true);
+
+  // The other extension now holds only WebRTC. No protection was requested, so a
+  // refused change must not leave the browser behind a transaction guard.
+  await rivalPage.evaluate(() =>
+    chrome.privacy.network.webRTCIPHandlingPolicy.set({
+      scope: "regular",
+      value: "disable_non_proxied_udp",
+    }),
+  );
+  await waitForRead(
+    () =>
+      page.evaluate(
+        async () => (await chrome.privacy.network.webRTCIPHandlingPolicy.get({})).levelOfControl,
+      ),
+    (level) => level === "controlled_by_other_extensions",
+    { message: "the rival holds WebRTC" },
+  );
+  const before = (await snapshot(page)).siteExclusions;
+  const change = await command(page, {
+    type: "update_site_exclusions",
+    expectedRevision: before.saved.revision,
+    enabled: true,
+    entries: [{ domain: "excluded.example.com", includeSubdomains: true }],
+  });
+  assert.equal(change.ok, false);
+  assert.equal(change.commandError, "webrtc_control_unavailable");
+  assert.deepEqual(change.snapshot.siteExclusions, before);
+  assert.equal(change.snapshot.blockingScope, "none");
+  assert.equal(await controlLevel(page), "controllable_by_this_extension");
+  assert.deepEqual(await blockingRules(page), []);
+  record("A rival holding WebRTC prevents an exclusion change without blocking the browser");
+
   assert.deepEqual(report.pageErrors, []);
   record("The conflict and its recovery finish without an error reported by the popup");
   report.completed = true;

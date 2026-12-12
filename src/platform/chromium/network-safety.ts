@@ -361,7 +361,7 @@ export class PlatformNetworkSafetyService implements NetworkSafetyService {
     }
   }
 
-  async verifyAllowance(killSwitchEnabled: boolean): Promise<boolean> {
+  async verifyAllowance(killSwitchEnabled: boolean, webRtcRequired = false): Promise<boolean> {
     try {
       // A guard of this worker, or the rules of one an earlier worker left, forbid it.
       if (this.exclusionGuard !== null) return false;
@@ -381,7 +381,12 @@ export class PlatformNetworkSafetyService implements NetworkSafetyService {
         return false;
       // The same statement allow() requires, which also refuses any foreign allowance.
       const status = await this.inspect();
-      return status.filterActive && status.blockingScope === "none" && !status.trafficBlocked;
+      return (
+        status.filterActive &&
+        status.blockingScope === "none" &&
+        !status.trafficBlocked &&
+        (!webRtcRequired || status.webRtcProtected)
+      );
     } catch {
       return false;
     }
@@ -424,22 +429,35 @@ export class PlatformNetworkSafetyService implements NetworkSafetyService {
     }
   }
 
+  assertExclusionControl(): Promise<void> {
+    return this.assertWebRtcControl();
+  }
+
+  private async assertWebRtcControl(): Promise<void> {
+    try {
+      const setting = chrome.privacy.network.webRTCIPHandlingPolicy;
+      const before = await Promise.all(
+        (await protectedBrowserContexts()).map((incognito) => setting.get({ incognito })),
+      );
+      if (
+        before.every(
+          ({ levelOfControl }) =>
+            levelOfControl === "controllable_by_this_extension" ||
+            levelOfControl === "controlled_by_this_extension",
+        )
+      )
+        return;
+    } catch {
+      // An unreadable control cannot be relied on for a new transaction.
+    }
+    throw new SafetyError("webrtc_control_unavailable");
+  }
+
   async setWebRtc(enabled: boolean): Promise<void> {
     try {
       const setting = chrome.privacy.network.webRTCIPHandlingPolicy;
       if (enabled) {
-        const before = await Promise.all(
-          (await protectedBrowserContexts()).map((incognito) => setting.get({ incognito })),
-        );
-        if (
-          before.some(
-            (result) =>
-              result.levelOfControl !== "controllable_by_this_extension" &&
-              result.levelOfControl !== "controlled_by_this_extension",
-          )
-        ) {
-          throw new SafetyError("webrtc_control_unavailable");
-        }
+        await this.assertWebRtcControl();
         await setting.set({ scope: "regular", value: WEBRTC_POLICY });
       } else {
         await setting.clear({ scope: "regular" });

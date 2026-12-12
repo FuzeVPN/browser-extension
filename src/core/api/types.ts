@@ -83,6 +83,8 @@ export interface Device {
 export interface DeviceList {
   limit: number;
   devices: Device[];
+  /** Rows omitted from display can still identify a device. Null means its ID was unreadable. */
+  omittedDeviceIds?: (string | null)[];
 }
 
 /** The ad blocker of an account: its own choice, and whether the service applies it. */
@@ -130,12 +132,12 @@ function dateString(value: unknown): value is string {
 
 export function decodeAuthSession(value: unknown): AuthSession | null {
   const data = object(value);
-  if (!data || !nonEmptyString(data.access_token) || !dateString(data.expires_at)) return null;
+  if (!data || !bearerToken(data.access_token) || !dateString(data.expires_at)) return null;
   return { accessToken: data.access_token, expiresAt: data.expires_at };
 }
 
 /** Opaque to the extension, but each token must fit an Authorization header. */
-function bearerToken(value: unknown): value is string {
+export function bearerToken(value: unknown): value is string {
   return string(value) && /^[\x21-\x7e]{1,512}$/.test(value);
 }
 
@@ -300,20 +302,24 @@ export function decodeDeviceList(value: unknown): DeviceList | null {
   if (!root || !Number.isSafeInteger(root.limit) || (root.limit as number) < 1) return null;
   if (!Array.isArray(root.devices)) return null;
   const devices: Device[] = [];
+  const omittedDeviceIds: (string | null)[] = [];
   const identifiers = new Set<string>();
   for (const item of root.devices) {
     const data = object(item);
-    // As for the locations: an entry which cannot be read is left out, so that the
-    // other devices can still be seen and removed.
+    if (!data || !nonEmptyString(data.device_id)) {
+      omittedDeviceIds.push(null);
+      continue;
+    }
+    // Keep the remaining devices manageable even if one row cannot be displayed.
     if (
-      !data ||
-      !nonEmptyString(data.device_id) ||
       !string(data.name) ||
       !string(data.kind) ||
       !dateString(data.created_at) ||
       !Array.isArray(data.profiles)
-    )
+    ) {
+      omittedDeviceIds.push(data.device_id);
       continue;
+    }
     if (identifiers.has(data.device_id)) return null;
     identifiers.add(data.device_id);
     const profiles: DeviceProfile[] = [];
@@ -344,7 +350,11 @@ export function decodeDeviceList(value: unknown): DeviceList | null {
       createdAt: data.created_at,
     });
   }
-  return { limit: root.limit as number, devices };
+  return {
+    limit: root.limit as number,
+    devices,
+    ...(omittedDeviceIds.length ? { omittedDeviceIds } : {}),
+  };
 }
 
 export function decodeApiError(value: unknown): ApiErrorPayload | null {

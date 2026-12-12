@@ -25,7 +25,7 @@ export function inspectPublicPath(name) {
   if (/^docs\/(?:GITHUB_PUBLICATION|PUBLICATION_CHROMIUM|PRODUCTION-TESTS)(?:[./]|$)/i.test(name))
     findings.push("internal_documentation");
   if (
-    /(?:^|\/)(?:COMPTE_TEST_PRIVE[^/]*|\.npmrc|\.pypirc)$/i.test(name) ||
+    /(?:^|\/)(?:COMPTE_TEST_PRIVE[^/]*|\.npmrc|\.pypirc|Thumbs\.db|\.DS_Store)$/i.test(name) ||
     /(?:^|\/)\.env(?:\.|$)/i.test(name) ||
     /\.(?:zip|xpi|crx|sha256|bundle|pem|key|pfx|p12|log|har|sqlite|sqlite3)$/i.test(name)
   )
@@ -73,10 +73,12 @@ function entries(output, stage) {
     });
 }
 
-function readBlobs(root, hashes) {
-  if (!hashes.size) return new Map();
-  const output = git(root, ["cat-file", "--batch"], { input: [...hashes].join("\n") + "\n" });
-  const blobs = new Map();
+function* readBlobBatch(root, hashes, expectedBytes) {
+  const output = git(root, ["cat-file", "--batch"], {
+    input: [...hashes].join("\n") + "\n",
+    maxBuffer: expectedBytes + 1024,
+  });
+  if (output.length !== expectedBytes) throw new Error("Incomplete Git blob inventory");
   let cursor = 0;
   while (cursor < output.length) {
     const end = output.indexOf(10, cursor);
@@ -85,17 +87,47 @@ function readBlobs(root, hashes) {
     const size = Number(sizeText);
     if (
       type !== "blob" ||
-      !hashes.has(hash) ||
+      !hashes.delete(hash) ||
       !Number.isSafeInteger(size) ||
       size < 0 ||
       end + size + 2 > output.length
     )
       throw new Error("Invalid Git blob inventory");
-    blobs.set(hash, output.subarray(end + 1, end + 1 + size));
+    yield [hash, output.subarray(end + 1, end + 1 + size)];
     cursor = end + size + 2;
   }
-  if (blobs.size !== hashes.size) throw new Error("Incomplete Git blob inventory");
-  return blobs;
+  if (hashes.size) throw new Error("Incomplete Git blob inventory");
+}
+
+// Bound both the metadata request and the uncompressed contents retained at
+// once. A single large blob gets its own batch, sized using Git's response.
+function* readBlobs(root, hashes) {
+  for (let start = 0; start < hashes.length; start += 4096) {
+    const chunk = hashes.slice(start, start + 4096);
+    const headers = git(root, ["cat-file", "--batch-check"], {
+      input: chunk.join("\n") + "\n",
+    })
+      .toString("ascii")
+      .trimEnd()
+      .split("\n");
+    if (headers.length !== chunk.length) throw new Error("Incomplete Git blob headers");
+    const batch = new Set();
+    let bytes = 0;
+    for (const [index, header] of headers.entries()) {
+      const [hash, type, rawSize] = header.split(" ");
+      const size = Number(rawSize);
+      if (hash !== chunk[index] || type !== "blob" || !Number.isSafeInteger(size) || size < 0)
+        throw new Error("Invalid Git blob metadata");
+      const length = header.length + size + 2;
+      if (bytes && bytes + length > 8 * 1024 * 1024) {
+        yield* readBlobBatch(root, batch, bytes);
+        bytes = 0;
+      }
+      batch.add(hash);
+      bytes += length;
+    }
+    if (bytes) yield* readBlobBatch(root, batch, bytes);
+  }
 }
 
 export function auditPublication(root, { history = false } = {}) {
@@ -123,7 +155,7 @@ export function auditPublication(root, { history = false } = {}) {
       blobs.get(entry.hash).push({ scope, file: entry.name });
     }
   }
-  for (const [hash, bytes] of readBlobs(root, new Set(blobs.keys()))) {
+  for (const [hash, bytes] of readBlobs(root, [...blobs.keys()])) {
     for (const rule of inspectPublicText(bytes.toString("utf8")))
       for (const file of blobs.get(hash)) findings.push({ ...file, rule });
   }

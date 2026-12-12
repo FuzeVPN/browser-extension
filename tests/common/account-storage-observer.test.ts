@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { ExtensionAccountSessionStorage } from "../../src/core/storage/account-session-storage";
+import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
+import { ExtensionSecurityStorage } from "../../src/core/storage/security-storage";
 import { ExtensionStorageService } from "../../src/core/storage/storage";
 import { AUTH, authenticatedState } from "./helpers";
 
@@ -35,6 +37,52 @@ function browserStorage(initial: Record<string, unknown> = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the observer of the stored account", () => {
+  it("writes the target, protection and mode together before confirming the selection", async () => {
+    const f = browserStorage();
+    const stored = vi.fn();
+    const account = new ExtensionStorageService({ stored });
+    const security = new ExtensionSecurityStorage();
+    const select = (selectedLocationId: string, automatic: boolean) =>
+      account.writePersisted(authenticatedState({ selectedLocationId }), (profile) =>
+        security.write({ ...DEFAULT_SECURITY_STATE, selectedLocationId }, (protection) =>
+          browser.storage.local.set({
+            ...profile,
+            ...protection,
+            fuzevpnLocationPreferences: { automatic },
+          }),
+        ),
+      );
+    await select("frankfurt-01", true);
+    expect(f.events).toEqual([
+      "set fuzevpnState,fuzevpnSecurityState,fuzevpnLocationPreferences",
+      "get fuzevpnSecurityState",
+    ]);
+    f.failing.set = true;
+    await expect(select("frankfurt-02", false)).rejects.toThrow("storage unavailable");
+    expect(stored).toHaveBeenCalledExactlyOnceWith(AUTH);
+    for (const key of ["fuzevpnState", "fuzevpnSecurityState"])
+      expect(f.local.get(key)).toMatchObject({ selectedLocationId: "frankfurt-01" });
+    expect(f.local.get("fuzevpnLocationPreferences")).toEqual({ automatic: true });
+  });
+
+  it("only keeps a local device cleanup for a stored account with a profile", async () => {
+    const stored = authenticatedState({ pendingDeviceCleanup: "removed-browser" });
+    const f = browserStorage({ fuzevpnState: stored });
+    const storage = new ExtensionStorageService();
+    expect(await storage.readPersisted()).toMatchObject({
+      pendingDeviceCleanup: "removed-browser",
+    });
+    for (const patch of [
+      { profile: null },
+      { auth: null },
+      { pendingDeviceCleanup: "  " },
+      { pendingDeviceCleanup: [] },
+    ]) {
+      f.local.set("fuzevpnState", { ...stored, ...patch });
+      expect(await storage.readPersisted()).not.toHaveProperty("pendingDeviceCleanup");
+    }
+  });
+
   it("is ready before the account is read, then told which account is stored", async () => {
     const f = browserStorage({ fuzevpnState: authenticatedState() });
     const stored = vi.fn();

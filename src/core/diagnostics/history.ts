@@ -34,9 +34,11 @@ export class DiagnosticHistory {
   ) {}
 
   async initialize(owner: string | null): Promise<void> {
+    // Drop any previous window before reading, even if the read later fails.
+    this.reset(owner);
+    const revision = this.revision;
     const raw = await this.dependencies.read();
-    this.data = { owner, id: crypto.randomUUID(), items: [], losses: [] };
-    this.revision++;
+    if (revision !== this.revision) return;
     if (!raw || typeof raw !== "object") return this.persist();
     const stored = raw as Partial<HistoryData>;
     if (stored.owner !== owner || !Array.isArray(stored.items)) return this.persist();
@@ -66,10 +68,14 @@ export class DiagnosticHistory {
     await this.persist();
   }
 
-  clear(owner: string | null): Promise<void> {
+  reset(owner: string | null): void {
     // A new id durably invalidates derived state whose own purge failed to persist.
     this.data = { owner, id: crypto.randomUUID(), items: [], losses: [] };
     this.revision++;
+  }
+
+  clear(owner: string | null): Promise<void> {
+    this.reset(owner);
     return this.persist();
   }
 

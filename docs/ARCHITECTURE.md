@@ -1,9 +1,25 @@
 # Architecture de la base commune
 
-La version 1.1.5 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.7 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
+
+## Contexte des commandes du popup
+
+Chaque état publié expose un `accountContext` opaque. Il change avec le worker,
+le titulaire ou la génération de connexion au compte, même si le premier titulaire
+revient. Le popup reprend le contexte affiché au moment du clic pour les commandes
+énumérées par `requiresAccountContext` dans `src/core/shared/messages.ts`. Elles
+couvrent la fermeture de session, les modifications des appareils et du bloqueur,
+le renvoi du courriel, les favoris, le choix du lieu et la connexion au VPN.
+
+Le worker refuse un contexte absent ou périmé avant d’effacer un historique, de
+modifier les préférences ou de remplacer une opération. Il renvoie `superseded`
+avec l’état actualisé. Le popup ne rejoue pas le clic sur le compte suivant.
+Si le worker a redémarré et refuse la fermeture de session du même titulaire,
+les réglages restent ouverts pour permettre une nouvelle tentative. L’arrêt
+explicite du VPN reste disponible sans contexte.
 
 ## Frontière entre le cœur et les navigateurs
 
@@ -19,13 +35,18 @@ Leur identité produit réelle, pour les appareils et diagnostics, est lue par l
 
 Le moteur PKCE reste commun. Le lancement natif et le domaine de callback autorisé sont
 propres à chaque plateforme. Un retour expiré, annulé ou remplacé ne crée aucune session.
-Les navigateurs ne permettent ni de fermer ni de retrouver la fenêtre de connexion : le
-popup peut abandonner une tentative qui attend cette fenêtre (message `cancel_web_login`).
-Elle se termine alors comme une fenêtre fermée, et un retour tardif de cette fenêtre est
-ignoré sans échanger son code. Une fois le code reçu, il n'y a plus rien à abandonner.
-Sur Chromium, l'extension referme alors elle-même la fenêtre qu'elle a ouverte : laissée
-ouverte, elle continue de proposer une connexion que plus rien n'attend, et le navigateur
-peut refuser d'ouvrir celle de la tentative suivante à côté d'elle. L'onglet est reconnu
+Le popup peut abandonner la tentative dès la préparation de la langue ou pendant
+l’attente de la fenêtre de connexion (message `cancel_web_login`). Si l’annulation
+précède la déconnexion demandée pour ouvrir la fenêtre, la protection reste en place.
+Un retour tardif de la fenêtre est ignoré sans échanger son code. Dès la réception
+d’un code valide, le contrôleur publie `webLoginFinalizing` et maintient
+`webLoginPending` jusqu’à la fin de la connexion. Le popup, même rouvert, indique
+alors la progression sans proposer d’annulation.
+
+L’API de connexion ne fournit aucune commande pour fermer ou retrouver sa fenêtre.
+En cas d’abandon sur Chromium, l’extension referme elle-même la fenêtre qu’elle a ouverte.
+Si elle reste ouverte, le navigateur peut refuser d’ouvrir celle de la tentative
+suivante à côté d’elle. L'onglet est reconnu
 par l'adresse ouverte et par son `state`, tiré au hasard pour cette seule tentative. Seuls
 les onglets créés pendant la tentative sont regardés, leur adresse n'est que comparée, et
 aucune permission n'est ajoutée. C'est la seule exception, avec la lecture d'un onglet pour
@@ -45,28 +66,30 @@ l'interface. Chromium conserve son proxy fixe, ses règles DNR et la restriction
 aux contextes de confiance. Les deux plateformes conservent les transactions d'exclusion,
 le coupe-circuit, WebRTC, le renouvellement et la restauration.
 
-Un worker qui démarre retire d'abord l'autorisation de trafic, puis ne la rend qu'après
-avoir tout vérifié. Sur Chromium, cette autorisation est restée en place pendant tout le
-sommeil du worker : la retirer au réveil pour la rendre un instant plus tard ne protège rien
-de plus, et fait échouer les requêtes que les pages envoient entre-temps. Au premier
-démarrage d'un worker, le contrôleur lit donc d'abord, sans rien écrire, le compte, la
-session non expirée, les exclusions enregistrées, la configuration du proxy et les règles.
-Si tout est exactement en place, et si la plateforme l'atteste (`verifyAllowance` : les
-règles sont celles que `block()` puis `allow()` laissent, autorisation comprise),
-l'autorisation est conservée, les règles ne sont pas réécrites et aucun état intermédiaire
-n'est publié ; la restauration la confirme ensuite en un seul remplacement. Au moindre
-doute avant de commencer, ou au premier écart pendant la restauration (arrêt explicite,
-compte expiré, récupération d'appareil, configuration à réécrire, erreur), la garde est
-fermée comme elle l'était dès la première instruction, et la suite est inchangée. Une
-restauration ultérieure du même worker ferme toujours la garde d'abord. Firefox atteste de
-la même façon : ses règles doivent être exactement celles qu'une connexion laisse,
-coupe-circuit compris, et son inspection doit donner une garde active et ouverte, sans
-connexion spéculative que l'extension ne tiendrait plus désactivée.
+Au réveil du worker, une autorisation de trafic encore valide peut être conservée
+pour éviter une interruption des requêtes en cours. Au premier démarrage d’un
+worker, le contrôleur lit d’abord le compte, la session, les exclusions enregistrées,
+la configuration du proxy et les règles, sans rien écrire. La session doit être
+valide et `verifyAllowance` doit retrouver exactement les règles établies par
+`block()` puis `allow()`. La restauration confirme alors l’état en une seule
+publication, sans réécrire les règles. Firefox vérifie aussi le coupe-circuit,
+l’ouverture de la garde active et la désactivation des connexions spéculatives.
+
+Au premier écart, le contrôleur ferme la garde avant de poursuivre. C’est aussi
+le cas pour toute restauration ultérieure au sein du même worker.
+
+Le contrôle initial partage une échéance de `STARTUP_PREFLIGHT_TIMEOUT_MS` entre
+ses lectures. Après expiration, une réponse tardive ne peut plus poursuivre ce
+contrôle ni remplacer une politique en cours de modification. Si la garde refuse
+de se fermer, le contrôleur conserve le compte et la session, suspend l’utilisation
+des identifiants du proxy et permet une nouvelle tentative de restauration.
 
 Le même principe vaut quand il n'y a rien à protéger. Sans compte, ou sans protection
 demandée, un worker qui trouve tout relâché (ni session, ni règle, ni réglage tenu par
 l'extension, ce que la plateforme atteste par `verifyReleased`) ne repose pas la garde
 pour la retirer aussitôt et ne réécrit rien.
+
+## Modification des exclusions
 
 Un changement des sites exclus est une transaction : elle écrit d'abord un journal en
 attente, pose une garde avec sa route bloquante, puis valide la préférence. Là où cette
@@ -98,12 +121,25 @@ politique. Si l'autorisation de trafic ne peut pas être retirée, si cette gard
 non vérifiée, la déconnexion échoue comme auparavant : le proxy est déjà retiré, la garde et
 le journal en attente restent.
 
-Ces lectures préalables sont bornées par `STARTUP_PREFLIGHT_TIMEOUT_MS` : une lecture qui
-ne répond pas vaut un doute, et l'autorisation ne reste pas en place sans avoir été
-vérifiée. Si la garde refuse de se fermer lorsque l'autorisation conservée est retirée en
-cours de restauration, ce refus est traité comme celui de la première instruction : le
-compte et la session sont gardés, leurs identifiants ne sont plus prêtés, et le démarrage
-suivant répare.
+Les lectures préalables des réglages natifs et des règles d’exclusion ont une
+échéance. Son dépassement interrompt la validation et libère la commande d’arrêt.
+Lorsque le VPN est arrêté, le contrôleur confirme l’enregistrement de
+`fuzevpnTemporaryGuard` avant de poser une garde temporaire. Il retire le marqueur
+après avoir libéré la garde. Un redémarrage entre la validation de la préférence
+et cette libération permet de terminer le nettoyage en gardant le VPN à l’arrêt.
+
+## Arrêt et reprise
+
+`runStop` donne la priorité à l’arrêt explicite du VPN et à la déconnexion du
+compte pendant leur nettoyage local. Les changements de permission et les réglages
+de protection attendent cette étape, puis réévaluent l’état obtenu sans attendre
+la révocation distante du compte. Une erreur de nettoyage conserve le choix
+d’arrêt. Si le serveur a déjà refusé le compte, le nettoyage termine aussi le
+retrait du profil invalidé.
+
+Si une déconnexion échoue avant même que le profil puisse être publié, une
+demande d’état du popup (`get_snapshot`) peut reprendre le nettoyage local.
+Les lectures passives liées aux requêtes réseau ne déclenchent pas cette reprise.
 
 Sur Chromium, une demande d'identifiants du proxy n'est servie qu'à une requête partie par
 une route que l'extension a vérifiée. Ces routes vérifiées sont conservées en stockage de
@@ -113,8 +149,8 @@ des réglages du proxy efface ces routes avant toute autre chose ; cela suppose 
 navigateur signale un changement de réglages avant les événements des requêtes qui le
 suivent. Un stockage de session absent ramène au comportement précédent.
 
-La connexion d'un démarrage est faite après la restauration, et non pendant : les commandes
-et le popup obtiennent l'état restauré sans attendre qu'elle aboutisse (`ready()`). Ce qui
+La connexion de démarrage suit la restauration. Les commandes et le popup
+obtiennent l’état restauré sans attendre la connexion (`ready()`). Ce qui
 a besoin de la session l'attend : la lecture de la session active, la garde des routes de
 Firefox (les onglets que le navigateur restaure ne sont pas refusés pour être arrivés un
 instant trop tôt) et une action sur un emplacement tant qu'aucun catalogue n'est connu.
@@ -140,15 +176,34 @@ demandée, la reconnexion est faite aussitôt, après le retrait de la session e
 pose de la garde, sans attendre le premier délai de reprise ni l'entamer. Son alarme reste
 posée pour un worker qui s'arrêterait avant. Si cette reconnexion échoue, les délais
 habituels s'appliquent. Une création sans réponse, un blocage de capacité ou un délai
-imposé par le serveur gardent leur propre échéance.
+imposé par le serveur gardent leur propre échéance. Si la session expire pendant
+la restauration, le contrôleur la retire lui-même et confie la reconnexion à la
+fin du démarrage, sous réserve d’une demande d’arrêt plus récente.
+
+Le statut `blocked` est déduit à la lecture de l’état publié. Le statut enregistré
+reste intact. L’indication disparaît dès que la garde du trafic est relâchée.
+`retryAfterSeconds` indique le délai restant depuis sa réception.
+
+## Emplacements et appareils
 
 `locationsStatus` et `locationsError` font partie du modèle partagé. L'interface différencie
 un chargement ou une erreur d'un catalogue chargé réellement vide. La suppression d'un
 appareil ne peut pas publier une réponse obsolète dans un compte remplacé.
 
-Le statut `blocked` est déduit à la lecture de l'état publié, sans remplacer le statut
-enregistré : il disparaît dès que la garde du trafic est relâchée. `retryAfterSeconds`
-indique le délai restant depuis sa réception, et non le délai reçu à l'origine.
+Pour une sélection manuelle ou automatique, `commitLocationSelection` regroupe le
+mode, la destination et l’état de protection dans une seule écriture locale.
+Si la vérification échoue après l’écriture, le contrôleur tente de rétablir les
+valeurs précédentes avant de traiter le choix suivant. La fin d’une ancienne
+sélection ne peut pas restaurer un compte déconnecté entre-temps.
+
+Chaque ouverture du sélecteur possède sa propre génération (`locationDialogEpoch`).
+Une publication qui confirme le choix automatique peut fermer le dialogue initial
+si la réponse directe s’est perdue. Une réponse de l’ouverture précédente ne
+ferme pas un dialogue rouvert et ne change ni sa recherche ni son erreur.
+
+La cause de suspension pour limite d’appareils survit au redémarrage. Libérer
+une place permet la reprise si la protection reste demandée, même après un premier
+échec de suppression.
 
 ## Compatibilité des données
 
@@ -156,6 +211,18 @@ Les clés existantes `fuzevpnState`, `fuzevpnProxySession`, `fuzevpnSecurityStat
 `fuzevpnLanguage`, les exclusions et leurs journaux, les favoris et la base IndexedDB
 `fuzevpn-device-identity` sont conservés. Les identifiants du proxy restent en stockage de
 session. Aucun profil, jeton ou clé d'appareil n'est importé depuis une autre identité.
+
+Quand le serveur confirme la suppression du navigateur, sa ligne disparaît aussitôt.
+Si IndexedDB refuse l'effacement, le champ facultatif `pendingDeviceCleanup` de
+`fuzevpnState` retient l'identifiant supprimé pour ce compte. La prochaine lecture des
+appareils ou tentative de connexion reprend le nettoyage local sans répéter la suppression
+distante. Elle conserve toute identité de remplacement. Une correction du titulaire du
+profil invalide le marqueur, la liste et les lectures en cours.
+
+Une ligne d'appareil illisible ne suffit pas à conclure que le navigateur est absent.
+La vérification après un refus `not_found` examine aussi les identifiants des lignes
+masquées et conserve l'identité si un identifiant manque. Après inscription, une liste déjà
+chargée compte aussitôt le navigateur inscrit et ignore les lectures antérieures.
 
 `fuzevpnSecurityState` peut aussi porter trois champs facultatifs liés aux reprises :
 `retryCause`, `backoffLevel` (le palier atteint) et `connectedSince` (le début de la
@@ -167,10 +234,10 @@ worker au suivant.
 Deux ajouts restent compatibles avec les données existantes. `fuzevpnSecurityState` peut
 porter un champ facultatif `suspensionCause` (abonnement, vérification de l'e-mail ou
 limite d'appareils) : la cause d'une protection suspendue reste affichée après un
-redémarrage du worker. La clé `fuzevpnTemporaryGuard` indique que la garde du trafic a été
-posée pour des données illisibles au démarrage, et non pour une protection demandée : le
-worker suivant la relâche au lieu de se connecter. Cette clé est distincte parce qu'un
-démarrage aux données illisibles n'écrit ni le compte ni l'état de sécurité.
+redémarrage du worker. Outre les modifications d’exclusions hors connexion, la
+clé `fuzevpnTemporaryGuard` identifie une garde temporaire posée face à des données
+illisibles au démarrage. Sa clé distincte permet de conserver cette information
+sans réécrire le compte ni l’état de sécurité illisibles.
 
 `fuzevpnSecurityState` peut aussi porter un champ facultatif `proxyCreationUncertainUntil` :
 l'heure à laquelle une création de session restée sans réponse cesse de suspendre les
@@ -204,37 +271,38 @@ Une alarme de renouvellement peut être remise en retard, après une veille par 
 worker dont la restauration a déjà remplacé la session expirée. Elle ne renouvelle pas la
 session créée depuis sa remise, qui a son propre renouvellement.
 
-Les sites exclus et les préférences d'emplacement (favoris, récents, choix automatique)
-restent dans le profil du navigateur après une fermeture de compte ou la fin d'une session,
-pour que le même compte les retrouve. Ils appartiennent au compte qui les a définis : la clé
-`fuzevpnPreferenceOwner` en conserve une empreinte SHA-256, jamais l'identifiant lui-même.
-Lorsqu'un autre compte se connecte sur le même profil, ces préférences reviennent à leurs
-valeurs par défaut avant que la nouvelle empreinte ne soit écrite ; il n'hérite donc ni des
-destinations qui contournent le VPN, ni des emplacements utilisés par le compte précédent.
-La nouvelle empreinte est enregistrée avant toute remise à zéro, avec ce qui reste à
-remettre à zéro ; chaque étape est rayée une fois faite. Une remise à zéro interrompue ou
-en échec reprend donc où elle s'est arrêtée, dans ce worker après trente secondes ou dans
-le suivant, sans effacer une seconde fois ce que le nouveau compte a choisi entre-temps.
-Aucune étape ne se fie à un compteur de modifications, qu'une tentative échouée de la remise
-à zéro fait avancer comme un choix du nouveau compte. Pour les exclusions, ce qui reste à
-faire porte une empreinte du contenu laissé par le compte précédent : elles sont remises à
-zéro tant que leur contenu, une fois stable, est exactement celui-là, et laissées intactes
-dès qu'il diffère. Tant qu'une modification des exclusions n'est pas appliquée ou annulée,
-rien n'est décidé : ni remise à zéro, ni abandon, ni changement de propriétaire. Pour les
-emplacements, chaque remise à zéro porte un nom, que les préférences conservent (champ
-facultatif `reset`) : redemandée après avoir été faite, elle ne refait rien.
-Sans empreinte enregistrée, par exemple après une mise à jour, rien n'est effacé : le
-compte présent devient le propriétaire. L'emplacement sélectionné en dernier, conservé
-avec l'état de sécurité, n'est pas concerné.
+Les sites exclus et les préférences d’emplacement (favoris, récents, choix automatique)
+restent dans le profil du navigateur après la déconnexion pour que le même compte
+les retrouve. La clé `fuzevpnPreferenceOwner` contient une empreinte SHA-256 de
+l’identifiant du titulaire.
+
+Lorsqu’un autre compte se connecte sur le même profil, le contrôleur enregistre
+la nouvelle empreinte avec les étapes de remise à zéro à effectuer. Il retire
+chaque étape terminée. Après une interruption, seules les étapes restantes
+reprennent. Deux mécanismes préservent les modifications du nouveau titulaire.
+
+- Les exclusions doivent être stabilisées. Le contrôleur ne les réinitialise que
+  si leur empreinte correspond toujours au contenu laissé par le compte précédent.
+- Le champ facultatif `reset` des préférences d’emplacement identifie la dernière
+  remise à zéro effectuée. Reprendre cette même étape laisse les choix récents intacts.
+
+Sans empreinte enregistrée, par exemple après une mise à jour, le compte présent
+devient propriétaire sans effacement. Le dernier emplacement sélectionné, conservé
+avec l’état de sécurité, reste indépendant de cette remise à zéro.
+
+Les lectures des préférences et du cache de compte ont une échéance d’une seconde.
+Si le propriétaire des préférences reste illisible, le contrôleur peut annoncer
+`profileRetryAt`. Un popup visible peut alors redemander le profil au bout de
+trente secondes. Un délai plus long imposé par le serveur reste prioritaire.
 
 La clé `fuzevpnAccountCache`, en stockage de session, conserve le catalogue tel que l'API
 l'a renvoyé en dernier et l'heure du dernier rechargement complet du compte (profil,
 abonnement et catalogue). Un worker qui démarre affiche ce catalogue aussitôt, et ne relit
 pas le compte auprès de l'API si ce rechargement date de moins de
-`ACCOUNT_REFRESH_INTERVAL_MS` (une heure). L'ouverture du popup recharge le compte quel que
-soit cet âge, et une connexion relit elle-même l'abonnement et le catalogue : ce délai ne
-borne que ce que personne ne regarde. Le renouvellement de la session de compte n'en
-dépend pas. L'enregistrement désigne son compte par la même empreinte SHA-256 que
+`ACCOUNT_REFRESH_INTERVAL_MS` (une heure). L’actualisation initiale du popup, la
+relecture de l’abonnement et du catalogue à la connexion et le renouvellement de
+la session de compte restent indépendants de ce délai.
+L'enregistrement désigne son compte par la même empreinte SHA-256 que
 `fuzevpnPreferenceOwner` et n'est jamais rendu à un autre compte ; il est retiré à la
 fermeture du compte et disparaît avec la session du navigateur, dont le premier worker
 relit donc toujours l'API. Un cache absent, illisible ou invalide revient au comportement
@@ -245,12 +313,15 @@ déconnexion ou d'une fermeture de session explicite, une fois le nettoyage inco
 enregistré durablement ; une simple erreur de lecture ne le remplace jamais.
 
 La clé `fuzevpnVpnAddresses` conserve, par emplacement, la dernière adresse IPv4 mesurée
-à travers le VPN. Elle est affichée dès la reconnexion à cet emplacement, pendant que la
-mesure de la nouvelle route s'effectue. Elle n'est jamais enregistrée ni exportée comme
-une mesure, une mesure qui échoue l'efface, et elle ne contient ni adresse personnelle ni
-IPv6. Elle est liée à l'emplacement et non au compte : une déconnexion du compte ne
-l'efface pas. Une adresse de plus de trente jours est retirée de la clé dès la lecture
-suivante par le worker. La notice de confidentialité embarquée décrit cette conservation
+à travers le VPN. Sa lecture en arrière-plan ne retarde ni le popup ni une nouvelle
+mesure. Une adresse retrouvée peut compléter l’affichage du lieu courant tant
+qu’aucune mesure n’a commencé. Chaque confirmation actualise l’ordre de conservation
+en mémoire, même lorsque l’écriture est différée. L’adresse mémorisée n’est jamais
+exportée comme une mesure. Une mesure qui échoue efface l’adresse affichée.
+Ce cache ne contient ni adresse personnelle ni IPv6. Il est lié à l’emplacement
+et reste disponible après une déconnexion du compte. Une adresse de plus de
+trente jours est retirée de la clé dès la lecture suivante par le worker.
+La notice de confidentialité embarquée décrit cette conservation
 dans les soixante-dix langues.
 
 ## Sessions de compte renouvelables
@@ -275,10 +346,15 @@ classique continue et la conversion est redemandée un jour plus tard.
 
 Une conversion dont la réponse s'est perdue reste en attente, même si une répétition
 reçoit `404` ou `400` : pendant un déploiement, cette réponse peut venir d'une seule
-instance du serveur. Si le serveur donne encore cette réponse un jour plus tard, sans en
-avoir donné d'autre entre-temps, un refus du jeton de connexion met alors fin au compte,
-et l'extension demande au serveur de terminer la session que la conversion a pu y
-laisser.
+instance du serveur. Si ces réponses persistent au moins un jour sans réponse
+différente, le contrôleur peut interroger le profil pour vérifier le jeton,
+y compris après l’ancienne échéance. Un refus confirmé met fin au compte et
+l’extension demande au serveur de terminer la session que la conversion a pu
+laisser. Une vérification interrompue ou incertaine garde la conversion en attente.
+
+La lecture initiale et la relecture préalable à l’écriture de l’état des sessions
+expirent chacune au bout d’une seconde. Si la relecture échoue, l’écriture est
+abandonnée pour préserver les données que le worker n’a pas pu lire.
 
 La clé `fuzevpnAccountSessions` contient ces jetons et la demande en attente. Elle ne
 conserve que la session du compte présent dans `fuzevpnState` : celle d'un compte qui
@@ -289,7 +365,20 @@ l'état publié, ni dans les journaux, ni dans les rapports de diagnostic. Une v
 antérieure de l'extension ne sait pas utiliser une session convertie : elle demande une
 nouvelle connexion.
 
-## Envoi des diagnostics après un refus de session
+## Consentement et envoi des diagnostics
+
+L’envoi manuel, la modification du consentement automatique et l’effacement
+de l’historique utilisent leur propre contexte `workerId` et `accountEpoch`.
+Un effacement invalide les opérations susceptibles de reprendre les anciens
+événements. Le retrait du consentement reste recevable après cet effacement
+tant que le titulaire et le worker sont les mêmes. Si le choix enregistré est
+illisible, le popup et la page de diagnostic affichent une case indéterminée.
+Le retrait suspend les envois automatiques sans attendre la lecture de l’historique.
+
+Une tentative qui expire avant le départ de la requête HTTP libère sa place
+dans le quota horaire. Le délai de reprise reste applicable. Si une purge échoue,
+la prochaine tentative de purge est reportée d’une minute, sans retarder les
+échéances plus proches des autres rapports.
 
 Un rapport refusé par le serveur avec `401` attend une autre session de son compte, et
 retient les rapports suivants de ce compte. L'état des envois (`fuzevpnDiagnosticDelivery`)
@@ -316,8 +405,29 @@ celui-ci est conservé. Dans une liste reçue de l'API, une entrée illisible es
 la liste est gardée ; deux entrées de même identifiant font toujours rejeter la réponse. Un
 champ inconnu dans un accusé de réception est ignoré.
 
-Le délai qu'un fournisseur d'adresse IP impose (`429`) vaut pour l'adresse qui l'a reçu :
-celle d'un emplacement VPN, ou celle de l'utilisateur. Il est plafonné à dix minutes.
+Un changement de titulaire réinitialise immédiatement les événements et les
+incidents en mémoire. Les lectures lancées pour l’ancien compte ne peuvent plus
+les rétablir. La restauration du journal de connexion est limitée à une seconde.
+Chaque groupe de lectures natives du diagnostic dispose de deux secondes et
+conserve les résultats déjà disponibles.
+
+Après une panne de lecture du stockage de session, le service fusionne les
+brouillons retrouvés avec ceux préparés depuis la panne avant de les enregistrer.
+Si le lot retrouvé laisse trop peu de place, les brouillons excédentaires déjà
+acceptés restent exportables en mémoire par leur titulaire jusqu’à leur retrait,
+leur expiration ou l’arrêt du worker.
+
+L’effacement explicite de l’historique attend jusqu’à cinq secondes la confirmation
+des écritures des deux journaux. Faute de confirmation, `historyClearPending`
+signale qu’il faut pouvoir réessayer même si les compteurs affichent zéro.
+Une lecture automatique ne masque pas un refus de suppression. Si un brouillon
+réapparaît après un refus, la page le sélectionne à nouveau. L’export du journal
+expire au bout de quinze secondes et ignore une éventuelle réponse tardive.
+
+Le délai imposé par une réponse `429` à une mesure IP s’applique au fournisseur
+et à la route concernés (connexion directe ou emplacement VPN). Il est plafonné
+à dix minutes et mesuré avec une horloge monotone pour résister aux changements
+d’heure.
 
 ## Interface du popup
 
@@ -341,6 +451,17 @@ réponse, ou si la première lecture échoue, il montre l'échec et un bouton «
 relit l'état, sans l'accueil ni le formulaire de connexion : rien ne dit alors que personne
 n'est connecté. Après un échec de communication, ce bouton relit toujours l'état avant de
 demander quoi que ce soit au worker.
+
+Un changement de langue ne confirme jamais le compte. L’actualisation initiale
+reste due après un échec de communication ou une publication sans profil pendant
+la lecture initiale. À la reprise, elle ne part qu’une fois, si le compte est
+présent et qu’aucune opération prioritaire ne l’empêche.
+
+L’état du compte et de la protection s’affiche immédiatement avec les traductions
+disponibles. Le chargement du catalogue dispose de 1,5 seconde. Si une connexion
+web exige de couper la protection, un clic pendant la traduction de l’avertissement
+est ignoré. Une nouvelle action est nécessaire après l’affichage de la traduction
+ou la confirmation du texte de repli.
 
 Un navigateur donne au popup 600 px au plus, et moins lorsque la page est zoomée ou
 l'écran petit. Rien ne l'indique à la page : elle constate que sa fenêtre a cessé de

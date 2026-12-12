@@ -50,6 +50,10 @@ describe("diagnostic UI contract", () => {
   it.each([
     { version: 0 },
     { revision: -1 },
+    { ownerEpoch: -1 },
+    { ownerEpoch: Number.MAX_SAFE_INTEGER + 1 },
+    { historyClearPending: 1 },
+    { autoReportingUnavailable: "yes" },
     { historyCount: 201 },
     { connectionHistoryCount: 201 },
     { connectionHistoryCount: -1 },
@@ -87,6 +91,107 @@ describe("diagnostic UI contract", () => {
 
 describe("diagnostic UI communication", () => {
   afterEach(() => vi.useRealTimers());
+  it.each([true, false])(
+    "clears history only for the displayed context (signed in %s)",
+    async (signedIn) => {
+      const displayed = state({ signedIn, accountEpoch: 5, ownerEpoch: 3 });
+      const next = state({ signedIn, accountEpoch: 6, ownerEpoch: 6, revision: 2 });
+      const send = vi.fn(async () => ({
+        diagnosticsVersion: 1,
+        ok: false,
+        error: "invalid_report",
+        state: next,
+      }));
+      const client = new DiagnosticConnection(() => undefined, send);
+      client.receive({ type: "diagnostics_changed", state: displayed });
+      await client.request({ type: "diagnostics_clear_history" });
+      expect(send).toHaveBeenCalledExactlyOnceWith({
+        type: "diagnostics_clear_history",
+        workerId: displayed.workerId,
+        accountEpoch: 5,
+      });
+      expect(client.state).toEqual(next);
+      expect(client.error).toBe("invalid_report");
+    },
+  );
+
+  it("does not clear local history without a worker epoch", async () => {
+    const send = vi.fn();
+    const client = new DiagnosticConnection(() => undefined, send);
+    client.receive({ type: "diagnostics_changed", state: state() });
+    expect(await client.request({ type: "diagnostics_clear_history" })).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each(["removed", "refreshed"])(
+    "keeps the page usable after a superseded automatic read fails (%s)",
+    async (mode) => {
+      const first = deferred();
+      const fresh = state({ revision: 2, ...(mode === "removed" ? { reports: [] } : {}) });
+      const send = vi
+        .fn<() => Promise<unknown>>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce({ diagnosticsVersion: 1, ok: true, state: fresh });
+      const client = new DiagnosticConnection(() => undefined, send);
+      client.receive({ type: "diagnostics_changed", state: state() });
+      const pending = client.refresh({ type: "diagnostics_report", reportId: id });
+      if (mode === "removed") client.receive({ type: "diagnostics_changed", state: fresh });
+      else await client.refresh({ type: "diagnostics_state" });
+      first.resolve(undefined);
+      expect(await pending).toBeNull();
+      expect(client.available).toBe(true);
+      expect(client.error).toBe(null);
+      expect(client.state).toEqual(fresh);
+    },
+  );
+
+  it.each([true, false])(
+    "retains a failed withdrawal after history changes only for the same owner (%s)",
+    async (sameOwner) => {
+      const wait = deferred();
+      const client = new DiagnosticConnection(
+        () => undefined,
+        () => wait.promise,
+      );
+      const starting = state({
+        signedIn: true,
+        accountEpoch: 1,
+        ownerEpoch: 1,
+        autoReporting: true,
+      });
+      client.receive({ type: "diagnostics_changed", state: starting });
+      const request = client.request({ type: "diagnostics_set_auto", enabled: false });
+      const current = { ...starting, accountEpoch: 2, ownerEpoch: sameOwner ? 1 : 2, revision: 3 };
+      client.receive({ type: "diagnostics_changed", state: current });
+      wait.resolve({
+        diagnosticsVersion: 1,
+        ok: false,
+        error: "storage_unavailable",
+        state: { ...starting, revision: 2 },
+      });
+      await request;
+      expect(client.error).toBe(sameOwner ? "storage_unavailable" : null);
+      expect(client.state).toEqual(current);
+    },
+  );
+
+  it("still invalidates a native grant across a history reset for the same owner", async () => {
+    const send = vi.fn();
+    const client = new DiagnosticConnection(() => undefined, send);
+    const prior = state({ signedIn: true, accountEpoch: 1, ownerEpoch: 1 });
+    client.receive({ type: "diagnostics_changed", state: prior });
+    const pending = client.requestWithDataConsent(
+      { type: "diagnostics_set_auto", enabled: true },
+      async () => true,
+    );
+    client.receive({
+      type: "diagnostics_changed",
+      state: { ...prior, revision: 2, accountEpoch: 2 },
+    });
+    expect(await pending).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("disables only diagnostic controls for a historical worker response", async () => {
     const changed = vi.fn();
     const client = new DiagnosticConnection(changed, async () => ({

@@ -11,6 +11,8 @@ export class SafetyError extends Error {
 }
 
 export interface NetworkSafetyService {
+  /** Read the privacy controls needed for a new exclusion transaction before journaling it. */
+  assertExclusionControl?(): Promise<void>;
   /** Reject rules Firefox cannot compile before committing a policy journal. */
   validateExclusions?(entries: SiteExclusion[]): Promise<void>;
   /** Set the expected policy before block/allow/inspect. Does not write Firefox settings. */
@@ -23,7 +25,7 @@ export interface NetworkSafetyService {
    * allowance included: nothing would be rewritten. Reads only, and never throws. A
    * platform which cannot attest it leaves this out: its guard is closed at every start.
    */
-  verifyAllowance?(killSwitchEnabled: boolean): Promise<boolean>;
+  verifyAllowance?(killSwitchEnabled: boolean, webRtcRequired: boolean): Promise<boolean>;
   /**
    * Whether nothing of this extension is in place: no rule of its own in either store,
    * and no privacy setting under its control. release() would then change nothing.

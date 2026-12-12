@@ -54,7 +54,8 @@ export class NetworkObserver {
   private routeKey: string | null = null;
   private revision = 0;
   private pending: PendingObservation | null = null;
-  private failureCacheMs = NETWORK_OBSERVATION_POLL_MS;
+  // Deadlines share the elapsed clock. Only checkedAt and HTTP dates use wall time.
+  private cacheUntil = 0;
   private readonly providerRetryAt = new Map<string, number>();
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
@@ -77,6 +78,7 @@ export class NetworkObserver {
     this.revision += 1;
     this.pending?.abort.abort();
     this.pending = null;
+    this.cacheUntil = 0;
     const mode = eligibleMode(snapshot);
     const locationId = mode === "vpn" ? snapshot.activeLocationId : null;
     this.replace({
@@ -92,8 +94,14 @@ export class NetworkObserver {
    * shown for that route, unless a measurement has already started or ended on it.
    */
   remind(): void {
-    if (this.state.status !== "idle" || this.state.ip !== null || this.state.checkedAt !== null)
+    if (
+      this.state.mode !== "vpn" ||
+      this.state.status !== "idle" ||
+      this.state.ip !== null ||
+      this.state.checkedAt !== null
+    )
       return;
+    if (this.routeKey !== networkRouteKey(this.options.getSnapshot())) return;
     const ip = this.remembered(this.state.mode, this.state.locationId);
     if (ip !== null) this.replace({ ...this.state, ip });
   }
@@ -116,13 +124,7 @@ export class NetworkObserver {
     const mode = eligibleMode(snapshot);
     if (!mode) return Promise.resolve();
     if (this.pending) return this.pending.promise;
-    if (
-      this.state.checkedAt !== null &&
-      this.now() >= this.state.checkedAt &&
-      this.now() - this.state.checkedAt <
-        (this.state.status === "unavailable" ? this.failureCacheMs : CACHE_MS)
-    )
-      return Promise.resolve();
+    if (this.elapsedNow() < this.cacheUntil) return Promise.resolve();
 
     const revision = this.revision;
     const abort = new AbortController();
@@ -158,6 +160,7 @@ export class NetworkObserver {
         deadline,
       ]);
       if (!this.isCurrent(revision)) return;
+      this.cacheUntil = this.elapsedNow() + CACHE_MS;
       this.replace({
         ...this.state,
         status: "ready",
@@ -167,13 +170,13 @@ export class NetworkObserver {
       });
     } catch {
       if (!this.isCurrent(revision)) return;
-      const remainingCooldowns = this.providers(mode).map(
-        (endpoint) =>
-          (this.providerRetryAt.get(this.cooldownKey(mode, endpoint)) ?? 0) - this.now(),
+      const now = this.elapsedNow();
+      const cooldowns = this.providers(mode).map(
+        (endpoint) => this.providerRetryAt.get(this.cooldownKey(mode, endpoint)) ?? 0,
       );
-      this.failureCacheMs = remainingCooldowns.every((delay) => delay > 0)
-        ? Math.min(...remainingCooldowns)
-        : NETWORK_OBSERVATION_POLL_MS;
+      this.cacheUntil = cooldowns.every((until) => until > now)
+        ? Math.min(...cooldowns)
+        : now + NETWORK_OBSERVATION_POLL_MS;
       this.replace({
         ...this.state,
         status: "unavailable",
@@ -217,9 +220,9 @@ export class NetworkObserver {
     for (let round = 0; round < (retryVpn ? 3 : 1); round++) {
       this.assertCurrent(revision, signal);
       const retryEndpoints: string[] = [];
+      const now = this.elapsedNow();
       const eligible = endpoints.filter(
-        (endpoint) =>
-          (this.providerRetryAt.get(this.cooldownKey(mode, endpoint)) ?? 0) <= this.now(),
+        (endpoint) => (this.providerRetryAt.get(this.cooldownKey(mode, endpoint)) ?? 0) <= now,
       );
       const result = await this.readRound(mode, revision, signal, eligible, retryEndpoints);
       if (result) return result;
@@ -398,7 +401,7 @@ export class NetworkObserver {
           ? Number(retryAfter) * 1_000
           : Date.parse(retryAfter) - this.now()
         : CACHE_MS;
-      const now = this.now();
+      const now = this.elapsedNow();
       // Those which have ended are forgotten: one remains per address and provider.
       for (const [key, until] of this.providerRetryAt)
         if (until <= now) this.providerRetryAt.delete(key);

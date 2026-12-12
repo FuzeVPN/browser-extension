@@ -11,6 +11,7 @@ export const SITE_URLS = {
 
 export const API_TIMEOUT_MS = 15_000;
 export const PROXY_AUTH_RESTORE_TIMEOUT_MS = 15_000;
+export const ROUTE_GUARD_RESTORE_TIMEOUT_MS = 10_000;
 export const PROXY_EXPIRY_MARGIN_MS = 5_000;
 export const REFRESH_RETRY_MS = 30_000;
 export const MAX_REFRESH_ATTEMPTS = 3;

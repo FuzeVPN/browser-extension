@@ -224,6 +224,7 @@ try {
   );
   assert.deepEqual(first, {
     type: "update_site_exclusions",
+    expectedUserId: null,
     expectedRevision: 0,
     enabled: true,
     entries: [{ domain: "xn--bcher-kva.de", includeSubdomains: false }],
@@ -264,6 +265,17 @@ try {
 
   await page.locator("#exclusionInput").fill("draft.example.net");
   await page.locator("#exclusionSubdomains").uncheck();
+  const mutations = await page.locator("#exclusionPreview").evaluate((preview) => {
+    const observer = new MutationObserver(() => {});
+    observer.observe(preview, { childList: true, subtree: true, characterData: true });
+    window.exclusionFixture.publish();
+    window.exclusionFixture.publish();
+    const writes = observer.takeRecords().length;
+    observer.disconnect();
+    return writes;
+  });
+  assert.equal(mutations, 0);
+  record("Repeated snapshots do not rewrite the live domain preview");
   await publish(page, {});
   assert.equal(await page.locator("#exclusionInput").inputValue(), "draft.example.net");
   assert.equal(await page.locator("#exclusionSubdomains").isChecked(), false);
@@ -436,7 +448,7 @@ try {
     },
     siteExclusions: { saved: target, applied: committed, pending: false, error: false },
   });
-  assert.equal(await page.locator("#statusLabel").innerText(), "VPN actif · 1 exceptions");
+  assert.equal(await page.locator("#statusLabel").innerText(), "VPN actif · Exceptions (1)");
   assert.match(await page.locator("#publicIp").innerText(), /185\.159\.157\.10/);
   record("Connected status counts the applied policy and preserves the displayed VPN IPv4");
 

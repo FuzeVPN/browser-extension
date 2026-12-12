@@ -495,7 +495,7 @@
     "message": "İstisnalar devre dışı"
   },
   "siteExclusionsSummary": {
-    "message": "VPN dışındaki $1 siteler"
+    "message": "VPN dışındaki $1 site"
   },
   "siteExclusionsPending": {
     "message": "İstisnalar uygulanıyor…"
@@ -519,7 +519,7 @@
     "message": "100 site sınırına ulaşıldı. Başka bir site eklemek için bir siteyi kaldırın."
   },
   "statusProtectedExceptions": {
-    "message": "VPN etkin · $1 istisnalar"
+    "message": "VPN etkin · $1 istisna"
   },
   "statusBlockedExceptions": {
     "message": "Yalnızca hariç tutulan siteler erişilebilir durumda kalır"
@@ -606,7 +606,7 @@
     "message": "Teknik geçmiş yerel kalır: otomatik gönderim kapalıyken bile her günlükte son 10 dakikadan en fazla 200 olay tutulur. Tarama geçmişi içermez; elle, tarayıcı kapatıldığında veya hesap değiştiğinde temizlenir."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 yerel teknik etkinlikler"
+    "message": "$1 yerel teknik etkinlik"
   },
   "diagnosticsConnectionLog": {
     "message": "Bağlantı günlüğünü dışa aktar"

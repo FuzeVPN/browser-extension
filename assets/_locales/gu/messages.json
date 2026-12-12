@@ -519,7 +519,7 @@
     "message": "100 સાઇટની મર્યાદા પૂરી થઈ ગઈ છે. બીજી ઉમેરવા માટે કોઈ સાઇટ કાઢી નાખો."
   },
   "statusProtectedExceptions": {
-    "message": "VPN સક્રિય · $1 અપવાદો"
+    "message": "VPN સક્રિય · અપવાદો ($1)"
   },
   "statusBlockedExceptions": {
     "message": "ફક્ત બાકાત સાઇટ ઍક્સેસિબલ રહે છે"

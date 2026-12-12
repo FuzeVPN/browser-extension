@@ -171,6 +171,7 @@
           <p
             id="webLoginStatus"
             class="web-login-status hidden"
+            tabindex="-1"
             role="status"
             aria-live="polite"
           ></p>
@@ -465,7 +466,11 @@
             </div>
           </div>
         </div>
-        <section id="accountSettings" class="settings-group" aria-labelledby="accountSettingsTitle">
+        <section
+          id="accountSettings"
+          class="settings-group hidden"
+          aria-labelledby="accountSettingsTitle"
+        >
           <div class="settings-heading">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="8" r="4" />

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
+import { withReadDeadline } from "../shared/read-deadline";
 import {
   effectiveExclusions,
   intersectExclusions,
@@ -29,6 +31,7 @@ export class SiteExclusionController {
     private readonly proxy: ProxyService,
     private readonly safety: NetworkSafetyService,
     private readonly armGuard?: (allowed: SiteExclusion[]) => Promise<void>,
+    private readonly beforeStage?: () => Promise<void>,
   ) {}
 
   getState(): SiteExclusionsState {
@@ -70,6 +73,12 @@ export class SiteExclusionController {
     }
   }
 
+  /** Bound the browser's read-only regex check, never the writes which follow it. */
+  private async validateRules(entries: SiteExclusion[]): Promise<void> {
+    const check = this.safety.validateExclusions?.(entries);
+    if (check) await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) => wait(check));
+  }
+
   async stage(expectedRevision: number, enabled: boolean, entries: SiteExclusion[]): Promise<void> {
     if (!this.storage || this.pending || expectedRevision !== this.record.saved.revision)
       throw new Error("site_exclusion_revision_conflict");
@@ -77,7 +86,9 @@ export class SiteExclusionController {
     if (!validateSiteExclusionPolicy(target)) throw new Error("invalid_site_exclusions");
     // Syntax and DNS length do not establish Chrome RE2 support. Preflight even
     // disabled entries, so enabling a saved policy cannot arm an impossible journal.
-    await this.safety.validateExclusions?.(entries);
+    await this.validateRules(entries);
+    // Even an uncertain first journal write can require a guard. Persist its origin first.
+    await this.beforeStage?.();
     const journal: SiteExclusionRecord = {
       version: 1,
       saved: structuredClone(target),
@@ -135,7 +146,7 @@ export class SiteExclusionController {
     const target = this.withdrawal(expectedRevision, enabled, entries);
     if (!target || !this.storage) return false;
     // Entries kept disabled are preflighted as stage() does: enabling them goes through it.
-    await this.safety.validateExclusions?.(entries);
+    await this.validateRules(entries);
     const committed: SiteExclusionRecord = {
       version: 1,
       saved: structuredClone(target),
@@ -156,7 +167,7 @@ export class SiteExclusionController {
     return true;
   }
 
-  async apply(): Promise<void> {
+  async apply(confineUntilAdoption = false): Promise<void> {
     if (this.unreadable) await this.initialize();
     if (!this.record.pending) {
       try {
@@ -183,13 +194,15 @@ export class SiteExclusionController {
       throw new SafetyError("traffic_guard_failed");
     const journal = structuredClone(this.record);
     const previous = effectiveExclusions(journal.applied);
-    const target = effectiveExclusions(journal.saved);
+    // Complete an interrupted journal without opening a bypass for an unknown owner.
+    // The parent restores the durable policy only after the account has been verified.
+    const target = confineUntilAdoption ? [] : effectiveExclusions(journal.saved);
     const intersection = intersectExclusions(previous, target);
     try {
       // Reconfirm durability after an uncertain first write, including explicit retry.
       await this.storage.write(this.record);
       this.configure();
-      await this.restrictTraffic(intersection, [previous, target]);
+      await this.restrictTraffic(intersection, [previous, effectiveExclusions(journal.saved)]);
       // Verify target rules below the separate, persistent intersection guard.
       // Keep the proxy's direct routes at the intersection too: raw ICE traffic
       // is not intercepted by DNR, even while its universal guard is active.

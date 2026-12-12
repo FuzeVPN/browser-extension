@@ -13,6 +13,7 @@ import { languageDirection, resolveLanguage, type Language } from "../../core/sh
 import { Translator } from "../../core/shared/translator";
 import { configureLegalLinks } from "../../core/shared/legal-links";
 import { requestDiagnosticsConsent } from "../../core/shared/data-consent";
+import { withReadDeadline } from "../../core/shared/read-deadline";
 
 function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -134,9 +135,9 @@ async function exportConnectionLog(): Promise<void> {
   localFailure = null;
   render();
   try {
-    const response = (await extensionApi.runtime.sendMessage({
-      type: "get_connection_journal",
-    })) as
+    const response = (await withReadDeadline(15_000, (wait) =>
+      wait(extensionApi.runtime.sendMessage({ type: "get_connection_journal" })),
+    )) as
       | {
           ok?: boolean;
           journal?: { schemaVersion?: number; extensionVersion?: string; events?: unknown[] };
@@ -164,10 +165,10 @@ function changed(): void {
   if (state) languageLoader.request(state.language);
   if (selectedId && !state?.reports.some((item) => item.id === selectedId)) resetSelection();
   if (!state?.signedIn || !selected()?.canSend) elements.consent.checked = false;
-  if (!selectedId && state?.reports[0] && client.available) selectReport(state.reports[0].id);
+  if (!selectedId && state?.reports[0] && client.available) selectReport(state.reports[0].id, true);
   // The selector emits no change for the entry already selected: a content read which
   // the worker never answered is repeated once it answers again.
-  else if (selectedId && contentUnanswered && client.available) selectReport(selectedId);
+  else if (selectedId && contentUnanswered && client.available) selectReport(selectedId, true);
   render();
   schedulePoll();
 }
@@ -186,7 +187,9 @@ function resetSelection(): void {
   element<HTMLDetailsElement>("jsonDetails").open = false;
 }
 
-function selectReport(id: string): void {
+function selectReport(id: string, automatic = false): void {
+  // The new report may already have been selected by its state broadcast.
+  if (selectedId === id && !contentFailure) return;
   resetSelection();
   if (!client.state?.reports.some((item) => item.id === id)) {
     render();
@@ -195,7 +198,9 @@ function selectReport(id: string): void {
   selectedId = id;
   const revision = selectionRevision;
   render();
-  void client.request({ type: "diagnostics_report", reportId: id }).then((response) => {
+  const request = { type: "diagnostics_report", reportId: id } as const;
+  const read = automatic ? client.refresh(request) : client.request(request);
+  void read.then((response) => {
     if (revision !== selectionRevision || selectedId !== id || !selected()) return;
     try {
       if (!response?.ok || !response.report) throw new Error("diagnostics_content_unavailable");
@@ -214,9 +219,9 @@ function selectReport(id: string): void {
 
 async function command(request: DiagnosticRequest): Promise<void> {
   if (busy || !client.available) return;
+  const previous = client.state;
   busy = true;
-  // A poll already armed would send its own request during this command and replace
-  // the refusal this command may have to display.
+  // Avoid starting a redundant read while the command fetches a new state.
   clearTimeout(poll);
   localFailure = null;
   render();
@@ -233,7 +238,19 @@ async function command(request: DiagnosticRequest): Promise<void> {
       response.reportId &&
       client.state?.reports.some((item) => item.id === response.reportId)
     )
-      selectReport(response.reportId);
+      selectReport(response.reportId, true);
+    // The selector is disabled while deleting. A transient publication can
+    // select the next report before storage rejects the deletion. Restore the
+    // original target so that retrying cannot delete its neighbour.
+    if (
+      request.type === "diagnostics_delete" &&
+      response?.ok === false &&
+      previous &&
+      client.state?.workerId === previous.workerId &&
+      client.state.accountEpoch === previous.accountEpoch &&
+      client.state.reports.some((item) => item.id === request.reportId)
+    )
+      selectReport(request.reportId, true);
   } finally {
     busy = false;
     render();
@@ -249,7 +266,7 @@ function schedulePoll(): void {
     client.state?.reports.some((item) => ["pending", "sending"].includes(item.status))
   ) {
     poll = setTimeout(() => {
-      void client.request({ type: "diagnostics_state" }).then(schedulePoll);
+      void client.refresh({ type: "diagnostics_state" }).then(schedulePoll);
     }, 5_000);
   }
 }
@@ -261,12 +278,16 @@ function date(value: string): string {
 }
 
 function render(): void {
+  // Avoid re-announcing unchanged live regions on every poll.
+  const setText = (node: HTMLElement, value: string) => {
+    if (node.textContent !== value) node.textContent = value;
+  };
   configureLegalLinks(language);
   document.documentElement.lang = language;
   document.documentElement.dir = languageDirection(language);
   document.title = `FuzeVPN — ${message("diagnosticsTitle")}`;
   document.querySelectorAll<HTMLElement>("[data-i18n]").forEach((node) => {
-    node.textContent = message(node.dataset.i18n ?? "");
+    setText(node, message(node.dataset.i18n ?? ""));
   });
   const state = client.state;
   const unavailable = !client.available;
@@ -274,6 +295,7 @@ function render(): void {
   // A worker which answered "unavailable" refused a command: it is not a dead worker,
   // and reloading the extension would not help.
   const workerLost = client.error === "unavailable" && unavailable;
+  const settingUnknown = state?.signedIn === true && state.autoReportingUnavailable === true;
   const error =
     localFailure ??
     (languageCatalogFailed
@@ -282,60 +304,105 @@ function render(): void {
         ? client.error === "unavailable" && !workerLost
           ? "diagnosticsFailure"
           : diagnosticErrorKey(client.error)
-        : null);
+        : settingUnknown || state?.historyClearPending
+          ? "diagnosticsFailure"
+          : null);
   const banner = element("pageError");
   banner.hidden = error === null;
-  banner.textContent = error ? message(error) : "";
-  elements.reload.hidden = !workerLost;
-  elements.auto.checked = state?.signedIn === true && state.autoReporting;
-  elements.auto.disabled = unavailable || busy || !state?.signedIn;
+  setText(banner, error ? message(error) : "");
+  elements.reload.hidden = !workerLost && !settingUnknown;
+  elements.auto.indeterminate = settingUnknown;
+  elements.auto.checked = state?.signedIn === true && !settingUnknown && state.autoReporting;
+  elements.auto.disabled = unavailable || busy || !state?.signedIn || settingUnknown;
   elements.run.disabled = unavailable || busy || state?.preparing === true;
-  elements.clear.disabled = unavailable || busy || historyCount === 0;
+  elements.clear.disabled =
+    unavailable ||
+    busy ||
+    state?.accountEpoch === undefined ||
+    (historyCount === 0 && !state.historyClearPending);
   elements.connectionLog.disabled = exportingConnectionLog;
   element("accountRequired").hidden = state?.signedIn === true;
-  element("historyCount").textContent = state
-    ? message("diagnosticsHistoryCount", [String(historyCount)])
-    : "";
+  const description = settingUnknown
+    ? "autoHelp pageError"
+    : state?.signedIn
+      ? "autoHelp"
+      : "autoHelp accountRequired";
+  if (elements.auto.getAttribute("aria-describedby") !== description)
+    elements.auto.setAttribute("aria-describedby", description);
+  setText(
+    element("historyCount"),
+    state ? message("diagnosticsHistoryCount", [String(historyCount)]) : "",
+  );
   element("preparing").hidden = state?.preparing !== true;
   const reports = state?.reports ?? [];
   element("emptyReports").hidden = reports.length !== 0;
   element("reportLabel").hidden = reports.length === 0;
   elements.select.hidden = reports.length === 0;
   elements.select.disabled = unavailable || busy;
-  const options = reports.map(
+  // Reports can have identical timestamps. Keep the same identifier in the
+  // selector and summary, expanding collisions and isolating it in RTL text.
+  const suffixes = new Map<string, number>();
+  for (const { id } of reports) {
+    const suffix = id.slice(-8);
+    suffixes.set(suffix, (suffixes.get(suffix) ?? 0) + 1);
+  }
+  const reportTag = (id: string) => {
+    const suffix = id.slice(-8);
+    return `\u2066#${suffixes.get(suffix) === 1 ? suffix : id}\u2069`;
+  };
+  const reportLabels = reports.map(
     (item) =>
-      new Option(
-        message("diagnosticsReportLabel", [
-          message(item.type === "full" ? "diagnosticsTypeFull" : "diagnosticsTypeSimple"),
-          date(item.createdAt),
-          message(`diagnosticsStatus_${item.status}`),
-        ]),
-        item.id,
-      ),
+      `${reportTag(item.id)} · ` +
+      message("diagnosticsReportLabel", [
+        message(item.type === "full" ? "diagnosticsTypeFull" : "diagnosticsTypeSimple"),
+        date(item.createdAt),
+        message(`diagnosticsStatus_${item.status}`),
+      ]),
   );
-  elements.select.replaceChildren(...options);
-  if (selectedId) elements.select.value = selectedId;
+  const options = elements.select.options;
+  if (
+    options.length !== reports.length ||
+    reports.some((item, index) => {
+      const option = options[index];
+      return option?.value !== item.id || option.textContent !== reportLabels[index];
+    })
+  )
+    elements.select.replaceChildren(
+      ...reports.map((item, index) => new Option(reportLabels[index], item.id)),
+    );
+  if (selectedId && elements.select.value !== selectedId) elements.select.value = selectedId;
   const summary = selected();
   element("reportView").hidden = !summary;
-  element("reportStatus").dataset.status = summary?.status ?? "";
-  element("reportStatus").textContent = summary
-    ? message(`diagnosticsStatus_${summary.status}`) +
-      (summary.status === "received" && summary.receipt
-        ? ` · ${message("diagnosticsReceivedAt", [date(summary.receipt.received_at)])}`
-        : "")
-    : "";
+  const status = element("reportStatus");
+  const statusValue = summary?.status ?? "";
+  if (status.dataset.status !== statusValue) status.dataset.status = statusValue;
+  setText(
+    status,
+    summary
+      ? message(`diagnosticsStatus_${summary.status}`) +
+          (summary.status === "received" && summary.receipt
+            ? ` · ${message("diagnosticsReceivedAt", [date(summary.receipt.received_at)])}`
+            : "")
+      : "",
+  );
   element("reportFailure").hidden = !summary?.error;
-  element("reportFailure").textContent = summary?.error
-    ? message(diagnosticErrorKey(summary.error))
-    : "";
+  setText(
+    element("reportFailure"),
+    summary?.error ? message(diagnosticErrorKey(summary.error)) : "",
+  );
   element("reportContentError").hidden = !contentFailure;
-  element("reportContentError").textContent = contentFailure
-    ? message("diagnosticsContentUnavailable")
-    : "";
-  element("reportSummary").textContent = content
-    ? message("diagnosticsSummary", [date(content.created_at), content.app_version]) +
-      (content.error ? ` ${message(`error_${content.error.code}`)}` : "")
-    : "";
+  setText(
+    element("reportContentError"),
+    contentFailure ? message("diagnosticsContentUnavailable") : "",
+  );
+  setText(
+    element("reportSummary"),
+    content
+      ? `${reportTag(content.report_id)} · ` +
+          message("diagnosticsSummary", [date(content.created_at), content.app_version]) +
+          (content.error ? ` ${message(`error_${content.error.code}`)}` : "")
+      : "",
+  );
   const checks = content?.checks ?? [];
   element("checksSection").hidden = checks.length === 0;
   const labels: Record<string, string> = {
@@ -361,7 +428,7 @@ function render(): void {
     }),
   );
   element("jsonDetails").hidden = content === null;
-  element("reportJson").textContent = content ? JSON.stringify(content, null, 2) : "";
+  setText(element("reportJson"), content ? JSON.stringify(content, null, 2) : "");
   elements.export.disabled = unavailable || content === null;
   elements.delete.disabled = unavailable || busy || !summary;
   const canSend =

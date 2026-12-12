@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
@@ -141,7 +142,7 @@ async function command(page, value) {
   let timer;
   try {
     return await Promise.race([
-      page.evaluate((request) => chrome.runtime.sendMessage(request), value),
+      sendChromiumCommand(page, value),
       new Promise((_, reject) => {
         timer = setTimeout(
           () => reject(new Error(`Worker command timed out: ${value.type}`)),
@@ -160,7 +161,9 @@ async function login(page) {
   await page.locator("#loginView").waitFor({ state: "visible" });
   await page.locator("#loginButton").click();
   await page.locator("#mainView").waitFor({ state: "visible" });
-  assert.notEqual((await snapshot(page)).profile, null);
+  const signedIn = await snapshot(page);
+  assert.notEqual(signedIn.profile, null);
+  return signedIn;
 }
 async function waitUntil(condition, failure) {
   const deadline = Date.now() + 15000;
@@ -545,14 +548,19 @@ try {
   });
   record("Logout presents the refresh token without body and leaves no session stored");
 
-  await login(page);
+  const freshLogin = await login(page);
   assert.equal(rotations.at(-1).route, "upgrade");
   assert.equal(sessions.size, 1);
   // The server ends the session, as a password reset does.
   sessions.clear();
   await advanceClock(56 * 60_000);
   const requests = rotations.length;
-  await command(page, { type: "connect", locationId: location.id });
+  // Reading the snapshot again after advancing the clock would itself trigger renewal.
+  await command(page, {
+    type: "connect",
+    locationId: location.id,
+    accountContext: freshLogin.accountContext,
+  });
   const ended = await waitForRead(
     () => snapshot(page),
     (current) => current.profile === null,

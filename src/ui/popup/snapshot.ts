@@ -93,6 +93,10 @@ export function popupSnapshot(value: unknown): PopupSnapshot {
     !isObject(value.securityPreferences) ||
     typeof value.securityPreferences.killSwitchEnabled !== "boolean" ||
     typeof value.securityPreferences.webRtcProtectionEnabled !== "boolean" ||
+    (value.accountContext !== undefined &&
+      (typeof value.accountContext !== "string" ||
+        !value.accountContext.length ||
+        value.accountContext.length > 200)) ||
     (value.snapshotVersion !== undefined && !isSnapshotVersion(value.snapshotVersion))
   ) {
     throw new Error("invalid_popup_snapshot");

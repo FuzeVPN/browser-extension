@@ -216,6 +216,48 @@ describe("request-bound proxy authentication ownership", () => {
     await expect(f.challenge("redirected")).resolves.toEqual({ cancel: true });
   });
 
+  it.each(["rejected", "pending"] as const)(
+    "recovers a %s settings read for later requests without another change event",
+    async (failure) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const f = fixture();
+        await f.settle();
+        const prior = f.state.regular;
+        f.state.regular = f.foreign;
+        f.state.private = f.foreign;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        f.get.mockClear().mockImplementationOnce(async () => {
+          if (failure === "rejected") throw new Error("temporarily unavailable");
+          await gate;
+          return prior;
+        });
+        f.changed.emit(f.foreign);
+        f.start("unknown");
+        await f.settle();
+        f.state.now += 16_000;
+        await vi.advanceTimersByTimeAsync(16_000);
+        expect(f.get).toHaveBeenCalledOnce();
+        for (let i = 0; i < 20; i++) f.start(`retry-${String(i)}`);
+        await f.settle();
+        expect(f.get).toHaveBeenCalledTimes(2);
+        await expect(f.challenge("unknown")).resolves.toEqual({ cancel: true });
+        await expect(f.challenge("retry-0")).resolves.toEqual({ cancel: true });
+        f.start("after-repair");
+        await expect(f.challenge("after-repair")).resolves.toEqual({});
+        release();
+        await f.settle();
+        f.start("after-late-answer");
+        await expect(f.challenge("after-late-answer")).resolves.toEqual({});
+        expect(f.getSession).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("treats failed route reads as unknown and still cancels remembered late challenges", async () => {
     const f = fixture();
     f.get.mockRejectedValue(new Error("settings unavailable"));

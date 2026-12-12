@@ -1,6 +1,6 @@
 {
   "name": "fuzevpn-extensions",
-  "version": "1.1.5",
+  "version": "1.1.7",
   "private": true,
   "license": "MPL-2.0",
   "repository": {
@@ -13,7 +13,7 @@
   },
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || ^22.13.0 || >=24"
+    "node": "^22.13.0 || >=24"
   },
   "scripts": {
     "format": "prettier --write .",
@@ -32,7 +32,7 @@
     "validate": "npm run format:check && npm run typecheck && npm run lint && npm test && npm run build && npm run audit:dist && npm run lint:firefox",
     "validate:browser": "node scripts/validate-browser.mjs",
     "validate:tests": "node scripts/validate-tests.mjs",
-    "package": "node scripts/package.mjs && node scripts/package-source.mjs",
+    "package": "node scripts/package.mjs --all",
     "verify:sources": "node tests/reconstruction/verify-source-rebuild.mjs",
     "generate:icons": "node scripts/generate-icons.mjs"
   },
@@ -54,6 +54,8 @@
     "vitest": "4.1.12"
   },
   "overrides": {
+    "css-what": "8.1.0",
+    "minimatch@^10.0.0": "11.0.12",
     "image-size": "^2.0.3"
   }
 }
