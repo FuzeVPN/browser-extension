@@ -3,12 +3,12 @@
 // Real IndexedDB and WebCrypto regressions in a fresh, isolated Chromium profile.
 // Run with node scripts/browser-device-identity-check.mjs. No build or network API required.
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import ts from "typescript";
+import { build } from "vite";
 
 const root = resolve(import.meta.dirname, "../../..");
 const require = createRequire(import.meta.url);
@@ -27,21 +27,26 @@ const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
 const testRoot = await mkdtemp(join(tmpdir(), "fuzevpn-device-identity-"));
 const fixture = join(testRoot, "extension");
 await mkdir(fixture);
-const source = await readFile(join(root, "src/core/device/device-identity.ts"), "utf8");
-await writeFile(
-  join(fixture, "identity.js"),
-  ts
-    .transpileModule(source, {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-    })
-    .outputText.replaceAll('"@platform/bridge"', '"./bridge.js"'),
-);
-await writeFile(
-  join(fixture, "bridge.js"),
-  ts.transpileModule(await readFile(join(root, "src/platform/chromium/bridge.ts"), "utf8"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-  }).outputText,
-);
+// Follow the real import graph, including the shared read deadline. A missing
+// module must fail compilation before the isolated browser starts.
+await build({
+  configFile: false,
+  root,
+  publicDir: false,
+  logLevel: "error",
+  resolve: { alias: { "@platform": join(root, "src/platform/chromium") } },
+  build: {
+    target: "es2022",
+    minify: false,
+    outDir: fixture,
+    emptyOutDir: false,
+    lib: {
+      entry: join(root, "src/core/device/device-identity.ts"),
+      formats: ["es"],
+      fileName: () => "identity.js",
+    },
+  },
+});
 await writeFile(
   join(fixture, "manifest.json"),
   JSON.stringify({

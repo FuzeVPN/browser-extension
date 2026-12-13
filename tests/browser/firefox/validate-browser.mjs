@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -11,7 +11,26 @@ import {
   writeJson,
 } from "../../../scripts/validation-common.mjs";
 import { existingFirefoxToolchain } from "./toolchain.mjs";
-import { firefoxModes, firefoxSuiteEnvironment } from "./qualification.mjs";
+import { firefoxModes, firefoxSuiteEnvironment, waitForFirefoxExit } from "./qualification.mjs";
+
+function terminateSuite(child) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  // Only stop this validation's process tree, including a stalled WebDriver.
+  if (process.platform === "win32") {
+    const result = spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+      windowsHide: true,
+      stdio: "ignore",
+      timeout: 5000,
+    });
+    if (result.status !== 0) child.kill("SIGKILL");
+  } else {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      child.kill("SIGKILL");
+    }
+  }
+}
 
 const args = process.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== "--preflight"))
@@ -28,20 +47,23 @@ if (args[0] === "--preflight")
 else
   for (const mode of firefoxModes) {
     const env = firefoxSuiteEnvironment(environment, mode);
-    const status = await new Promise((resolveStatus, reject) => {
-      const child = spawn(
-        process.execPath,
-        [
-          "--import",
-          pathToFileURL(guardPath).href,
-          resolve(projectRoot, "tests/browser/firefox/browser-firefox-check.mjs"),
-          mode,
-        ],
-        { cwd: projectRoot, env, stdio: "inherit", windowsHide: true },
-      );
-      child.once("error", reject);
-      child.once("close", resolveStatus);
-    });
+    const child = spawn(
+      process.execPath,
+      [
+        "--import",
+        pathToFileURL(guardPath).href,
+        resolve(projectRoot, "tests/browser/firefox/browser-firefox-check.mjs"),
+        mode,
+      ],
+      {
+        cwd: projectRoot,
+        env,
+        stdio: "inherit",
+        windowsHide: true,
+        detached: process.platform !== "win32",
+      },
+    );
+    const status = await waitForFirefoxExit(child, mode, terminateSuite);
     if (status !== 0) {
       process.exitCode = 1;
       break;

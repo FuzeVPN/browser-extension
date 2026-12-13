@@ -141,7 +141,12 @@ await context.exposeBinding("diagnosticFixtureRequest", async (_source, request)
   requests.push(clone(request));
   if (legacy) return undefined;
   if (
-    ["diagnostics_set_auto", "diagnostics_send", "diagnostics_clear_history"].includes(request.type)
+    [
+      "diagnostics_set_auto",
+      "diagnostics_send",
+      "diagnostics_clear_history",
+      "diagnostics_run",
+    ].includes(request.type)
   ) {
     assert.equal(request.workerId, state.workerId, "Consent must target the current worker");
     assert.equal(

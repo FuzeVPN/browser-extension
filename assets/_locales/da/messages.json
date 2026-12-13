@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Genopretter forbindelse"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Afbryder forbindelsen…"
+  },
   "actionError": {
     "message": "FuzeVPN — Handling påkrævet"
   },
@@ -144,7 +147,7 @@
     "message": "Opdater enheder"
   },
   "deviceCount": {
-    "message": "$1 / $2 enheder"
+    "message": "Enheder ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Indlæser enheder…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Sproget kunne ikke gemmes. Dit tidligere valg er bevaret. Prøv igen."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Det kunne ikke bekræftes, om sprogvalget blev gemt."
+  },
+  "languageLoadError": {
+    "message": "Dette sprog kunne ikke indlæses."
   },
   "publicIp": {
     "message": "Offentlig IP"

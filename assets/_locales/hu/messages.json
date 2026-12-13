@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Újracsatlakozás"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Kapcsolat bontása…"
+  },
   "actionError": {
     "message": "FuzeVPN — Beavatkozás szükséges"
   },
@@ -144,7 +147,7 @@
     "message": "Eszközök frissítése"
   },
   "deviceCount": {
-    "message": "$1 / $2 eszköz"
+    "message": "Eszközök ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Eszközök betöltése…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Nem sikerült menteni a nyelvet. Az előző választás megmarad. Próbálja újra."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Nem sikerült ellenőrizni, hogy a nyelvválasztás mentése megtörtént-e."
+  },
+  "languageLoadError": {
+    "message": "Nem sikerült betölteni ezt a nyelvet."
   },
   "publicIp": {
     "message": "Nyilvános IP"

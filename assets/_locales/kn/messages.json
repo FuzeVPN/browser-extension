@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — ಮರುಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — ಸಂಪರ್ಕ ಕಡಿತಗೊಳಿಸಲಾಗುತ್ತಿದೆ…"
+  },
   "actionError": {
     "message": "FuzeVPN — ಗಮನ ಅಗತ್ಯವಿದೆ"
   },
@@ -144,7 +147,7 @@
     "message": "ಸಾಧನಗಳನ್ನು ರಿಫ್ರೆಶ್ ಮಾಡಿ"
   },
   "deviceCount": {
-    "message": "ಸಾಧನಗಳು: $1 / $2"
+    "message": "ಸಾಧನಗಳು ($1 / $2)"
   },
   "loadingDevices": {
     "message": "ಸಾಧನಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ಭಾಷೆಯನ್ನು ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ನಿಮ್ಮ ಹಿಂದಿನ ಆಯ್ಕೆಯನ್ನು ಉಳಿಸಿಕೊಳ್ಳಲಾಗಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ಭಾಷೆಯ ಆಯ್ಕೆಯನ್ನು ಉಳಿಸಲಾಗಿದೆಯೇ ಎಂದು ಖಚಿತಪಡಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+  },
+  "languageLoadError": {
+    "message": "ಈ ಭಾಷೆಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
   },
   "publicIp": {
     "message": "ಸಾರ್ವಜನಿಕ IP"

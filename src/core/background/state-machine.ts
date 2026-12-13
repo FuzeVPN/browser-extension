@@ -7,7 +7,14 @@ import {
   isDefinitiveProxyCreationRejection,
   type ApiService,
 } from "../api/client";
-import type { AdBlockingChoice, AuthSession, Device, Location, ProxySession } from "../api/types";
+import type {
+  AdBlockingChoice,
+  AuthSession,
+  Device,
+  DeviceList,
+  Location,
+  ProxySession,
+} from "../api/types";
 import { WebAuthError, type WebAuthorization, type WebAuthService } from "../auth/web-auth";
 import {
   ALARM_EXPIRY,
@@ -42,7 +49,7 @@ import {
 } from "../storage/storage";
 import type { DeviceIdentityService } from "../device/device-identity";
 import { type ProxyControlLevel, ProxyControlError, type ProxyService } from "./proxy-controller";
-import { computeRefreshAt, type AlarmService } from "./session-refresh";
+import { AlarmNotScheduledError, computeRefreshAt, type AlarmService } from "./session-refresh";
 import {
   DEFAULT_SECURITY_STATE,
   isRetryCause,
@@ -51,9 +58,9 @@ import {
   type SecurityState,
   type SecurityStatus,
 } from "../shared/security";
-import type { SecurityStorage } from "../storage/security-storage";
+import { securityFromLegacy, type SecurityStorage } from "../storage/security-storage";
 import { SafetyError, type NetworkSafetyService } from "./network-safety";
-import { withReadDeadline, type WaitForRead } from "../shared/read-deadline";
+import { boundedRead, withReadDeadline, type WaitForRead } from "../shared/read-deadline";
 import type { SiteExclusion } from "../shared/site-exclusions";
 import type { SiteExclusionStorage } from "../storage/site-exclusion-storage";
 import { SiteExclusionController } from "./site-exclusion-controller";
@@ -96,6 +103,8 @@ export interface ControllerDependencies {
   /** What the last account refresh received; without it every worker reads the API. */
   accountCache?: AccountCacheStorage;
   now(): number;
+  /** Elapsed time in this worker, independent of changes to the system clock. */
+  monotonicNow?(): number;
   onStateChanged(snapshot: AppSnapshot): void;
   onConnectionEvent?(event: ConnectionTrace): void;
   /** Capture the journal generation before asynchronous work starts. */
@@ -118,6 +127,7 @@ export interface ControllerDependencies {
   /** Undefined preserves a manual selection; null means Auto has no available target. */
   resolveAutomaticLocation?(
     locations: Location[],
+    requestedMode?: boolean,
   ): string | null | undefined | Promise<string | null | undefined>;
 }
 
@@ -182,7 +192,8 @@ export class AppController {
   }[] = [];
   private startupProxyFailureOverflow = false;
   private readonly startupRecoveryCommands = new Set<Promise<CommandResult>>();
-  private readonly localStops = new Set<Promise<void>>();
+  private readonly localStops = new Set<Promise<CommandResult>>();
+  private latestStop?: { id: number; local: Promise<CommandResult> };
   private startupStopRequests = 0;
   private startupRotationWait: AbortController | null = null;
   // Permission/control events bump this on reaching the controller, before
@@ -210,8 +221,9 @@ export class AppController {
   /** Gives up the sign-in window of the pending attempt, while it can still be given up. */
   private webLoginCancel: (() => void) | null = null;
   private accountAbort = new AbortController();
-  /** A committed account whose first profile could not yet adopt its local preferences. */
+  /** A committed account whose first profile could not yet be loaded or stored. */
   private pendingProfile: {
+    reason: AppErrorCode;
     retryAt: number;
     automatic: boolean;
     running: Promise<void> | null;
@@ -231,6 +243,7 @@ export class AppController {
   private adBlockingUserId: string | null = null;
   private deviceSessionRevision = 0;
   private deviceQuotaError: "device_limit" | "device_revoked_limit" | null = null;
+  private deviceSlotAvailable = false;
   // The error a guard route takeover replaced, with the operation then current: a later
   // operation publishes its own outcome instead (see reverifyGuardRoute).
   private takeoverDisplacedError: { operation: number; error: AppErrorCode | null } | null = null;
@@ -243,6 +256,16 @@ export class AppController {
   } | null = null;
   // When the published retry delay was received: it runs from then, for every reader.
   private retryAfterSince: number | null = null;
+  private verificationCooldownId = 0;
+  /** A server delay is measured locally. Only native alarms and storage need wall time. */
+  private retryClock: {
+    deadline: number;
+    duration: number;
+    monotonicDeadline: number;
+    reconnectDeadline?: number | null;
+  } | null = null;
+  /** One refusal can pass through creation, capacity handling and reconnection. */
+  private readonly creationDelay = new WeakMap<ApiError, number>();
   private readonly deviceDeletions = new Map<string, Promise<void>>();
   private readonly deviceDeletionCommands = new Map<string, Promise<CommandResult>>();
   private readonly pendingSessions = new Map<ProxySession, string>();
@@ -475,7 +498,9 @@ export class AppController {
     this.exclusionsApplying = true;
     this.publish({ protected: false });
     try {
-      await this.exclusions.apply();
+      if (!this.security.protectionRequested && this.startupGuardFailure === null)
+        await this.exclusions.applyPendingBeforeRelease();
+      else await this.exclusions.apply();
       if (this.security.protectionRequested) {
         await this.blockSafety(this.security.killSwitchEnabled);
         if (
@@ -605,12 +630,11 @@ export class AppController {
     )
       return;
     if (pending.running) return pending.running;
-    if (this.dependencies.now() < pending.retryAt) return;
+    if (this.monotonicNow() < pending.retryAt) return;
     // One automatic attempt per failure. Further retries require another popup read.
     pending.automatic = false;
     pending.running = this.hydrateAccountBestEffort().finally(() => {
       pending.running = null;
-      pending.retryAt = Math.max(pending.retryAt, this.dependencies.now() + RESTORATION_RETRY_MS);
     });
     return pending.running;
   }
@@ -650,10 +674,39 @@ export class AppController {
 
   getSnapshot(): AppSnapshot {
     const snapshot = structuredClone(this.snapshot);
+    if (snapshot.nextRetryAt !== null && snapshot.nextRetryAt === this.security.nextRetryAt)
+      snapshot.nextRetryAt = this.reconnectDueAt();
+    // Account storage may already be read while its profile and cache have yet
+    // to reach the snapshot. An error, unlike this empty view, is actionable.
+    if (
+      this.startupInProgress &&
+      !this.startupSecondaryStorageLoaded &&
+      !snapshot.profile &&
+      !snapshot.error
+    )
+      snapshot.accountRestoring = true;
+    // A read can wake the worker before either alarm is delivered. Never report
+    // protection past the same deadline used to refuse the session's credentials.
+    if (!this.activeSession || this.isProxyExpired(this.activeSession)) {
+      snapshot.protected = false;
+      if (this.activeSession && snapshot.status === "connected") {
+        snapshot.status = "error";
+        snapshot.error ??= "session_expired";
+        snapshot.activeLocation = null;
+        snapshot.activeLocationId = null;
+      }
+    }
+    // A catalogue fallback is a suggestion until the user explicitly saves it.
+    if (
+      !snapshot.protected &&
+      snapshot.selectedLocationId !== null &&
+      snapshot.selectedLocationId !==
+        (this.security.selectedLocationId ?? this.persisted.selectedLocationId)
+    )
+      snapshot.selectedLocationProvisional = true;
     // An expired account may still edit the outage guard. A new credential
     // awaiting its profile must not inherit that list while it authenticates.
     if (this.dependencies.preferences && this.persisted.auth && !this.persisted.profile) {
-      if (this.pendingProfile?.automatic) snapshot.profileRetryAt = this.pendingProfile.retryAt;
       snapshot.siteExclusions = {
         ...structuredClone(EMPTY_SNAPSHOT.siteExclusions),
         pending: true,
@@ -687,8 +740,31 @@ export class AppController {
     // A delay the server asked for runs from when it was received: a popup opened later
     // is given what remains of it, not the whole delay again.
     if (snapshot.retryAfterSeconds !== null && this.retryAfterSince !== null) {
-      const elapsed = Math.floor((this.dependencies.now() - this.retryAfterSince) / 1_000);
+      const elapsed = Math.floor((this.monotonicNow() - this.retryAfterSince) / 1_000);
       snapshot.retryAfterSeconds = Math.max(0, snapshot.retryAfterSeconds - Math.max(0, elapsed));
+      if (snapshot.error === "verification_email_cooldown")
+        snapshot.verificationCooldownId = this.verificationCooldownId;
+    }
+    if (
+      snapshot.error === "rate_limited" &&
+      this.security.retryNotBefore &&
+      this.security.protectionRequested &&
+      !this.activeSession
+    )
+      snapshot.retryAfterSeconds = Math.max(
+        0,
+        Math.ceil((this.retryAllowedAt() - this.dependencies.now()) / 1_000),
+      );
+    // A settings command may clear its own error without resolving this account's delay.
+    const pending = this.pendingProfile;
+    if (pending && this.persisted.auth && !this.persisted.profile) {
+      const remainingMs = Math.max(0, Math.ceil(pending.retryAt - this.monotonicNow()));
+      const { automatic, reason } = pending;
+      snapshot.profileRetry = { reason, remainingMs, automatic };
+      if (automatic) snapshot.profileRetryAt = this.dependencies.now() + remainingMs;
+      snapshot.error ??= reason;
+      if (snapshot.error === reason && reason === "rate_limited")
+        snapshot.retryAfterSeconds = Math.ceil(remainingMs / 1_000);
     }
     return snapshot;
   }
@@ -979,6 +1055,7 @@ export class AppController {
         };
         this.persisted = persisted;
         this.deviceQuotaError = null;
+        this.deviceSlotAvailable = false;
         this.logoutLocalCleanupPending = false;
         // Once the account credential changes, no old account fields may be
         // published while hydration of the new account is pending or failing.
@@ -991,7 +1068,11 @@ export class AppController {
         await this.writeSecurity();
         this.assertCurrent(operation.id);
       });
-      await this.hydrateAccount(operation.signal, operation.trace);
+      await this.hydrateAccount(
+        operation.signal,
+        operation.trace,
+        commit.replaced?.persisted.profile?.userId,
+      );
       // The published account owns the credential from here on, and an
       // unpublished credential it replaced is gone for good.
       if (commit.replaced) this.abandonReplacedCredential(commit.replaced);
@@ -1068,6 +1149,7 @@ export class AppController {
         currentDeviceId: snapshot.currentDeviceId,
         devices: snapshot.devices,
         deviceLimit: snapshot.deviceLimit,
+        deviceListIncomplete: snapshot.deviceListIncomplete,
         locations: snapshot.locations,
         locationsStatus: snapshot.locationsStatus,
         locationsError: snapshot.locationsError,
@@ -1099,17 +1181,35 @@ export class AppController {
       this.activeSession?.id === this.authorizedSessionId &&
       !this.isProxyExpired(this.activeSession)
     ) {
-      return this.changeLocation(locationId ?? this.activeSession.locationId, observer);
+      return this.changeLocation(
+        locationId ?? this.activeSession.locationId,
+        observer,
+        locationId === null,
+      );
     }
-    return this.connectInitialized(locationId, true, observer);
+    // Keep the mode confirmed in the popup throughout hydration. Only Auto may
+    // replace its displayed recommendation with one from the refreshed catalog.
+    const selection = this.dependencies.preferences?.selectLocation
+      ? { automatic: locationId === null, save: false }
+      : undefined;
+    return this.connectInitialized(locationId, true, observer, selection);
+  }
+
+  private resolveLocationMode(requestedMode?: boolean) {
+    const catalog = this.snapshot.locations;
+    return requestedMode === undefined
+      ? this.dependencies.resolveAutomaticLocation?.(catalog)
+      : this.dependencies.resolveAutomaticLocation?.(catalog, requestedMode);
   }
 
   private async connectInitialized(
     requestedLocationId: string | null,
     manual = false,
     observer = this.captureConnectionObserver(),
+    selection?: { automatic: boolean; save: boolean },
   ): Promise<CommandResult> {
     if (!this.preferencesReady()) return failedCommand(new LocalError("storage_unavailable"));
+    const requestedMode = selection?.save ? selection.automatic : undefined;
     const requestedLocation = manual
       ? this.snapshot.locations.find((location) => location.id === requestedLocationId)
       : undefined;
@@ -1157,7 +1257,7 @@ export class AppController {
         this.assertCurrent(operation.id);
         await this.inspectSafety();
       });
-      if (this.security.retryNotBefore && this.security.retryNotBefore > this.dependencies.now()) {
+      if (this.retryAllowedAt() > this.dependencies.now()) {
         await this.withStateMutation(async () => {
           this.assertCurrent(operation.id);
           this.security = {
@@ -1165,8 +1265,8 @@ export class AppController {
             nextRetryAt: this.security.proxyCreationUncertain ? null : this.security.retryNotBefore,
           };
           await this.writeSecurity();
-          if (this.security.nextRetryAt)
-            await this.dependencies.alarms.scheduleReconnect(this.security.nextRetryAt);
+          const due = this.reconnectDueAt();
+          if (due) await this.dependencies.alarms.scheduleReconnect(due);
           this.publish({ status: "error", error: "rate_limited", protected: false });
         });
         return { ok: false, commandError: "rate_limited" };
@@ -1175,7 +1275,7 @@ export class AppController {
       this.assertCurrent(operation.id);
       await this.hydrateAccount(operation.signal, operation.trace);
       this.assertCurrent(operation.id);
-      const automatic = await this.dependencies.resolveAutomaticLocation?.(this.snapshot.locations);
+      const automatic = await this.resolveLocationMode(selection?.automatic);
       this.assertCurrent(operation.id);
       const locationId =
         automatic !== undefined
@@ -1220,6 +1320,7 @@ export class AppController {
         retainedLocation,
         operation.trace,
         selectionRevision,
+        requestedMode,
       );
       this.assertCurrent(operation.id);
       this.assertSessionLocation(created, locationId);
@@ -1240,12 +1341,15 @@ export class AppController {
         this.credentialsAllowed = true;
         await this.dependencies.proxy.apply(sessionToApply);
         this.assertCurrent(operation.id);
-        this.persisted = { ...this.persisted, selectedLocationId: locationId, autoConnect: true };
-        await this.dependencies.storage.writePersisted(this.persisted);
-        this.assertCurrent(operation.id);
+        const mode = this.selectionRevision === selectionRevision ? requestedMode : undefined;
+        if (mode === undefined) {
+          this.persisted = { ...this.persisted, selectedLocationId: locationId, autoConnect: true };
+          await this.dependencies.storage.writePersisted(this.persisted);
+          this.assertCurrent(operation.id);
+        }
         await this.dependencies.alarms.scheduleSession(sessionToApply);
         this.assertCurrent(operation.id);
-        await this.authorizeSession(sessionToApply, operation.id);
+        await this.authorizeSession(sessionToApply, operation.id, mode);
         this.publish({
           status: "connected",
           protected: true,
@@ -1349,19 +1453,60 @@ export class AppController {
     return { ok: true };
   }
 
+  /**
+   * Caller holds stateMutation. Only a verified session or a definitive server_full
+   * refusal decides the new target and mode. A refusal retains the predecessor.
+   */
+  private async commitActiveSelection(
+    locationId: string,
+    automatic: boolean,
+    id: number,
+    session: ProxySession | null,
+  ): Promise<void> {
+    const preferences = this.dependencies.preferences;
+    if (!preferences?.selectLocation) throw new LocalError("storage_unavailable");
+    const owner = this.persisted.profile?.userId;
+    const controlRevision = this.proxyControlRevision;
+    const verify = () => {
+      this.assertCurrent(id);
+      if (!owner || owner !== this.persisted.profile?.userId || !preferences.ready(owner))
+        throw new LocalError("storage_unavailable");
+      if (session) {
+        this.assertNoStartupStop();
+        this.assertNoProxyRefusal(session);
+        if (this.isProxyExpired(session)) throw new LocalError("session_expired");
+      }
+    };
+    await preferences.selectLocation(automatic, async (save, restore) => {
+      verify();
+      await this.commitLocationSelection(locationId, save, restore, {
+        verify,
+        controlRevision,
+        full: session === null,
+      });
+    });
+    verify();
+  }
+
   /** While holding both queues, save the target and its mode in a single local write. */
   private async commitLocationSelection(
     locationId: string,
     save: LocalCommit,
     restore: LocalCommit,
+    active?: { verify(): void; controlRevision: number; full: boolean },
   ): Promise<void> {
     const previousAccount = this.persisted;
     const previousSecurity = this.security;
-    const account = { ...previousAccount, selectedLocationId: locationId };
+    const account = {
+      ...previousAccount,
+      selectedLocationId: locationId,
+      ...(active && !active.full ? { autoConnect: true } : {}),
+    };
     const security = {
       ...previousSecurity,
       selectedLocationId: locationId,
-      capacityBlockedLocationId: null,
+      capacityBlockedLocationId: active?.full ? locationId : null,
+      ...(active?.full ? { retrySuspended: true, nextRetryAt: null } : {}),
     };
     const write = async (target: PersistedState, state: SecurityState, commit: LocalCommit) => {
       const stored = this.storedSecurity(state);
@@ -1373,17 +1518,31 @@ export class AppController {
       );
       this.storedSecurityKey = securityKey(stored);
     };
-    const change = { written: false };
+    const change = { written: false, verified: false };
     try {
       await write(account, security, async (entries) => {
+        active?.verify();
         await save(entries);
         change.written = true;
       });
-    } catch {
+      change.verified = true;
+      // The final control check also covers events that arrived during storage I/O.
+      if (active && !active.full) {
+        let revision = active.controlRevision;
+        while (revision !== this.proxyControlRevision) {
+          revision = this.proxyControlRevision;
+          await this.dependencies.proxy.assertControllable();
+          active.verify();
+        }
+      }
+      active?.verify();
+    } catch (error) {
       // Verification can fail after storage.set resolved. Undo the whole change before
       // another selection, favourite edit or account reset can run.
-      if (change.written)
+      if (change.written && this.persisted === previousAccount)
         await write(previousAccount, previousSecurity, restore).catch(() => undefined);
+      if (change.verified) throw error;
+      active?.verify();
       throw new LocalError("storage_unavailable");
     }
     // Logout can clear the account before acquiring this lock. The completion of an
@@ -1427,14 +1586,24 @@ export class AppController {
   async changeLocation(
     locationId: string,
     observer = this.captureConnectionObserver(),
+    automaticSelection = false,
   ): Promise<CommandResult> {
     this.connectionIntentRevision += 1;
     await this.initialize(observer);
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
     const previous = this.activeSession;
+    const requestedMode = this.dependencies.preferences?.selectLocation
+      ? automaticSelection
+      : undefined;
     if (previous?.id !== this.authorizedSessionId || this.isProxyExpired(previous)) {
-      return this.connect(locationId, observer);
+      if (this.startupGuardFailure) return { ok: false, commandError: this.startupGuardFailure };
+      return this.connectInitialized(
+        automaticSelection ? null : locationId,
+        true,
+        observer,
+        requestedMode === undefined ? undefined : { automatic: requestedMode, save: true },
+      );
     }
     const requestedLocation = this.snapshot.locations.find(
       (location) => location.id === locationId,
@@ -1461,6 +1630,7 @@ export class AppController {
           operation.id,
           renewalScheduled,
           selectionRevision,
+          requestedMode,
         );
         return { ok: true };
       }
@@ -1470,7 +1640,7 @@ export class AppController {
       this.assertCurrent(operation.id);
       await this.refreshEntitlement(operation.signal, operation.trace);
       this.assertCurrent(operation.id);
-      const automatic = await this.dependencies.resolveAutomaticLocation?.(this.snapshot.locations);
+      const automatic = await this.resolveLocationMode(requestedMode);
       this.assertCurrent(operation.id);
       this.traceConnection(
         {
@@ -1502,6 +1672,7 @@ export class AppController {
           operation.id,
           renewalScheduled,
           selectionRevision,
+          requestedMode,
         );
         return { ok: true };
       }
@@ -1514,6 +1685,7 @@ export class AppController {
         retainedLocation,
         operation.trace,
         selectionRevision,
+        requestedMode,
       );
       this.assertCurrent(operation.id);
       this.assertSessionLocation(replacement, locationId);
@@ -1535,9 +1707,12 @@ export class AppController {
         this.credentialsAllowed = true;
         await this.dependencies.proxy.apply(sessionToApply);
         this.assertCurrent(operation.id);
-        this.persisted = { ...this.persisted, selectedLocationId: locationId, autoConnect: true };
-        await this.dependencies.storage.writePersisted(this.persisted);
-        this.assertCurrent(operation.id);
+        const mode = this.selectionRevision === selectionRevision ? requestedMode : undefined;
+        if (mode === undefined) {
+          this.persisted = { ...this.persisted, selectedLocationId: locationId, autoConnect: true };
+          await this.dependencies.storage.writePersisted(this.persisted);
+          this.assertCurrent(operation.id);
+        }
         await this.dependencies.alarms.scheduleSession(sessionToApply);
         this.assertCurrent(operation.id);
         immediatelyRevoked = [previous.id, ...this.retiredSessionIds()];
@@ -1548,7 +1723,7 @@ export class AppController {
         });
         this.assertCurrent(operation.id);
         this.retiredSessions = [];
-        await this.authorizeSession(sessionToApply, operation.id);
+        await this.authorizeSession(sessionToApply, operation.id, mode);
         this.publish({
           status: "connected",
           protected: true,
@@ -1634,8 +1809,17 @@ export class AppController {
     }
   }
 
+  /** The VPN result stays available while only the remote logout is pending. */
+  private currentStop(): Promise<CommandResult> | undefined {
+    return this.latestStop?.id === this.operationId ? this.latestStop.local : undefined;
+  }
+
   async disconnect(): Promise<CommandResult> {
     this.connectionIntentRevision += 1;
+    // Logout already includes the VPN stop. Join its local result, even if it is
+    // repairing unread stores, without waiting for a remote revocation.
+    const stopping = this.currentStop();
+    if (stopping) return stopping;
     this.startupStopRequests += 1;
     this.startupRotationWait?.abort();
     this.credentialsAllowed = false;
@@ -1645,7 +1829,7 @@ export class AppController {
       this.startupStopRequests -= 1;
     }
     if (!this.startupStorageLoaded) return failedCommand(new LocalError("storage_unavailable"));
-    return this.runStop(() => this.disconnectInitialized());
+    return this.currentStop() ?? this.runStop(() => this.disconnectInitialized());
   }
 
   private async disconnectInitialized(): Promise<CommandResult> {
@@ -1721,29 +1905,30 @@ export class AppController {
   }
 
   /**
-   * Settings and permission changes re-evaluate the state left by an explicit stop.
+   * Settings, permissions and account refusals re-evaluate the state left by an explicit stop.
    * They must not supersede it midway through local cleanup. Remote revocation, on
    * the other hand, should not delay them once the local state is settled.
    */
   private runStop(
-    start: (localDone: () => void) => Promise<CommandResult>,
+    start: (localDone: (result: CommandResult) => void) => Promise<CommandResult>,
   ): Promise<CommandResult> {
-    let release!: () => void;
-    const local = new Promise<void>((resolve) => {
+    let release!: (result: CommandResult) => void;
+    const local = new Promise<CommandResult>((resolve) => {
       release = resolve;
     });
+    const command = start(release);
+    // Both stops take their operation synchronously, before their first await.
+    this.latestStop = { id: this.operationId, local };
     this.localStops.add(local);
-    const localDone = () => {
-      if (this.localStops.delete(local)) release();
-    };
-    const command = start(localDone);
+    void local.then(() => this.localStops.delete(local));
     if (!this.startupSecondaryStorageLoaded || this.startupGuardFailure !== null)
       this.startupRecoveryCommands.add(command);
-    const finished = () => {
-      localDone();
+    const finished = (result: CommandResult) => {
+      release(result);
+      if (this.latestStop?.local === local) this.latestStop = undefined;
       this.startupRecoveryCommands.delete(command);
     };
-    void command.then(finished, finished);
+    void command.then(finished, (error: unknown) => finished(failedCommand(error)));
     return command;
   }
 
@@ -1764,6 +1949,7 @@ export class AppController {
   }
 
   private async performLogout(diagnosticGeneration: number): Promise<CommandResult> {
+    const generation = this.accountGeneration;
     this.startupStopRequests += 1;
     this.startupRotationWait?.abort();
     this.credentialsAllowed = false;
@@ -1777,10 +1963,18 @@ export class AppController {
       this.endDiagnosticAccountChange(diagnosticGeneration);
       return failedCommand(new LocalError("storage_unavailable"));
     }
+    // In the opposite order, finish the VPN stop before removing its account.
+    while (this.localStops.size) await Promise.all(this.localStops);
+    if (generation !== this.accountGeneration) {
+      this.endDiagnosticAccountChange(diagnosticGeneration);
+      return supersededCommand();
+    }
     return this.runStop((localDone) => this.logoutInitialized(localDone));
   }
 
-  private async logoutInitialized(localDone: () => void): Promise<CommandResult> {
+  private async logoutInitialized(
+    localDone: (result: CommandResult) => void,
+  ): Promise<CommandResult> {
     if (!this.persisted.auth && this.snapshot.logoutOutcome && this.logoutLocalCleanupPending)
       return this.retryLocalLogoutCleanup();
     if (!this.persisted.auth && this.snapshot.logoutOutcome)
@@ -1800,7 +1994,7 @@ export class AppController {
       try {
         await this.withStateMutation(async () => {
           this.assertCurrent(operation.id);
-          const transient = await this.dependencies.storage.readTransient();
+          const transient = await boundedRead(this.dependencies.storage.readTransient());
           this.assertCurrent(operation.id);
           if (transient.cleanupUncertain) await this.recordCleanupUncertainty();
           await this.cleanup.initialize();
@@ -1911,7 +2105,7 @@ export class AppController {
         error: this.snapshot.profile ? mapError(releaseError) : "storage_unavailable",
       });
     }
-    localDone();
+    localDone(releaseError ? failedCommand(releaseError) : { ok: true });
     // A pending POST must be allowed to return its ID before this token is
     // invalidated. These bounded waits never hold the state mutation lock.
     const timeoutMs = this.dependencies.remoteCleanupTimeoutMs ?? API_TIMEOUT_MS;
@@ -2176,14 +2370,7 @@ export class AppController {
         });
       });
       this.assertCurrent(operation.id);
-      if (
-        this.security.protectionRequested &&
-        !this.activeSession &&
-        this.hasValidApiSession() &&
-        !this.security.nextRetryAt &&
-        !this.security.proxyCreationUncertain &&
-        !this.security.retrySuspended
-      )
+      if (this.reconnectionDue() && this.hasValidApiSession())
         // The reconnection stays bound to the history this command started in.
         return await this.connectInitialized(this.security.selectedLocationId, false, observer);
       return { ok: true };
@@ -2197,6 +2384,71 @@ export class AppController {
   /** Read through a method: a restoration awaited meanwhile may have repaired it. */
   private startupGuardRefused(): boolean {
     return this.startupGuardFailure !== null;
+  }
+
+  private monotonicNow(): number {
+    return this.dependencies.monotonicNow?.() ?? performance.now();
+  }
+
+  /** Never start a server delay over after a storage or catalog operation. */
+  private serverDelayRemaining(error: unknown): number {
+    if (!(error instanceof ApiError) || !error.retryAfterSeconds) return 0;
+    const deadline = this.creationDelay.get(error);
+    return deadline === undefined
+      ? error.retryAfterSeconds * 1_000
+      : Math.max(0, Math.ceil(deadline - this.monotonicNow()));
+  }
+
+  /** Keep the longer of an outstanding delay and a new one, using one clock origin. */
+  private serverRetryDeadline(delayMs: number): number | null {
+    const now = this.dependencies.now();
+    const duration = Math.max(delayMs, this.retryAllowedAt() - now);
+    if (duration <= 0) {
+      this.retryClock = null;
+      return null;
+    }
+    const deadline = now + duration;
+    this.retryClock = { deadline, duration, monotonicDeadline: this.monotonicNow() + duration };
+    return deadline;
+  }
+
+  private retryAllowedAt(): number {
+    const deadline = this.security.retryNotBefore;
+    if (!deadline) return 0;
+    const clock = this.retryClock;
+    if (clock?.deadline !== deadline) return deadline;
+    const remaining = Math.ceil(clock.monotonicDeadline - this.monotonicNow());
+    return remaining > 0 ? this.dependencies.now() + remaining : 0;
+  }
+
+  private reconnectDueAt(): number | null {
+    const { nextRetryAt, retryNotBefore } = this.security;
+    const clock = this.retryClock;
+    if (!nextRetryAt || clock?.deadline !== retryNotBefore) return nextRetryAt;
+    // A longer backoff issued with this refusal shares its origin. A separate
+    // unanswered-creation deadline keeps its own date.
+    if (
+      this.security.proxyCreationUncertainUntil === nextRetryAt ||
+      (nextRetryAt !== clock.reconnectDeadline && nextRetryAt !== clock.deadline)
+    )
+      return Math.max(nextRetryAt, this.retryAllowedAt());
+    const remaining =
+      clock.monotonicDeadline + (nextRetryAt - clock.deadline) - this.monotonicNow();
+    return this.dependencies.now() + Math.ceil(remaining);
+  }
+
+  /** A settings or permissions change can supersede an attempt whose alarm
+   * already fired. Only a future deadline still owns that reconnection. */
+  private reconnectionDue(): boolean {
+    return (
+      this.security.protectionRequested &&
+      !this.activeSession &&
+      !this.startupStopRequests &&
+      !this.localStops.size &&
+      (this.reconnectDueAt() ?? 0) <= this.dependencies.now() &&
+      !this.retriesSuspended() &&
+      !this.security.retrySuspended
+    );
   }
 
   /**
@@ -2232,11 +2484,34 @@ export class AppController {
       return { ok: false, commandError: "server_full" };
     if (!automatic) await this.clearCapacityBlock();
     if (!this.hasValidApiSession()) {
-      if (this.retryPendingRotation()) return { ok: false, commandError: "network_error" };
-      await this.clearInvalidAccount("unauthorized");
-      return { ok: false, commandError: "unauthorized" };
+      const rotation = this.retryPendingRotation();
+      if (rotation === null) {
+        await this.clearInvalidAccount("unauthorized");
+        return { ok: false, commandError: "unauthorized" };
+      }
+      const operation = this.operationId;
+      const intent = this.connectionIntentRevision;
+      const account = this.accountAbort.signal;
+      await beforeDeadline(rotation, API_TIMEOUT_MS);
+      const current = this.isCurrent(operation) && this.connectionIntentRevision === intent;
+      if (automatic) {
+        const stillDue = () =>
+          !account.aborted &&
+          !this.accountRefusalPending() &&
+          !(this.statusOperation === this.operationId && this.snapshot.status === "connecting") &&
+          this.security.nextRetryAt !== null &&
+          this.reconnectionDue();
+        if (!stillDue()) return supersededCommand();
+        if (!current || !this.hasValidApiSession()) return this.rearmRotationRetry(stillDue);
+      } else {
+        // A manual retry after a scheduling failure may itself finish the conversion.
+        // The same click can then reconnect, unless a newer command superseded it.
+        if (!current || account.aborted || this.startupStopRequests || this.localStops.size)
+          return supersededCommand();
+        if (!this.hasValidApiSession()) return { ok: false, commandError: "network_error" };
+      }
     }
-    if (this.security.retryNotBefore && this.security.retryNotBefore > this.dependencies.now()) {
+    if (this.retryAllowedAt() > this.dependencies.now()) {
       if (this.security.proxyCreationUncertain) {
         this.publish({ error: "rate_limited" });
         return { ok: false, commandError: "rate_limited" };
@@ -2249,7 +2524,7 @@ export class AppController {
         };
         await this.writeSecurity();
         await this.dependencies.alarms.scheduleReconnect(
-          this.security.retryNotBefore ?? this.dependencies.now(),
+          this.retryAllowedAt() || this.dependencies.now(),
         );
         this.publish({});
       });
@@ -2261,6 +2536,34 @@ export class AppController {
     )
       return this.refreshProxySession(!automatic, observer);
     return await this.connectInitialized(this.security.selectedLocationId, !automatic, observer);
+  }
+
+  /** A pending conversion consumed the one-shot alarm. Publish a new deadline
+   * only after both the durable write and the browser's confirmation succeeded. */
+  private rearmRotationRetry(stillDue: () => boolean): Promise<CommandResult> {
+    return this.withStateMutation(async () => {
+      if (!stillDue()) return supersededCommand();
+      const nextRetryAt = this.dependencies.now() + REFRESH_RETRY_MS;
+      this.security = { ...this.security, nextRetryAt };
+      const arm = async () => {
+        await this.writeSecurity();
+        await this.dependencies.alarms.scheduleReconnect(nextRetryAt);
+      };
+      try {
+        // Both operations replace the same record or named alarm. A second
+        // attempt repairs a transient refusal without creating another retry.
+        await arm().catch(arm);
+      } catch {
+        this.failureSuspendedRetries = true;
+        this.security = { ...this.security, nextRetryAt: null, retrySuspended: true };
+        delete this.security.retryCause;
+        await Promise.allSettled([this.writeSecurity(), this.dependencies.alarms.clearReconnect()]);
+        this.publish({ status: "error", error: "traffic_guard_failed", retryAfterSeconds: null });
+        return { ok: false, commandError: "traffic_guard_failed" };
+      }
+      this.publish({});
+      return { ok: false, commandError: "network_error" };
+    });
   }
 
   async handlePrivacyChange(): Promise<void> {
@@ -2332,6 +2635,16 @@ export class AppController {
     await this.initialize(observer);
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
+    const pending = this.pendingProfile;
+    if (pending && !this.persisted.profile) {
+      const remaining = pending.retryAt - this.monotonicNow();
+      if (remaining > 0)
+        return {
+          ok: false,
+          commandError: pending.reason,
+          commandRetryAfterSeconds: Math.ceil(remaining / 1_000),
+        };
+    }
     const operation = { id: this.operationId, signal: this.accountAbort.signal };
     try {
       if (!(await this.hydrateAccount(operation.signal, trace))) return supersededCommand();
@@ -2347,7 +2660,7 @@ export class AppController {
       return { ok: true };
     } catch (error) {
       if (!this.isCurrent(operation.id)) return supersededCommand();
-      await this.handleOperationError(error, this.snapshot.protected);
+      await this.handleOperationError(error, this.snapshot.protected, "read");
       return failedCommand(error);
     }
   }
@@ -2373,45 +2686,63 @@ export class AppController {
   }
 
   async refreshDevices(): Promise<CommandResult> {
+    const generation = this.accountGeneration;
     await this.initialize();
+    if (generation !== this.accountGeneration) return supersededCommand();
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
     const operation = { id: this.operationId, signal: this.accountAbort.signal };
     const revision = ++this.deviceListRevision;
+    const intent = this.connectionIntentRevision;
+    // Renewing the same connection does not replace the account's device list.
+    const ownsRead = () =>
+      !operation.signal.aborted &&
+      generation === this.accountGeneration &&
+      intent === this.connectionIntentRevision &&
+      revision === this.deviceListRevision;
     try {
       const token = this.requireToken();
       const userId = this.requireUserId();
       const result = await this.dependencies.api.getDevices(token, operation.signal);
-      this.assertCurrent(operation.id);
-      if (revision !== this.deviceListRevision) return supersededCommand();
+      if (!ownsRead()) return supersededCommand();
       const currentDeviceId = await this.findBrowserDevice(
         userId,
         token,
         operation.signal,
         result.devices,
       );
-      this.assertCurrent(operation.id);
-      if (revision !== this.deviceListRevision) return supersededCommand();
-      const kept = this.connectionErrorToKeep();
-      this.publish({
-        devices: result.devices,
-        deviceLimit: result.limit,
+      if (!ownsRead()) return supersededCommand();
+      const kept = this.isCurrent(operation.id)
+        ? this.connectionErrorToKeep()
+        : this.snapshot.error;
+      this.publishDeviceList(
+        result,
+        this.deviceQuotaError ?? (isDeviceQuota(this.snapshot.error) ? this.snapshot.error : kept),
         currentDeviceId,
-        error:
-          this.deviceQuotaError ??
-          (isDeviceQuota(this.snapshot.error) ? this.snapshot.error : kept),
-      });
+      );
       return { ok: true };
     } catch (error) {
-      if (
-        !this.isCurrent(operation.id) ||
-        operation.signal.aborted ||
-        revision !== this.deviceListRevision
-      )
-        return supersededCommand();
-      await this.handleOperationError(error, this.snapshot.protected);
+      if (!ownsRead()) return supersededCommand();
+      if (this.isCurrent(operation.id) || isUnauthorized(error))
+        await this.handleOperationError(error, this.snapshot.protected, "read");
       return failedCommand(error);
     }
+  }
+
+  private publishDeviceList(
+    result: DeviceList,
+    error: AppErrorCode | null,
+    currentDeviceId = this.snapshot.currentDeviceId,
+  ): void {
+    const incomplete = Boolean(result.omittedDeviceIds?.length);
+    this.deviceSlotAvailable = !incomplete && result.devices.length < result.limit;
+    this.publish({
+      devices: result.devices,
+      deviceLimit: result.limit,
+      deviceListIncomplete: incomplete,
+      currentDeviceId,
+      error,
+    });
   }
 
   /** Reads the choice of the account for the ad blocker. */
@@ -2509,6 +2840,8 @@ export class AppController {
       return failedCommand(error);
     }
     const initialId = this.operationId;
+    const connected = this.activeSession !== null;
+    const deviceSessionRevision = this.deviceSessionRevision;
     let intentRevision = this.connectionIntentRevision;
     const resumeAfterQuota =
       this.security.protectionRequested &&
@@ -2558,12 +2891,18 @@ export class AppController {
         intentRevision = this.connectionIntentRevision;
       }
       const operation = { id: this.operationId, signal: accountSignal };
-      // A sibling deletion's quota recovery advances the operation id without
-      // replacing this account or intent, so it supersedes no reply to this DELETE.
+      // Automatic session renewals and a sibling deletion's pending recovery
+      // advance the operation id without replacing this account or intent.
+      const renewed = () =>
+        connected &&
+        !deletingCurrent &&
+        !this.isCurrent(operation.id) &&
+        this.deviceSessionRevision === deviceSessionRevision;
       const ownsDeletion = () =>
         this.connectionIntentRevision === intentRevision &&
         ownsAccount() &&
         (this.isCurrent(operation.id) ||
+          renewed() ||
           (resumeAfterQuota && !this.activeSession && this.security.protectionRequested));
       ++this.deviceListRevision;
       try {
@@ -2581,7 +2920,8 @@ export class AppController {
           )
             await sibling;
           if (!ownsDeletion()) return supersededCommand();
-          await this.handleOperationError(error, this.snapshot.protected);
+          if (!renewed() || isUnauthorized(error))
+            await this.handleOperationError(error, this.snapshot.protected);
           return failedCommand(error);
         }
       }
@@ -2610,13 +2950,9 @@ export class AppController {
       try {
         const result = await this.dependencies.api.getDevices(token, operation.signal);
         if (!ownsDeletion()) return supersededCommand();
+        // Enrollment by a sibling can already have replaced the local marker.
         if (revision === this.deviceListRevision)
-          this.publish({
-            devices: result.devices,
-            deviceLimit: result.limit,
-            currentDeviceId: deletingCurrent ? null : currentDeviceId,
-            error: null,
-          });
+          this.publishDeviceList(result, this.isCurrent(operation.id) ? null : this.snapshot.error);
       } catch (error) {
         if (!ownsDeletion()) return supersededCommand();
         if (isUnauthorized(error)) {
@@ -2652,7 +2988,7 @@ export class AppController {
         }
       }
       if (presentationError && revision === this.deviceListRevision) {
-        await this.handleOperationError(presentationError, this.snapshot.protected);
+        if (!renewed()) await this.handleOperationError(presentationError, this.snapshot.protected);
         return failedCommand(presentationError);
       }
       return { ok: true };
@@ -2719,7 +3055,7 @@ export class AppController {
         if (until === undefined || !this.security.protectionRequested) return;
         if (until > this.dependencies.now()) {
           await this.dependencies.alarms.scheduleReconnect(
-            Math.max(until, this.security.nextRetryAt ?? 0),
+            Math.max(until, this.reconnectDueAt() ?? 0),
           );
           return;
         }
@@ -2736,9 +3072,10 @@ export class AppController {
           return;
         }
       }
-      if (!this.security.protectionRequested || !this.security.nextRetryAt) return;
-      if (this.security.nextRetryAt > this.dependencies.now()) {
-        await this.dependencies.alarms.scheduleReconnect(this.security.nextRetryAt);
+      const due = this.reconnectDueAt();
+      if (!this.security.protectionRequested || !due) return;
+      if (due > this.dependencies.now()) {
+        await this.dependencies.alarms.scheduleReconnect(due);
         return;
       }
       // An attempt in progress publishes its own outcome and schedules its own retry:
@@ -3030,14 +3367,7 @@ export class AppController {
           this.publish({ status: "disconnected", protected: false, activeLocationId: null });
         }
       });
-      if (
-        this.isCurrent(operation.id) &&
-        !this.activeSession &&
-        this.hasValidApiSession() &&
-        !this.security.nextRetryAt &&
-        !this.security.proxyCreationUncertain &&
-        !this.security.retrySuspended
-      )
+      if (this.isCurrent(operation.id) && this.reconnectionDue() && this.hasValidApiSession())
         await this.connectInitialized(this.security.selectedLocationId, false, observer);
     } catch (error) {
       if (this.isCurrent(operation.id)) await this.enterFailure(error, operation.id, false);
@@ -3130,11 +3460,20 @@ export class AppController {
       if (!keepAllowance) await this.dependencies.safety.suspend().catch(noteGuardFailure);
       if (!this.startupStorageLoaded) {
         await this.dependencies.storage.configureTrustedContexts();
-        this.persisted = await this.dependencies.storage.readPersisted();
-        this.security = await this.dependencies.securityStorage.read(
-          this.persisted.autoConnect,
-          this.persisted.selectedLocationId,
+        // The account observer must share the same deadline as its caller. A late
+        // read must never reattach an account after logout.
+        this.persisted = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+          wait(this.dependencies.storage.readPersisted(wait)),
         );
+        const { autoConnect, selectedLocationId } = this.persisted;
+        const stored = await boundedRead(
+          this.dependencies.securityStorage.read(autoConnect, selectedLocationId, false),
+        );
+        // Migration is a write. Start it only after the read succeeded, and await it
+        // to completion before another command can change the stored intent.
+        const restored = stored ?? securityFromLegacy(autoConnect, selectedLocationId);
+        if (!stored) await this.dependencies.securityStorage.write(restored);
+        this.security = restored;
         this.storedSecurityKey = securityKey(this.security);
         this.startupStorageLoaded = true;
         await this.restoreHistoricalCleanup();
@@ -3162,7 +3501,7 @@ export class AppController {
         profile &&
         preferences &&
         (this.security.protectionRequested || this.exclusions.pending) &&
-        !(await preferences.matches(profile.userId).catch(() => false))
+        !(await boundedRead(preferences.matches(profile.userId)).catch(() => false))
       );
       if (unverified) {
         preferences.invalidate();
@@ -3208,9 +3547,9 @@ export class AppController {
       const operation = this.startOperation(observer);
       const currentDeviceId =
         this.persisted.profile && !this.persisted.pendingDeviceCleanup
-          ? await this.dependencies.identity
-              .getDeviceId(this.persisted.profile.userId)
-              .catch(() => null)
+          ? await boundedRead(
+              this.dependencies.identity.getDeviceId(this.persisted.profile.userId),
+            ).catch(() => null)
           : null;
       const cachedAccount = await this.restoreAccountCache();
       // A recent refresh is not repeated by every worker: the popup asks for one when it
@@ -3260,7 +3599,7 @@ export class AppController {
           this.publish({ protected: false });
         });
       }
-      const transient = await this.dependencies.storage.readTransient();
+      const transient = await boundedRead(this.dependencies.storage.readTransient());
       if (transient.cleanupUncertain) await this.recordCleanupUncertainty();
       if (transient.proxySession)
         this.sessionRenewals.set(transient.proxySession, {
@@ -3272,7 +3611,9 @@ export class AppController {
       // Migrate sessions created before the durable ledger was introduced.
       // Do this before clearing expired-account or browser-session credentials.
       const owner = this.persisted.profile?.userId;
-      const deviceRecovery = owner ? await this.dependencies.identity.getRecovery(owner) : null;
+      const deviceRecovery = owner
+        ? await boundedRead(this.dependencies.identity.getRecovery(owner))
+        : null;
       if (
         !owner &&
         [
@@ -3364,6 +3705,7 @@ export class AppController {
               : this.persisted.auth
                 ? "api_token_expired"
                 : null,
+            "startup",
           );
         if (logoutOutcome) this.publish({ logoutOutcome });
         return;
@@ -3459,12 +3801,7 @@ export class AppController {
           if (this.startupStopRequests > 0) await this.blockSafety(this.security.killSwitchEnabled);
           this.assertNoStartupStop();
           this.publish({
-            status:
-              !this.security.proxyCreationUncertain &&
-              this.security.capacityBlockedLocationId !== restoredSession.locationId &&
-              transient.refreshAttempts > 0
-                ? "refreshing"
-                : "connected",
+            status: resumeAt !== null && transient.refreshAttempts > 0 ? "refreshing" : "connected",
             protected: true,
             activeLocationId: restoredSession.locationId,
             selectedLocationId: this.security.selectedLocationId ?? restoredSession.locationId,
@@ -3518,7 +3855,7 @@ export class AppController {
             this.security.proxyCreationUncertainUntil !== undefined
           )
             await this.dependencies.alarms.scheduleReconnect(
-              Math.max(this.security.proxyCreationUncertainUntil, this.security.nextRetryAt ?? 0),
+              Math.max(this.security.proxyCreationUncertainUntil, this.reconnectDueAt() ?? 0),
             );
           this.publish({
             protected: false,
@@ -3532,8 +3869,9 @@ export class AppController {
           });
           return;
         }
-        if (this.security.nextRetryAt && this.security.nextRetryAt > this.dependencies.now()) {
-          await this.dependencies.alarms.scheduleReconnect(this.security.nextRetryAt);
+        const due = this.reconnectDueAt();
+        if (due && due > this.dependencies.now()) {
+          await this.dependencies.alarms.scheduleReconnect(due);
           this.publish({
             protected: false,
             status: "error",
@@ -3593,11 +3931,14 @@ export class AppController {
       let errorCode = mapError(error);
       if (
         restoringStoredSession &&
-        errorCode === "session_expired" &&
-        this.security.protectionRequested
+        this.security.protectionRequested &&
+        (errorCode === "session_expired" ||
+          (error instanceof AlarmNotScheduledError &&
+            error.alarmName === ALARM_EXPIRY &&
+            this.isProxyExpired(restoringStoredSession)))
       ) {
-        // The expiry alarm itself awaits this restoration. Retire the expired session
-        // here and leave any immediate replacement to the ordinary startup handoff.
+        // The expiry alarm can be consumed before its verification finishes and
+        // its handler awaits this restoration. Retire the session here in either case.
         await this.expireSession();
         if (this.takeExpiryReconnection())
           this.startupConnection = () =>
@@ -3731,7 +4072,7 @@ export class AppController {
     try {
       const [persisted, transient] = await wait(
         Promise.all([
-          this.dependencies.storage.readPersisted(),
+          this.dependencies.storage.readPersisted(wait, false),
           this.dependencies.storage.readTransient(),
         ]),
       );
@@ -3750,6 +4091,7 @@ export class AppController {
           this.dependencies.securityStorage.read(
             persisted.autoConnect,
             persisted.selectedLocationId,
+            false,
           ),
           this.dependencies.preferences?.matches(persisted.profile.userId) ?? true,
           // Restoration joins any policy read already in flight if this stage expires.
@@ -3758,7 +4100,7 @@ export class AppController {
       );
       if (
         !ownsPreferences ||
-        !security.protectionRequested ||
+        !security?.protectionRequested ||
         this.exclusions.pending ||
         this.exclusions.getState().error
       )
@@ -3778,6 +4120,7 @@ export class AppController {
   private async hydrateAccount(
     signal: AbortSignal,
     trace = this.captureConnectionTrace(),
+    replacedOwner?: string,
   ): Promise<boolean> {
     const revision = ++this.accountRevision;
     try {
@@ -3804,6 +4147,14 @@ export class AppController {
           await this.preparePreferences(profile.userId);
           assertNotAborted(signal);
         }
+        // A direct sign-in temporarily hides its predecessor. Use that owner for
+        // this first hydration, just as a refresh uses the currently stored one.
+        const delayOwner = this.persisted.profile?.userId ?? replacedOwner;
+        if (this.security.retryNotBefore && delayOwner !== profile.userId) {
+          this.forgetServerDelay();
+          await this.writeSecurity();
+          assertNotAborted(signal);
+        }
         const selected =
           this.snapshot.selectedLocationId ??
           selectLocation(this.persisted.selectedLocationId, this.snapshot.locations);
@@ -3814,7 +4165,11 @@ export class AppController {
           selectedLocationId: selected,
         };
         if (ownerChanged) delete persisted.pendingDeviceCleanup;
-        await this.dependencies.storage.writePersisted(persisted);
+        try {
+          await this.dependencies.storage.writePersisted(persisted);
+        } catch {
+          throw new LocalError("storage_unavailable");
+        }
         assertNotAborted(signal);
         this.committedAccountRevision = revision;
         this.persisted = persisted;
@@ -3826,11 +4181,12 @@ export class AppController {
         if (ownerChanged) {
           ++this.accountGeneration;
           ++this.deviceListRevision;
+          this.deviceSlotAvailable = false;
         }
         const recovered =
           this.pendingProfile !== null &&
-          this.snapshot.error === "storage_unavailable" &&
-          this.snapshot.status === "error" &&
+          (this.snapshot.error === this.pendingProfile.reason || this.snapshot.error === null) &&
+          (this.snapshot.status === "error" || this.snapshot.status === "disconnected") &&
           !this.security.protectionRequested &&
           !this.activeSession;
         this.pendingProfile = null;
@@ -3838,8 +4194,12 @@ export class AppController {
           profile,
           subscription,
           selectedLocationId: selected,
-          ...(recovered ? { status: "disconnected" as const, error: null } : {}),
-          ...(ownerChanged ? { devices: [], deviceLimit: null, currentDeviceId: null } : {}),
+          ...(recovered
+            ? { status: "disconnected" as const, error: null, retryAfterSeconds: null }
+            : {}),
+          ...(ownerChanged
+            ? { devices: [], deviceLimit: null, deviceListIncomplete: false, currentDeviceId: null }
+            : {}),
         });
         return true;
       });
@@ -3849,16 +4209,29 @@ export class AppController {
       if (revision < this.committedAccountRevision) return false;
       // A rolled-back credential fails like a missing one, whichever request it aborted.
       if (!this.persisted.auth) throw new LocalError("unauthorized");
-      if (
-        !this.persisted.profile &&
-        error instanceof LocalError &&
-        error.code === "storage_unavailable"
-      ) {
-        this.pendingProfile ??= {
-          retryAt: this.dependencies.now() + RESTORATION_RETRY_MS,
-          automatic: true,
-          running: null,
-        };
+      if (!this.persisted.profile) {
+        const reason = mapError(error);
+        if (
+          reason === "storage_unavailable" ||
+          reason === "network_error" ||
+          reason === "request_timeout" ||
+          reason === "invalid_response" ||
+          reason === "rate_limited" ||
+          reason === "proxy_unavailable"
+        ) {
+          const serverDelay = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) : 0;
+          const retryAt = this.monotonicNow() + Math.max(RESTORATION_RETRY_MS, serverDelay * 1_000);
+          const pending = (this.pendingProfile ??= {
+            reason,
+            retryAt,
+            automatic: true,
+            running: null,
+          });
+          pending.reason = reason;
+          pending.retryAt = Math.max(pending.retryAt, retryAt);
+        } else {
+          this.pendingProfile = null;
+        }
       }
       throw error;
     }
@@ -3920,13 +4293,18 @@ export class AppController {
     try {
       await this.hydrateAccount(signal, this.captureConnectionTrace(this.operationId, observer));
     } catch (error) {
-      if (!signal.aborted && this.pendingProfile && !isUnauthorized(error)) {
-        if (error instanceof ApiError && error.retryAfterSeconds)
-          this.pendingProfile.retryAt = Math.max(
-            this.pendingProfile.retryAt,
-            this.dependencies.now() + error.retryAfterSeconds * 1_000,
-          );
-        if (!this.snapshot.error) this.publish({ status: "error", error: "storage_unavailable" });
+      if (
+        !signal.aborted &&
+        !this.persisted.profile &&
+        this.persisted.auth &&
+        !isUnauthorized(error)
+      ) {
+        if (!this.security.protectionRequested && !this.activeSession)
+          this.publish({
+            status: "error",
+            error: mapError(error),
+            retryAfterSeconds: error instanceof ApiError ? (error.retryAfterSeconds ?? null) : null,
+          });
       }
       if (!signal.aborted && isUnauthorized(error)) {
         // A foreground login or explicit stop can take over during this background purge.
@@ -4062,6 +4440,7 @@ export class AppController {
     expectedId: number,
     renewalScheduled = false,
     selectionRevision?: number,
+    requestedMode?: boolean,
   ): Promise<void> {
     await this.withStateMutation(async () => {
       this.assertCurrent(expectedId);
@@ -4076,15 +4455,20 @@ export class AppController {
         this.isProxyExpired(session)
       )
         throw new LocalError("session_expired");
-      this.persisted = { ...this.persisted, selectedLocationId: session.locationId };
-      await this.dependencies.storage.writePersisted(this.persisted);
-      this.assertCurrent(expectedId);
-      this.security = { ...this.security, selectedLocationId: session.locationId };
-      await this.writeSecurity();
-      this.assertCurrent(expectedId);
-      if (this.isProxyExpired(session)) throw new LocalError("session_expired");
+      const mode = this.selectionRevision === selectionRevision ? requestedMode : undefined;
+      if (mode === undefined) {
+        this.persisted = { ...this.persisted, selectedLocationId: session.locationId };
+        await this.dependencies.storage.writePersisted(this.persisted);
+        this.assertCurrent(expectedId);
+        this.security = { ...this.security, selectedLocationId: session.locationId };
+        await this.writeSecurity();
+        this.assertCurrent(expectedId);
+        if (this.isProxyExpired(session)) throw new LocalError("session_expired");
+      }
       if (!renewalScheduled) await this.scheduleRetainedSession(session, expectedId);
       this.assertNoProxyRefusal(session);
+      if (mode !== undefined)
+        await this.commitActiveSelection(session.locationId, mode, expectedId, session);
       this.publish({
         status: "connected",
         protected: true,
@@ -4119,7 +4503,7 @@ export class AppController {
       this.isProxyExpired(session)
     )
       return;
-    let transient = await this.dependencies.storage.readTransient();
+    let transient = await boundedRead(this.dependencies.storage.readTransient());
     this.assertCurrent(expectedId);
     if (this.activeSession !== session || !this.canUseCredentials() || this.isProxyExpired(session))
       return;
@@ -4173,6 +4557,7 @@ export class AppController {
     expectedId: number,
     trace = this.captureConnectionTrace(expectedId),
     selectionRevision?: number,
+    requestedMode?: boolean,
   ): Promise<boolean> {
     const replaced = await this.withStateMutation(async () => {
       this.assertCurrent(expectedId);
@@ -4187,18 +4572,22 @@ export class AppController {
       this.locationsRequest = null;
       const activeLocation = this.locationMetadata(this.activeSession);
       if (error.code === "server_full" && !superseded) {
-        this.security = {
-          ...this.security,
-          capacityBlockedLocationId: locationId,
-          selectedLocationId: locationId,
-          retrySuspended: true,
-          nextRetryAt: null,
-        };
-        await this.writeSecurity();
-        this.assertCurrent(expectedId);
-        this.persisted = { ...this.persisted, selectedLocationId: locationId };
-        await this.dependencies.storage.writePersisted(this.persisted);
-        this.assertCurrent(expectedId);
+        if (requestedMode !== undefined && this.selectionRevision === selectionRevision) {
+          await this.commitActiveSelection(locationId, requestedMode, expectedId, null);
+        } else {
+          this.security = {
+            ...this.security,
+            capacityBlockedLocationId: locationId,
+            selectedLocationId: locationId,
+            retrySuspended: true,
+            nextRetryAt: null,
+          };
+          await this.writeSecurity();
+          this.assertCurrent(expectedId);
+          this.persisted = { ...this.persisted, selectedLocationId: locationId };
+          await this.dependencies.storage.writePersisted(this.persisted);
+          this.assertCurrent(expectedId);
+        }
         await this.dependencies.alarms.clearReconnect();
         if (this.activeSession?.locationId === locationId)
           await this.dependencies.alarms.clearRefresh();
@@ -4206,10 +4595,7 @@ export class AppController {
       } else if (error.code !== "server_full" && error.retryAfterSeconds) {
         this.security = {
           ...this.security,
-          retryNotBefore: Math.max(
-            this.security.retryNotBefore ?? 0,
-            this.dependencies.now() + error.retryAfterSeconds * 1_000,
-          ),
+          retryNotBefore: this.serverRetryDeadline(this.serverDelayRemaining(error)),
         };
         await this.writeSecurity();
         this.assertCurrent(expectedId);
@@ -4265,7 +4651,7 @@ export class AppController {
     try {
       await this.dependencies.proxy.assertControllable();
       this.assertCurrent(operation.id);
-      const transient = await this.dependencies.storage.readTransient();
+      const transient = await boundedRead(this.dependencies.storage.readTransient());
       attempts = manual ? 0 : transient.refreshAttempts;
       this.assertCurrent(operation.id);
       const resumeAt = manual ? 0 : this.refreshResumeAt(previous, transient);
@@ -4366,39 +4752,31 @@ export class AppController {
           this.assertCurrent(operation.id);
           this.activeSession = previous;
           this.retiredSessions = retiredBefore;
-          const delay = Math.max(
-            REFRESH_RETRY_MS,
-            error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0,
-          );
+          const remaining = this.serverDelayRemaining(error);
+          const delay = Math.max(REFRESH_RETRY_MS, remaining);
           if (error instanceof ApiError && error.retryAfterSeconds)
             this.security = {
               ...this.security,
-              retryNotBefore: Math.max(
-                this.security.retryNotBefore ?? 0,
-                this.dependencies.now() + error.retryAfterSeconds * 1000,
-              ),
+              retryNotBefore: this.serverRetryDeadline(remaining),
             };
           const retryAt = this.dependencies.now() + delay;
           const suspended =
             this.security.proxyCreationUncertain ||
             this.security.capacityBlockedLocationId === previous.locationId;
-          await this.writeTransient({
+          const retained: TransientState = {
             proxySession: previous,
             refreshAttempts: suspended ? MAX_REFRESH_ATTEMPTS : attempts + 1,
             ...(suspended ? {} : { refreshRetryAt: retryAt }),
             retiredSessions: retiredBefore,
-          });
+          };
+          await this.writeTransient(retained);
           this.assertCurrent(operation.id);
-          if (
-            !suspended &&
-            attempts + 1 < MAX_REFRESH_ATTEMPTS &&
-            retryAt < Date.parse(previous.expiresAt) - 10_000
-          )
-            await this.dependencies.alarms.scheduleRetry(retryAt);
+          const resumeAt = this.refreshResumeAt(previous, retained);
+          if (resumeAt !== null) await this.dependencies.alarms.scheduleRetry(resumeAt);
           else await this.dependencies.alarms.clearRefresh();
           await this.authorizeSession(previous, operation.id);
           this.publish({
-            status: suspended ? "connected" : "refreshing",
+            status: resumeAt === null ? "connected" : "refreshing",
             protected: true,
             error: mapError(error),
           });
@@ -4440,7 +4818,7 @@ export class AppController {
     // keeps its own time.
     if (!this.expiryReconnection) return false;
     this.expiryReconnection = false;
-    const due = this.security.nextRetryAt;
+    const due = this.reconnectDueAt();
     return (
       due !== null &&
       due <= this.dependencies.now() + EXPIRY_RECONNECT_DELAY_MS &&
@@ -4457,7 +4835,10 @@ export class AppController {
     if (this.security.capacityBlockedLocationId === session.locationId) return null;
     if (transient.refreshAttempts >= MAX_REFRESH_ATTEMPTS) return null;
     const scheduled = transient.refreshAttempts > 0 ? (transient.refreshRetryAt ?? 0) : 0;
-    const resumeAt = Math.max(scheduled, this.security.retryNotBefore ?? 0);
+    const resumeAt = Math.max(
+      scheduled === this.security.retryNotBefore ? 0 : scheduled,
+      this.retryAllowedAt(),
+    );
     return resumeAt >= Date.parse(session.expiresAt) - 10_000 ? null : resumeAt;
   }
 
@@ -4467,6 +4848,7 @@ export class AppController {
 
   private forgetInvalidAccount(error: AppErrorCode | null): void {
     this.cancelAccountRefreshes();
+    this.forgetServerDelay();
     this.credentialsAllowed = false;
     this.activeSession = null;
     this.retiredSessions = [];
@@ -4478,7 +4860,20 @@ export class AppController {
     this.emit();
   }
 
-  private async clearInvalidAccount(error: AppErrorCode | null = null): Promise<void> {
+  private async clearInvalidAccount(
+    error: AppErrorCode | null,
+    source: "startup" | "runtime" = "runtime",
+  ): Promise<void> {
+    if (source === "runtime") {
+      // A stale account read after logout finds no credential locally. It is
+      // not a server refusal and must not replace the logout or its outcome.
+      if (!this.persisted.auth && this.snapshot.logoutOutcome) return;
+      // A real refusal during a VPN stop still removes that account, but only
+      // after the stop has recorded the user's intent, and never a later login.
+      const signal = this.accountAbort.signal;
+      while (this.localStops.size) await Promise.all(this.localStops);
+      if (signal.aborted) return;
+    }
     this.beginDiagnosticAccountChange();
     const operation = this.startOperation();
     this.forgetInvalidAccount(error);
@@ -4511,6 +4906,10 @@ export class AppController {
         failure = new SafetyError("traffic_guard_failed");
       this.assertCurrent(operation.id);
       await this.inspectSafety();
+      // A failed startup release must remain retryable even without a valid
+      // account. Never turn its temporary guard into a connection request.
+      if (failure && source === "startup" && !this.security.protectionRequested)
+        this.startupGuardFailure = mapError(failure);
       this.snapshot = { ...EMPTY_SNAPSHOT, error: failure ? mapError(failure) : error };
       this.emit();
     });
@@ -4550,8 +4949,20 @@ export class AppController {
     this.startupProxyFailureOverflow = false;
   }
 
-  /** The security state once protection is released: nothing requested, nothing pending. */
+  private forgetServerDelay(): void {
+    this.retryClock = null;
+    this.security = { ...this.security, retryNotBefore: null };
+    delete this.security.retryAfterMs;
+  }
+
+  /** Releasing the proxy cancels every retry. A server deadline still applies to
+   * the signed-in account if the user requests a new connection before it ends. */
   private releasedSecurity(): SecurityState {
+    const keepDelay =
+      this.persisted.auth &&
+      this.persisted.profile &&
+      !this.accountRefusalPending() &&
+      this.retryAllowedAt() > this.dependencies.now();
     const released = withSuspensionCause(
       withCreationUncertainty(
         {
@@ -4560,7 +4971,7 @@ export class AppController {
           reconnectAttempts: 0,
           nextRetryAt: null,
           retrySuspended: false,
-          retryNotBefore: null,
+          retryNotBefore: keepDelay ? this.security.retryNotBefore : null,
           capacityBlockedLocationId: null,
         },
         false,
@@ -4571,6 +4982,7 @@ export class AppController {
     delete released.retryCause;
     delete released.backoffLevel;
     delete released.connectedSince;
+    if (!keepDelay) delete released.retryAfterMs;
     return released;
   }
 
@@ -4598,11 +5010,13 @@ export class AppController {
     )
       return false;
     try {
-      const [recorded, level, released] = await Promise.all([
-        this.temporaryGuardRecorded(),
-        this.dependencies.proxy.getControlLevel(),
-        safety.verifyReleased(),
-      ]);
+      const [recorded, level, released] = await boundedRead(
+        Promise.all([
+          this.temporaryGuardRecorded(),
+          this.dependencies.proxy.getControlLevel(),
+          safety.verifyReleased(),
+        ]),
+      );
       return !recorded && level !== "controlled_by_this_extension" && released;
     } catch {
       return false;
@@ -4623,7 +5037,11 @@ export class AppController {
   }
 
   /** Only called under stateMutation, after transient credentials have been installed. */
-  private async authorizeSession(session: ProxySession, id: number): Promise<void> {
+  private async authorizeSession(
+    session: ProxySession,
+    id: number,
+    requestedMode?: boolean,
+  ): Promise<void> {
     if (!this.preferencesReady()) throw new LocalError("storage_unavailable");
     this.assertCurrent(id);
     this.assertNoStartupStop();
@@ -4651,9 +5069,10 @@ export class AppController {
         // The delays start over once this connection has lasted, not for having begun.
         connectedSince: this.security.connectedSince ?? this.dependencies.now(),
         retrySuspended: this.retriesSuspended(),
-        selectedLocationId: this.security.capacityBlockedLocationId
-          ? this.security.selectedLocationId
-          : session.locationId,
+        selectedLocationId:
+          requestedMode !== undefined || this.security.capacityBlockedLocationId
+            ? this.security.selectedLocationId
+            : session.locationId,
       },
       null,
     );
@@ -4703,6 +5122,8 @@ export class AppController {
       this.assertNoStartupStop();
       this.assertNoProxyRefusal(session);
       if (this.isProxyExpired(session)) throw new LocalError("session_expired");
+      if (requestedMode !== undefined)
+        await this.commitActiveSelection(session.locationId, requestedMode, id, session);
       this.authorizedSessionId = session.id;
       this.deviceQuotaError = null;
     } catch (error) {
@@ -4729,6 +5150,11 @@ export class AppController {
       connectionError === "device_limit" || connectionError === "device_revoked_limit"
         ? connectionError
         : null;
+    if (this.deviceQuotaError) {
+      // Only a list read after this refusal can suggest that a place opened up.
+      ++this.deviceListRevision;
+      this.deviceSlotAvailable = false;
+    }
     this.publish({ protected: false, activeLocationId: null });
     await this.withStateMutation(async () => {
       if (!this.isCurrent(operation.id)) return;
@@ -4754,7 +5180,7 @@ export class AppController {
       // Each failure of a node which gives sessions would otherwise leave one behind.
       if (abandoned && !this.isProxyExpired(abandoned))
         void this.safeRevoke(abandoned.id, abandonedToken);
-      const retryAfter = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) : 0;
+      const retryAfterMs = this.serverDelayRemaining(error);
       // A connection which lasted starts the delays over. One which failed at once
       // goes on with them, although it had succeeded: so does a state stored by a
       // version which only counted the attempts.
@@ -4767,13 +5193,9 @@ export class AppController {
         ? EXPIRY_RECONNECT_DELAY_MS
         : Math.max(
             this.spread([30_000, 60_000, 120_000, 300_000][Math.min(level, 3)] ?? 300_000),
-            retryAfter * 1000,
+            retryAfterMs,
           );
-      const retryNotBefore =
-        Math.max(
-          this.security.retryNotBefore ?? 0,
-          retryAfter ? this.dependencies.now() + retryAfter * 1000 : 0,
-        ) || null;
+      const retryNotBefore = this.serverRetryDeadline(retryAfterMs);
       // Unlike retriesSuspended(), the creation marker only defers a retryable failure:
       // settling that creation resumes it (see settleDiscardedCreation).
       const retryable =
@@ -4824,11 +5246,12 @@ export class AppController {
       else delete failed.retryCause;
       if (deferredUntil === null) delete failed.proxyCreationUncertainUntil;
       this.security = failed;
+      if (this.retryClock) this.retryClock.reconnectDeadline = failed.nextRetryAt;
       try {
         await this.writeSecurity();
         this.assertCurrent(operation.id);
-        if (this.security.nextRetryAt)
-          await this.dependencies.alarms.scheduleReconnect(this.security.nextRetryAt);
+        const due = this.reconnectDueAt();
+        if (due) await this.dependencies.alarms.scheduleReconnect(due);
       } catch {
         reported = "traffic_guard_failed";
         this.failureSuspendedRetries = true;
@@ -4841,7 +5264,7 @@ export class AppController {
         protected: false,
         activeLocationId: null,
         error: reported,
-        retryAfterSeconds: retryAfter || null,
+        retryAfterSeconds: Math.ceil(this.serverDelayRemaining(error) / 1_000) || null,
       });
     });
   }
@@ -5020,6 +5443,33 @@ export class AppController {
    * gets the time by which those have expired.
    */
   private async restoreHistoricalCleanup(): Promise<void> {
+    let changed = false;
+    const { retryNotBefore, retryAfterMs, nextRetryAt } = this.security;
+    if (retryNotBefore && retryAfterMs) {
+      const now = this.dependencies.now();
+      const remaining = Math.min(retryAfterMs, retryNotBefore - now);
+      const deadline = now + remaining;
+      if (deadline < retryNotBefore) {
+        // Save the corrected dates once so a further worker restart cannot
+        // repeatedly grant another full delay after the same clock change.
+        const tied =
+          nextRetryAt !== null &&
+          nextRetryAt >= retryNotBefore &&
+          nextRetryAt !== this.security.proxyCreationUncertainUntil;
+        this.security = {
+          ...this.security,
+          retryNotBefore: deadline,
+          nextRetryAt: tied ? deadline + (nextRetryAt - retryNotBefore) : nextRetryAt,
+        };
+        changed = true;
+      }
+      this.retryClock = {
+        deadline,
+        duration: retryAfterMs,
+        monotonicDeadline: this.monotonicNow() + remaining,
+        reconnectDeadline: this.security.nextRetryAt,
+      };
+    }
     // Both deadlines were written as a time of the wall clock, one delay ahead of it. One
     // found further ahead than that was written by a clock which has been set back since:
     // it would suspend, or report, for as long as that clock was ahead. No session lives
@@ -5027,7 +5477,6 @@ export class AppController {
     // forward since cannot be told from time which passed: such a deadline ends early.
     const latest = this.dependencies.now() + PROXY_CREATION_UNCERTAINTY_MS;
     const suspendedUntil = this.security.proxyCreationUncertainUntil;
-    let changed = false;
     if (suspendedUntil !== undefined && suspendedUntil > latest) {
       this.security = {
         ...this.security,
@@ -5056,6 +5505,9 @@ export class AppController {
    */
   private storedSecurity(state: SecurityState = this.security): SecurityState {
     const stored = { ...state };
+    if (this.retryClock?.deadline === stored.retryNotBefore)
+      stored.retryAfterMs = this.retryClock.duration;
+    else delete stored.retryAfterMs;
     // The cause of a retry goes with that retry.
     if (stored.nextRetryAt === null) delete stored.retryCause;
     delete stored.proxyCleanupUncertainUntil;
@@ -5072,7 +5524,7 @@ export class AppController {
   private async prepareCleanupBeforeStop(id: number): Promise<boolean> {
     if (this.startupSecondaryStorageLoaded) return true;
     try {
-      const transient = await this.dependencies.storage.readTransient();
+      const transient = await boundedRead(this.dependencies.storage.readTransient());
       this.assertCurrent(id);
       await this.cleanup.initialize();
       this.assertCurrent(id);
@@ -5193,8 +5645,10 @@ export class AppController {
 
   /** A failed read leaves the origin unknown. Retry before inferring user intent. */
   private async temporaryGuardRecorded(): Promise<boolean> {
-    this.temporaryGuardMarker ??=
-      (await this.dependencies.securityStorage.readTemporaryGuard?.()) ?? false;
+    if (this.temporaryGuardMarker !== null) return this.temporaryGuardMarker;
+    const read = this.dependencies.securityStorage.readTemporaryGuard?.();
+    const recorded = read ? await boundedRead(read) : false;
+    this.temporaryGuardMarker ??= recorded;
     return this.temporaryGuardMarker;
   }
 
@@ -5399,9 +5853,11 @@ export class AppController {
     retainedLocation?: Location,
     trace = this.captureConnectionTrace(),
     selectionRevision?: number,
+    requestedMode?: boolean,
   ): Promise<ProxySession> {
     const token = this.requireToken();
     const userId = this.requireUserId();
+    this.assertCreationDue();
     // The successful POST can itself fill the server and remove it from a concurrent GET.
     const location =
       this.snapshot.locations.find((candidate) => candidate.id === locationId) ??
@@ -5439,7 +5895,16 @@ export class AppController {
       } catch (error) {
         assertOwner();
         if (isCapacityApiError(error)) {
-          if (await this.handleCapacityRejection(error, locationId, id, trace, selectionRevision))
+          if (
+            await this.handleCapacityRejection(
+              error,
+              locationId,
+              id,
+              trace,
+              selectionRevision,
+              requestedMode,
+            )
+          )
             throw new SelectionSupersededError();
           throw error;
         }
@@ -5461,6 +5926,9 @@ export class AppController {
         }
         let rejectedIdentity =
           error.code === "device_identity_revoked" || error.code === "invalid_device";
+        const listRevision = this.deviceListRevision;
+        const displayedDevices = this.snapshot.devices;
+        let confirmedList: DeviceList | undefined;
         if (error.code === "not_found" && deviceId) {
           const listing = await this.dependencies.api.getDevices(token, signal);
           assertOwner();
@@ -5469,6 +5937,7 @@ export class AppController {
             !listing.devices.some((device) => device.deviceId === deviceId) &&
             !listing.omittedDeviceIds?.some((omitted) => omitted === null || omitted === deviceId);
           if (!rejectedIdentity) throw new LocalError("proxy_unavailable");
+          confirmedList = listing;
         }
         if (!rejectedIdentity) throw error;
         const expectedDeviceId = deviceId ?? (await this.dependencies.identity.getDeviceId(userId));
@@ -5505,12 +5974,21 @@ export class AppController {
             throw new DOMException("Device identity superseded", "AbortError");
           assertOwner();
           rotated = true;
+          const noNewerList =
+            listRevision === this.deviceListRevision || displayedDevices === this.snapshot.devices;
           ++this.deviceListRevision;
-          this.publish({ currentDeviceId: null, error: null });
+          // Use the same evidence of removal for the list before appending the
+          // replacement. A newer published list already owns its own rows.
+          if (confirmedList && noNewerList) this.publishDeviceList(confirmedList, null, null);
+          else this.publish({ currentDeviceId: null, error: null });
         });
       }
     }
     throw new DeviceRecoveryExhaustedError();
+  }
+
+  private assertCreationDue(): void {
+    if (this.retryAllowedAt() > this.dependencies.now()) throw new LocalError("rate_limited");
   }
 
   private async createSignedProxySessionAttempt(
@@ -5522,6 +6000,7 @@ export class AppController {
   ): Promise<ProxySession> {
     const token = this.requireToken();
     const userId = this.requireUserId();
+    const account = this.accountAbort.signal;
     // Renewed before anything is sent: a failure here leaves no creation in doubt.
     if (this.dependencies.api.prepareSession)
       await this.dependencies.api.prepareSession(token, signal);
@@ -5547,6 +6026,8 @@ export class AppController {
     try {
       await this.withStateMutation(async () => {
         if (signal) assertNotAborted(signal);
+        // A previous POST can report a delay while this attempt prepares its proof.
+        this.assertCreationDue();
         this.creationMarkerOwner = sequence;
         // A marker already set belongs to an earlier unknown creation: its deadline
         // applies again if this request is refused and leaves only that one unknown.
@@ -5605,6 +6086,14 @@ export class AppController {
       if (creation.outcome !== "pending") throw error;
       if (!sent || isDefinitiveProxyCreationRejection(error)) {
         creation.outcome = "rejected";
+        const refusal =
+          sent &&
+          error instanceof ApiError &&
+          (error.status === 429 || (error.status === 503 && error.code === "capacity_unavailable"))
+            ? error
+            : undefined;
+        if (refusal?.retryAfterSeconds)
+          this.creationDelay.set(refusal, this.monotonicNow() + refusal.retryAfterSeconds * 1_000);
         if (
           sent &&
           signal?.aborted &&
@@ -5614,13 +6103,18 @@ export class AppController {
           await this.settleDiscardedCreation(null, token, {
             sequence,
             userId,
-            retryAfterSeconds: error.retryAfterSeconds,
+            account,
+            error,
             code: isCapacityApiError(error) ? error.code : "rate_limited",
             locationId,
             trace,
             selectionRevision,
           });
-        } else await this.clearCreationMarker(sequence, token);
+        } else {
+          // Persist the account deadline together with the refusal, even if an active
+          // session survives and its caller never enters the reconnect path.
+          await this.clearCreationMarker(sequence, token, refusal);
+        }
         throw error;
       }
       await this.recordUnknownCreation(creation);
@@ -5695,9 +6189,33 @@ export class AppController {
     return this.historicalCleanupUncertain || this.proxyCreations.size > 0;
   }
 
-  private async clearCreationMarker(sequence: number, token: string): Promise<void> {
+  /** Caller holds stateMutation. An older response can only extend an account delay. */
+  private recordCreationDelay(error: ApiError): boolean {
+    const remaining = this.serverDelayRemaining(error);
+    if (remaining <= 0 || this.dependencies.now() + remaining <= this.retryAllowedAt())
+      return false;
+    this.security = { ...this.security, retryNotBefore: this.serverRetryDeadline(remaining) };
+    return true;
+  }
+
+  private async clearCreationMarker(
+    sequence: number,
+    token: string,
+    refusal?: ApiError,
+  ): Promise<void> {
+    const account = this.accountAbort.signal;
+    const userId = this.persisted.profile?.userId;
     await this.withStateMutation(async () => {
       this.forgetCreation(sequence);
+      if (
+        refusal &&
+        !account.aborted &&
+        userId === this.persisted.profile?.userId &&
+        this.persisted.auth?.accessToken === token &&
+        this.recordCreationDelay(refusal)
+      ) {
+        if (this.creationMarkerOwner !== sequence) await this.writeSecurity();
+      }
       if (this.creationMarkerOwner !== sequence || this.persisted.auth?.accessToken !== token)
         return this.resolveCleanupMarker(token).catch(() => undefined);
       this.security = this.earlierCreationDeadline(
@@ -5771,7 +6289,8 @@ export class AppController {
     throttled?: {
       sequence: number;
       userId: string;
-      retryAfterSeconds: number | undefined;
+      account: AbortSignal;
+      error: ApiError;
       code: "rate_limited" | "server_full" | "capacity_unavailable";
       locationId: string;
       trace: ConnectionRecorder;
@@ -5795,9 +6314,20 @@ export class AppController {
           !token ||
           this.persisted.auth?.accessToken !== token ||
           known?.userId !== this.persisted.profile?.userId ||
-          this.creationMarkerOwner !== known?.sequence
+          throttled?.account.aborted
         )
           return this.resolveCleanupMarker(token);
+        if (this.creationMarkerOwner !== known?.sequence) {
+          // A stop cancelled the marker and all alarms. The late server deadline
+          // still applies to another request from that account, without resuming it.
+          if (
+            throttled &&
+            throttled.code !== "server_full" &&
+            this.recordCreationDelay(throttled.error)
+          )
+            await this.writeSecurity();
+          return this.resolveCleanupMarker(token);
+        }
         const id = this.operationId;
         recovery.id = id;
         const uncertain = this.retrySuspendingTokens.has(token);
@@ -5837,10 +6367,8 @@ export class AppController {
           proxyCleanupUncertain: this.cleanupUncertain(),
           ...(throttled && throttled.code !== "server_full"
             ? {
-                retryNotBefore: Math.max(
-                  this.security.retryNotBefore ?? 0,
-                  this.dependencies.now() +
-                    Math.max(REFRESH_RETRY_MS, (throttled.retryAfterSeconds ?? 0) * 1_000),
+                retryNotBefore: this.serverRetryDeadline(
+                  Math.max(REFRESH_RETRY_MS, this.serverDelayRemaining(throttled.error)),
                 ),
               }
             : {}),
@@ -5856,7 +6384,7 @@ export class AppController {
         // An operation in progress owns a session refused since: it replaces or fails it.
         if (!operationInProgress) this.assertNoRetainedRefusal();
         if (resume && current) {
-          const stored = await this.dependencies.storage.readTransient();
+          const stored = await boundedRead(this.dependencies.storage.readTransient());
           this.assertCurrent(id);
           // A superseded write may have stored the discarded credentials before
           // the settings command retained the old, still authorized session.
@@ -5887,7 +6415,11 @@ export class AppController {
         // effective again; the refusal's delay already defers the resumed reconnect.
         this.publish({
           ...(resume && throttled && !replaced && !isProxyControlError(this.snapshot.error)
-            ? { error: throttled.code, retryAfterSeconds: throttled.retryAfterSeconds ?? null }
+            ? {
+                error: throttled.code,
+                retryAfterSeconds:
+                  Math.ceil(this.serverDelayRemaining(throttled.error) / 1_000) || null,
+              }
             : resume && this.snapshot.error === "proxy_creation_uncertain"
               ? { error: null }
               : {}),
@@ -5896,11 +6428,7 @@ export class AppController {
       if (recovery.refreshCapacity && recovery.id !== null && throttled) {
         const id = recovery.id;
         const superseded = await this.handleCapacityRejection(
-          new ApiError(
-            throttled.code,
-            throttled.code === "server_full" ? 409 : 503,
-            throttled.retryAfterSeconds,
-          ),
+          throttled.error,
           throttled.locationId,
           id,
           throttled.trace,
@@ -6117,14 +6645,13 @@ export class AppController {
 
   /** The old expiry may also pass while this worker is awake. Never use it to
    * discard a rotation whose response may have extended the session. */
-  private retryPendingRotation(): boolean {
+  private retryPendingRotation(): Promise<void> | null {
     const auth = this.persisted.auth;
     const sessions = this.dependencies.accountSessions;
-    if (!auth || sessions?.status(auth).kind !== "pending") return false;
-    void this.reconcileExpiredRotation(auth.accessToken, this.accountAbort.signal).catch(
+    if (!auth || sessions?.status(auth).kind !== "pending") return null;
+    return this.reconcileExpiredRotation(auth.accessToken, this.accountAbort.signal).catch(
       () => undefined,
     );
-    return true;
   }
 
   private async accountRefused(handle: string): Promise<void> {
@@ -6235,7 +6762,7 @@ export class AppController {
   private requireToken(): string {
     if (!this.persisted.auth) throw new LocalError("unauthorized");
     if (this.apiSessionExpiry(this.persisted.auth) <= this.dependencies.now()) {
-      if (this.retryPendingRotation()) throw new NetworkError("network");
+      if (this.retryPendingRotation() !== null) throw new NetworkError("network");
       if (this.accountRefusalPending()) throw new LocalError("unauthorized");
       throw new LocalError("api_token_expired");
     }
@@ -6359,10 +6886,7 @@ export class AppController {
   private async resumeReconnection(expectedId: number): Promise<boolean> {
     if (!this.security.protectionRequested || !this.hasValidApiSession() || this.retriesSuspended())
       return false;
-    const nextRetryAt = Math.max(
-      this.dependencies.now() + 1_000,
-      this.security.retryNotBefore ?? 0,
-    );
+    const nextRetryAt = Math.max(this.dependencies.now() + 1_000, this.retryAllowedAt());
     this.security = { ...this.security, retrySuspended: false, nextRetryAt };
     await this.writeSecurity();
     this.assertCurrent(expectedId);
@@ -6390,7 +6914,11 @@ export class AppController {
     }
   }
 
-  private async handleOperationError(error: unknown, protectedState: boolean): Promise<void> {
+  private async handleOperationError(
+    error: unknown,
+    protectedState: boolean,
+    operation?: "read",
+  ): Promise<void> {
     if (isUnauthorized(error)) {
       await this.clearInvalidAccount(
         error instanceof LocalError && error.code === "api_token_expired"
@@ -6414,8 +6942,16 @@ export class AppController {
         ? { operation: this.operationId, error: replaced, shown }
         : null;
     this.publish({
-      // A failed account request ends no live session: its status stays what it was.
-      status: protectedState ? this.snapshot.status : "error",
+      // Reading an account neither ends a live session nor interrupts an idle VPN.
+      status:
+        protectedState ||
+        (operation === "read" &&
+          this.snapshot.status === "disconnected" &&
+          this.persisted.profile &&
+          !this.security.protectionRequested &&
+          !this.safetyStatus.trafficBlocked)
+          ? this.snapshot.status
+          : "error",
       protected: protectedState,
       error: shown,
       retryAfterSeconds: error instanceof ApiError ? (error.retryAfterSeconds ?? null) : null,
@@ -6478,8 +7014,10 @@ export class AppController {
 
   private publish(changes: Partial<AppSnapshot>): void {
     if (changes.status !== undefined) this.statusOperation = this.operationId;
-    if (changes.retryAfterSeconds !== undefined)
-      this.retryAfterSince = changes.retryAfterSeconds === null ? null : this.dependencies.now();
+    if (changes.retryAfterSeconds !== undefined) {
+      this.retryAfterSince = changes.retryAfterSeconds === null ? null : this.monotonicNow();
+      if (changes.error === "verification_email_cooldown") ++this.verificationCooldownId;
+    }
     this.snapshot = { ...this.snapshot, ...changes };
     // The choice shown for the ad blocker is that of one account, never of the next.
     if (
@@ -6514,6 +7052,18 @@ export class AppController {
     ) {
       this.snapshot.error = standing;
       this.snapshot.status = "error";
+    }
+    // Keep the suspension and the recovery due after a confirmed deletion.
+    // With a complete list showing room, the recovery panel offers Retry
+    // without asking the user to delete another device.
+    if (
+      this.deviceSlotAvailable &&
+      this.security.protectionRequested &&
+      !this.activeSession &&
+      isDeviceQuota(this.snapshot.error)
+    ) {
+      this.snapshot.error = null;
+      if (this.snapshot.status === "error") this.snapshot.status = "disconnected";
     }
     this.snapshot = {
       ...this.snapshot,

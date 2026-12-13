@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — 再接続中"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — 切断中…"
+  },
   "actionError": {
     "message": "FuzeVPN — 注意が必要です"
   },
@@ -144,7 +147,7 @@
     "message": "デバイスをリフレッシュする"
   },
   "deviceCount": {
-    "message": "$1 / $2 デバイス"
+    "message": "デバイス ($1 / $2)"
   },
   "loadingDevices": {
     "message": "デバイスを読み込んでいます…"
@@ -207,7 +210,7 @@
     "message": "保護を有効にする前に、電子メール アドレスを確認してください。"
   },
   "errorVerificationCooldown": {
-    "message": "新しいメールは $1 秒以内にリクエストできます。"
+    "message": "新しいメールは $1 秒後にリクエストできます。"
   },
   "error_verification_email_cooldown": {
     "message": "別のメールをリクエストする前にお待ちください。"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "言語を保存できませんでした。以前の選択は保持されます。もう一度やり直してください。"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "言語設定が保存されたかどうかを確認できませんでした。"
+  },
+  "languageLoadError": {
+    "message": "この言語を読み込めませんでした。"
   },
   "publicIp": {
     "message": "パブリックIP"

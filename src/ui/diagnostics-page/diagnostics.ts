@@ -39,15 +39,18 @@ let language: Language = resolveLanguage("auto", extensionApi.i18n.getUILanguage
 let languageCatalogFailed = false;
 let message = (key: string, substitutions?: string[]): string =>
   extensionApi.i18n.getMessage(key, substitutions) || key;
+// null allows automatic selection. An empty value requires an explicit choice
+// after a refused deletion in an unconfirmed view.
 let selectedId: string | null = null;
 let content: DiagnosticReport | null = null;
 let selectionRevision = 0;
 let busy = false;
 let exportingConnectionLog = false;
-let localFailure: string | null = null;
+let localFailure: "diagnosticsFailure" | "reportExport" | null = null;
 let contentFailure = false;
-// The content read got no answer at all, as when the worker was being replaced.
-let contentUnanswered = false;
+// Recover a read that went unanswered, or wait for the worker to restore
+// the list before deciding whether the selected draft still exists.
+let contentUnanswered: boolean | "awaitingList" = false;
 let poll: ReturnType<typeof setTimeout> | undefined;
 const urls = new Set<string>();
 const client = new DiagnosticConnection(changed);
@@ -67,6 +70,9 @@ const languageLoader = new DiagnosticLanguageLoader({
 
 extensionApi.runtime.onMessage.addListener((value: unknown) => client.receive(value));
 elements.reload.addEventListener("click", () => location.reload());
+element("retryReportButton").addEventListener("click", () => {
+  if (selectedId && client.available && !busy && contentFailure) selectReport(selectedId);
+});
 elements.auto.addEventListener(
   "change",
   () => void command({ type: "diagnostics_set_auto", enabled: elements.auto.checked }),
@@ -93,12 +99,13 @@ elements.delete.addEventListener("click", () => {
 });
 elements.export.addEventListener("click", () => {
   if (!content || !selectedId || !client.available) return;
+  if (localFailure === "reportExport") localFailure = null;
   try {
     downloadJson(serializeDiagnosticReport(content), `fuzevpn-diagnostic-${selectedId}.json`);
   } catch {
-    localFailure = "diagnosticsFailure";
-    render();
+    localFailure ??= "reportExport";
   }
+  render();
 });
 window.addEventListener("pagehide", () => {
   clearTimeout(poll);
@@ -132,7 +139,7 @@ function downloadJson(content: string, filename: string): void {
 async function exportConnectionLog(): Promise<void> {
   if (exportingConnectionLog) return;
   exportingConnectionLog = true;
-  localFailure = null;
+  if (localFailure === "diagnosticsFailure") localFailure = null;
   render();
   try {
     const response = (await withReadDeadline(15_000, (wait) =>
@@ -163,12 +170,24 @@ async function exportConnectionLog(): Promise<void> {
 function changed(): void {
   const state = client.state;
   if (state) languageLoader.request(state.language);
-  if (selectedId && !state?.reports.some((item) => item.id === selectedId)) resetSelection();
+  if (selectedId && !selected()) {
+    const target = selectedId;
+    const awaitingList = contentUnanswered === "awaitingList";
+    resetSelection();
+    if (state?.draftsUnavailable) {
+      // Discard the content and consent immediately, but do not switch to a
+      // different report while the draft list is incomplete.
+      selectedId = target;
+      contentUnanswered = "awaitingList";
+    } else if (awaitingList) selectedId = "";
+  }
   if (!state?.signedIn || !selected()?.canSend) elements.consent.checked = false;
-  if (!selectedId && state?.reports[0] && client.available) selectReport(state.reports[0].id, true);
+  if (selectedId === null && state?.reports[0] && client.available)
+    selectReport(state.reports[0].id, true);
   // The selector emits no change for the entry already selected: a content read which
   // the worker never answered is repeated once it answers again.
-  else if (selectedId && contentUnanswered && client.available) selectReport(selectedId, true);
+  else if (selectedId && contentUnanswered && selected() && client.available)
+    selectReport(selectedId, true, false);
   render();
   schedulePoll();
 }
@@ -187,9 +206,9 @@ function resetSelection(): void {
   element<HTMLDetailsElement>("jsonDetails").open = false;
 }
 
-function selectReport(id: string, automatic = false): void {
+function selectReport(id: string, automatic = false, canRetry = true): void {
   // The new report may already have been selected by its state broadcast.
-  if (selectedId === id && !contentFailure) return;
+  if (selectedId === id && !contentFailure && !contentUnanswered) return;
   resetSelection();
   if (!client.state?.reports.some((item) => item.id === id)) {
     render();
@@ -197,6 +216,7 @@ function selectReport(id: string, automatic = false): void {
   }
   selectedId = id;
   const revision = selectionRevision;
+  const previous = client.state;
   render();
   const request = { type: "diagnostics_report", reportId: id } as const;
   const read = automatic ? client.refresh(request) : client.request(request);
@@ -211,7 +231,18 @@ function selectReport(id: string, automatic = false): void {
     } catch {
       content = null;
       contentFailure = true;
-      contentUnanswered = !response;
+      contentUnanswered = canRetry && !response;
+      // The new view may have arrived before the old read failed. In this
+      // order changed() could not schedule the single recovery read.
+      if (
+        contentUnanswered &&
+        client.available &&
+        (previous.workerId !== client.state?.workerId ||
+          previous.accountEpoch !== client.state.accountEpoch)
+      ) {
+        selectReport(id, true, false);
+        return;
+      }
     }
     render();
   });
@@ -220,6 +251,10 @@ function selectReport(id: string, automatic = false): void {
 async function command(request: DiagnosticRequest): Promise<void> {
   if (busy || !client.available) return;
   const previous = client.state;
+  const restoreAutoFocus =
+    request.type === "diagnostics_set_auto" &&
+    document.activeElement != null &&
+    document.activeElement === elements.auto;
   busy = true;
   // Avoid starting a redundant read while the command fetches a new state.
   clearTimeout(poll);
@@ -242,18 +277,26 @@ async function command(request: DiagnosticRequest): Promise<void> {
     // The selector is disabled while deleting. A transient publication can
     // select the next report before storage rejects the deletion. Restore the
     // original target so that retrying cannot delete its neighbour.
-    if (
-      request.type === "diagnostics_delete" &&
-      response?.ok === false &&
-      previous &&
-      client.state?.workerId === previous.workerId &&
-      client.state.accountEpoch === previous.accountEpoch &&
-      client.state.reports.some((item) => item.id === request.reportId)
-    )
-      selectReport(request.reportId, true);
+    if (request.type === "diagnostics_delete" && !response?.ok) {
+      if (
+        !client.hasSameOwner(previous) ||
+        !client.state?.reports.some((item) => item.id === request.reportId)
+      ) {
+        // Another page may still be deleting this draft. Until it commits
+        // or rolls back, the neighbouring draft is never a safe default.
+        resetSelection();
+        selectedId = "";
+      } else selectReport(request.reportId, true);
+    }
   } finally {
     busy = false;
     render();
+    if (
+      restoreAutoFocus &&
+      !elements.auto.disabled &&
+      (document.activeElement === null || document.activeElement === document.body)
+    )
+      elements.auto.focus({ preventScroll: true });
     schedulePoll();
   }
 }
@@ -297,34 +340,34 @@ function render(): void {
   const workerLost = client.error === "unavailable" && unavailable;
   const settingUnknown = state?.signedIn === true && state.autoReportingUnavailable === true;
   const error =
-    localFailure ??
-    (languageCatalogFailed
+    localFailure || languageCatalogFailed
       ? "diagnosticsFailure"
       : client.error
         ? client.error === "unavailable" && !workerLost
           ? "diagnosticsFailure"
           : diagnosticErrorKey(client.error)
-        : settingUnknown || state?.historyClearPending
+        : settingUnknown || state?.historyClearPending || state?.draftsUnavailable
           ? "diagnosticsFailure"
-          : null);
+          : null;
   const banner = element("pageError");
   banner.hidden = error === null;
   setText(banner, error ? message(error) : "");
-  elements.reload.hidden = !workerLost && !settingUnknown;
-  elements.auto.indeterminate = settingUnknown;
+  elements.reload.hidden = !workerLost && !settingUnknown && !state?.draftsUnavailable;
+  elements.auto.indeterminate = !state || settingUnknown;
   elements.auto.checked = state?.signedIn === true && !settingUnknown && state.autoReporting;
   elements.auto.disabled = unavailable || busy || !state?.signedIn || settingUnknown;
-  elements.run.disabled = unavailable || busy || state?.preparing === true;
+  elements.run.disabled =
+    unavailable || busy || state?.accountEpoch === undefined || state.preparing;
   elements.clear.disabled =
     unavailable ||
     busy ||
     state?.accountEpoch === undefined ||
     (historyCount === 0 && !state.historyClearPending);
   elements.connectionLog.disabled = exportingConnectionLog;
-  element("accountRequired").hidden = state?.signedIn === true;
+  element("accountRequired").hidden = state?.signedIn !== false;
   const description = settingUnknown
     ? "autoHelp pageError"
-    : state?.signedIn
+    : state?.signedIn !== false
       ? "autoHelp"
       : "autoHelp accountRequired";
   if (elements.auto.getAttribute("aria-describedby") !== description)
@@ -335,7 +378,7 @@ function render(): void {
   );
   element("preparing").hidden = state?.preparing !== true;
   const reports = state?.reports ?? [];
-  element("emptyReports").hidden = reports.length !== 0;
+  element("emptyReports").hidden = !state || !!state.draftsUnavailable || reports.length !== 0;
   element("reportLabel").hidden = reports.length === 0;
   elements.select.hidden = reports.length === 0;
   elements.select.disabled = unavailable || busy;
@@ -370,7 +413,8 @@ function render(): void {
     elements.select.replaceChildren(
       ...reports.map((item, index) => new Option(reportLabels[index], item.id)),
     );
-  if (selectedId && elements.select.value !== selectedId) elements.select.value = selectedId;
+  if (selectedId !== null && elements.select.value !== selectedId)
+    elements.select.value = selectedId;
   const summary = selected();
   element("reportView").hidden = !summary;
   const status = element("reportStatus");
@@ -391,6 +435,9 @@ function render(): void {
     summary?.error ? message(diagnosticErrorKey(summary.error)) : "",
   );
   element("reportContentError").hidden = !contentFailure;
+  const retryReport = element<HTMLButtonElement>("retryReportButton");
+  retryReport.hidden = !contentFailure || unavailable;
+  retryReport.disabled = unavailable || busy;
   setText(
     element("reportContentError"),
     contentFailure ? message("diagnosticsContentUnavailable") : "",

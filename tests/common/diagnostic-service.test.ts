@@ -3,6 +3,7 @@
 import {
   DiagnosticService,
   DIAGNOSTIC_DRAFTS_KEY,
+  DIAGNOSTIC_DELIVERY_KEY,
   DIAGNOSTIC_ALARM,
   DIAGNOSTIC_HISTORY_KEY,
   DIAGNOSTIC_HISTORY_ALARM,
@@ -11,9 +12,15 @@ import type { DiagnosticAccount } from "../../src/core/diagnostics/delivery";
 import type { DiagnosticReadModel } from "../../src/core/diagnostics/collector";
 import { EMPTY_SNAPSHOT } from "../../src/core/shared/state";
 import { EMPTY_NETWORK_OBSERVATION } from "../../src/core/shared/network";
-import type { DiagnosticUiState } from "../../src/core/shared/diagnostics-ui";
+import type { DiagnosticUiState, DiagnosticResponse } from "../../src/core/shared/diagnostics-ui";
 import { serializeDiagnosticReport } from "../../src/core/shared/diagnostic-report";
-import { ConnectionJournal } from "../../src/core/background/connection-journal";
+import { DiagnosticConnection } from "../../src/ui/diagnostics-page/client";
+import { LocationPreferences } from "../../src/core/background/location-preferences";
+import { failedCommand } from "../../src/core/background/state-machine";
+import {
+  ConnectionJournal,
+  type ConnectionEvent,
+} from "../../src/core/background/connection-journal";
 
 const NOW = Date.parse("2026-09-16T12:00:00Z");
 const accountA: DiagnosticAccount = {
@@ -44,12 +51,43 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+interface DiagnosticSession extends Record<string, unknown> {
+  [DIAGNOSTIC_DRAFTS_KEY]?: {
+    drafts: { report: { report_id: string } }[];
+    incidents: unknown[];
+    startup?: unknown;
+  };
+  [DIAGNOSTIC_HISTORY_KEY]?: {
+    owner: string | null;
+    items: { at: number; event: { event: string; code?: string } }[];
+  };
+}
+
+interface DiagnosticLocal extends Record<string, unknown> {
+  [DIAGNOSTIC_DELIVERY_KEY]?: {
+    accounts: { ownerId: string; attempts: number[]; automaticReports: number[] }[];
+  };
+}
+
+// Read the current context without triggering a storage read before the command.
+function sendTo(service: DiagnosticService, request: Record<string, unknown>) {
+  const state = service.state();
+  return service.handle(
+    request.type === "diagnostics_run" ||
+      request.type === "diagnostics_set_auto" ||
+      request.type === "diagnostics_send" ||
+      request.type === "diagnostics_clear_history"
+      ? { ...request, workerId: state.workerId, accountEpoch: state.accountEpoch }
+      : request,
+  );
+}
+
 function fixture(signedIn = true) {
   let now = NOW;
   let account: DiagnosticAccount | null = signedIn ? { ...accountA } : null;
   let sequence = 0;
-  const local: Record<string, unknown> = {};
-  const session: Record<string, unknown> = {};
+  const local: DiagnosticLocal = {};
+  const session: DiagnosticSession = {};
   const changes: DiagnosticUiState[] = [];
   const model: DiagnosticReadModel = {
     snapshot: {
@@ -75,9 +113,9 @@ function fixture(signedIn = true) {
     proxyCreationUncertain: false,
     proxyCleanupUncertain: false,
   };
-  const area = (values: Record<string, unknown>) => ({
+  const area = <T extends Record<string, unknown>>(values: T) => ({
     get: vi.fn(async (key: string) => ({ [key]: structuredClone(values[key]) })),
-    set: vi.fn(async (value: Record<string, unknown>) => {
+    set: vi.fn(async (value: T) => {
       Object.assign(values, structuredClone(value));
     }),
     setAccessLevel: vi.fn(async () => {}),
@@ -138,16 +176,7 @@ function fixture(signedIn = true) {
   };
   return {
     service,
-    send: (request: Record<string, unknown>) => {
-      const state = service.state();
-      return service.handle(
-        request.type === "diagnostics_set_auto" ||
-          request.type === "diagnostics_send" ||
-          request.type === "diagnostics_clear_history"
-          ? { ...request, workerId: state.workerId, accountEpoch: state.accountEpoch }
-          : request,
-      );
-    },
+    send: (request: Record<string, unknown>) => sendTo(service, request),
     dependencies,
     storage,
     alarms,
@@ -404,7 +433,7 @@ describe("diagnostic service manual consent and account boundaries", () => {
     f.setNow(NOW + 600_001);
     await f.service.historyAlarm();
     expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 605_001);
-    expect((f.session[DIAGNOSTIC_HISTORY_KEY] as { items: unknown[] }).items).toHaveLength(1);
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
     f.setAccount(accountB);
     f.service.syncAccount(true);
     await f.settle();
@@ -579,7 +608,7 @@ describe("diagnostic service manual consent and account boundaries", () => {
       expect(f.alarms.get(DIAGNOSTIC_ALARM)).toBeLessThanOrEqual(NOW + 72_000);
     });
     expect(failed).toBe(true);
-    expect((f.session[DIAGNOSTIC_DRAFTS_KEY] as { drafts: unknown[] }).drafts).toEqual([]);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toEqual([]);
     const state = await f.send({ type: "diagnostics_state" });
     expect(state.ok).toBe(true);
     const firstBody = requestBody(f.fetcher.mock.calls[0]![1]);
@@ -608,7 +637,7 @@ describe("diagnostic service manual consent and account boundaries", () => {
     expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
     f.setNow(NOW + 60_000);
     await f.service.historyAlarm();
-    expect((f.session[DIAGNOSTIC_DRAFTS_KEY] as { drafts: unknown[] }).drafts).toEqual([]);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toEqual([]);
     expect(f.fetcher).toHaveBeenCalledOnce();
   });
 
@@ -778,10 +807,10 @@ describe("diagnostic service automatic incident policy", () => {
     expect(f.service.state().historyCount).toBe(4);
     expect(f.service.state().reports).toEqual([]);
     expect(f.fetcher).not.toHaveBeenCalled();
-    const history = f.session[DIAGNOSTIC_HISTORY_KEY] as {
-      items: { event: { code: string } }[];
-    };
-    expect(history.items.map((item) => item.event.code)).toEqual(Array(4).fill("invalid_location"));
+    const history = f.session[DIAGNOSTIC_HISTORY_KEY];
+    expect(history?.items.map((item) => item.event.code)).toEqual(
+      Array(4).fill("invalid_location"),
+    );
     expect(JSON.stringify(f.session)).not.toContain("server_full");
     const restarted = f.restart();
     await restarted.initialize();
@@ -1202,7 +1231,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     f.setAccount(accountB);
     restored.syncAccount(true);
     expect(restored.state().historyCount).toBe(0);
-    const created = await restored.handle({ type: "diagnostics_run" });
+    const created = await sendTo(restored, { type: "diagnostics_run" });
     expect(created.ok).toBe(true);
     f.storage.session.get.mockImplementation(read);
     const viewed = await restored.handle({
@@ -1224,7 +1253,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     const restored = f.restart();
     const read = f.storage.session.get.getMockImplementation()!;
     f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
-    const second = await restored.handle({ type: "diagnostics_run" });
+    const second = await sendTo(restored, { type: "diagnostics_run" });
     expect(second).toMatchObject({ ok: true, state: { reports: [{ canSend: false }] } });
     expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toEqual(original);
     expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
@@ -1252,9 +1281,9 @@ describe("diagnostic service worker restart and failed storage", () => {
     const restored = f.restart();
     const read = f.storage.session.get.getMockImplementation()!;
     f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
-    const transient = await restored.handle({ type: "diagnostics_run" });
+    const transient = await sendTo(restored, { type: "diagnostics_run" });
     expect(transient.ok).toBe(true);
-    expect(await restored.handle({ type: "diagnostics_run" })).toMatchObject({
+    expect(await sendTo(restored, { type: "diagnostics_run" })).toMatchObject({
       ok: false,
       error: "queue_full",
     });
@@ -1271,7 +1300,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     const restored = f.restart();
     const read = f.storage.session.get.getMockImplementation()!;
     f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
-    const transient = await restored.handle({ type: "diagnostics_run" });
+    const transient = await sendTo(restored, { type: "diagnostics_run" });
     expect(transient.ok).toBe(true);
     const reportId = transient.reportId;
     const retrieve = () => restored.handle({ type: "diagnostics_report", reportId });
@@ -1279,7 +1308,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     expect(viewed).toMatchObject({ ok: true, report: { report_id: reportId } });
     expect(viewed.state.reports).toHaveLength(21);
     expect(serializeDiagnosticReport(viewed.report)).toContain(reportId!);
-    expect(await restored.handle({ type: "diagnostics_run" })).toMatchObject({
+    expect(await sendTo(restored, { type: "diagnostics_run" })).toMatchObject({
       ok: false,
       error: "queue_full",
     });
@@ -1371,7 +1400,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     const restored = f.restart();
     const read = f.storage.session.get.getMockImplementation()!;
     f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
-    const transient = await restored.handle({ type: "diagnostics_run" });
+    const transient = await sendTo(restored, { type: "diagnostics_run" });
     expect(transient.ok).toBe(true);
     const viewed = await restored.handle({
       type: "diagnostics_report",
@@ -1382,7 +1411,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
     expect(bytes(drafts)).toBeLessThanOrEqual(1_048_576);
     expect(bytes([...drafts, { owner, report: viewed.report }])).toBeGreaterThan(1_048_576);
-    const saved = (f.session[DIAGNOSTIC_DRAFTS_KEY] as { drafts: unknown[] }).drafts;
+    const saved = f.session[DIAGNOSTIC_DRAFTS_KEY].drafts;
     expect(saved).toHaveLength(19);
     expect(bytes(saved)).toBeLessThanOrEqual(1_048_576);
   });
@@ -1488,7 +1517,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     startup.resolve(undefined);
     await initializing;
     expect(restored.state().historyCount).toBe(1);
-    const prepared = await restored.handle({ type: "diagnostics_run" });
+    const prepared = await sendTo(restored, { type: "diagnostics_run" });
     const viewed = await restored.handle({
       type: "diagnostics_report",
       reportId: prepared.reportId,
@@ -1552,7 +1581,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     const restored = f.restart();
     await restored.initialize();
     expect(restored.state().historyCount).toBe(200);
-    const prepared = await restored.handle({ type: "diagnostics_run" });
+    const prepared = await sendTo(restored, { type: "diagnostics_run" });
     const viewed = await restored.handle({
       type: "diagnostics_report",
       reportId: prepared.reportId,
@@ -1568,7 +1597,7 @@ describe("diagnostic service worker restart and failed storage", () => {
         accountEpoch: restored.state().accountEpoch,
       }),
     ).toMatchObject({ ok: true });
-    expect((f.session[DIAGNOSTIC_HISTORY_KEY] as { items: unknown[] }).items).toEqual([]);
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toEqual([]);
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 
@@ -1601,5 +1630,936 @@ describe("diagnostic service worker restart and failed storage", () => {
       expect(restored.state().reports).toHaveLength(1);
     }
     expect(f.fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("DiagnosticService en usage depuis une page ou après redémarrage", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function expectPrepared(
+    response: DiagnosticResponse | null,
+  ): asserts response is DiagnosticResponse & { ok: true; reportId: string } {
+    expect(response?.ok).toBe(true);
+    expect(response?.reportId).toBeTypeOf("string");
+  }
+
+  async function currentClient(service: DiagnosticService) {
+    const client = new DiagnosticConnection(
+      () => {},
+      (request) => service.handle(request),
+    );
+    expect(await client.request({ type: "diagnostics_state" })).toMatchObject({ ok: true });
+    return client;
+  }
+
+  it.each([DIAGNOSTIC_HISTORY_KEY, DIAGNOSTIC_DRAFTS_KEY])(
+    "OK DG1 la page peut retirer le consentement malgré la lecture suspendue de %s",
+    async (key) => {
+      const f = fixture();
+      expect((await f.send({ type: "diagnostics_set_auto", enabled: true })).ok).toBe(true);
+      await f.settle();
+      const held = deferred<undefined>();
+      const read = f.storage.session.get.getMockImplementation()!;
+      const reads = vi.fn(async (id: string) => {
+        if (id === key) await held.promise;
+        return read(id);
+      });
+      f.storage.session.get.mockImplementation(reads);
+      const client = new DiagnosticConnection(
+        () => {},
+        (request) => restored.handle(request),
+      );
+      const restored = new DiagnosticService({
+        ...f.dependencies,
+        onChanged: (state) => client.receive({ type: "diagnostics_changed", state }),
+      });
+      restored.establishAccount();
+      await f.settle(restored);
+      expect(restored.delivery.allowsAutomatic(accountA.ownerId)).toBe(true);
+      vi.useFakeTimers();
+      try {
+        // La page dépend des messages publics du service pour connaître son contexte.
+        void client.request({ type: "diagnostics_state" });
+        await vi.advanceTimersByTimeAsync(15_001);
+        expect(reads).toHaveBeenCalledWith(key);
+        expect(client.available).toBe(true);
+        expect(client.state).toMatchObject({ signedIn: true, autoReporting: true });
+        expect(client.state?.autoReportingUnavailable).not.toBe(true);
+        const withdrawal = client.request({ type: "diagnostics_set_auto", enabled: false });
+        await vi.advanceTimersByTimeAsync(15_001);
+        expect(await withdrawal).toMatchObject({ ok: true, state: { autoReporting: false } });
+        expect(restored.delivery.allowsAutomatic(accountA.ownerId)).toBe(false);
+        // Le retour tardif de l'ancienne lecture doit préserver ce choix.
+        held.resolve(undefined);
+        f.storage.session.get.mockImplementation(read);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(restored.delivery.allowsAutomatic(accountA.ownerId)).toBe(false);
+        const next = f.restart();
+        await next.initialize();
+        expect(next.state().autoReporting).toBe(false);
+        expect(f.fetcher).not.toHaveBeenCalled();
+      } finally {
+        held.resolve(undefined);
+        f.storage.session.get.mockImplementation(read);
+      }
+    },
+  );
+
+  // Respecte les réveils réellement programmés, sans déclencher de lecture utilisateur.
+  async function advanceDraftRecovery(
+    f: ReturnType<typeof fixture>,
+    service: DiagnosticService,
+    from: number,
+  ) {
+    const until = from + 60_000;
+    f.setNow(until);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const due = f.alarms.get(DIAGNOSTIC_HISTORY_ALARM);
+    if (due !== undefined && due <= until) {
+      f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+      await service.historyAlarm();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+  }
+
+  it("OK DG2 la page retrouve le brouillon après un refus transitoire sans nouvelle collecte", async () => {
+    const f = fixture();
+    const creator = await currentClient(f.service);
+    const created = await creator.request({ type: "diagnostics_run" });
+    expectPrepared(created);
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementation(async (id) => {
+      if (id === DIAGNOSTIC_DRAFTS_KEY) throw new Error("drafts");
+      return read(id);
+    });
+    const client = new DiagnosticConnection(
+      () => {},
+      (request) => restored.handle(request),
+    );
+    const restored = new DiagnosticService({
+      ...f.dependencies,
+      onChanged: (state) => client.receive({ type: "diagnostics_changed", state }),
+    });
+    restored.establishAccount();
+    await f.settle(restored);
+    vi.useFakeTimers();
+    // L'échec du premier démarrage est toléré. Le critère porte sur la reprise.
+    const startup = restored.startupNews("disconnected").catch(() => undefined);
+    const opening = client.request({ type: "diagnostics_state" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.storage.session.get).toHaveBeenCalledWith(DIAGNOSTIC_DRAFTS_KEY);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toMatchObject({
+      drafts: [{ report: { report_id: created.reportId } }],
+    });
+    f.storage.session.get.mockImplementation(read);
+    await advanceDraftRecovery(f, restored, NOW);
+    expect(client.state?.reports).toMatchObject([{ id: created.reportId, status: "ready" }]);
+    expect(client.available).toBe(true);
+    expect(f.dependencies.probe).toHaveBeenCalledOnce();
+    expect(f.fetcher).not.toHaveBeenCalled();
+    await Promise.all([startup, opening]);
+  });
+
+  it("OK DG2 le nettoyage rattrape une lecture refusée à l’échéance sans intervention", async () => {
+    const f = fixture();
+    f.setAccount(LASTING_ACCOUNT);
+    const client = await currentClient(f.service);
+    const draft = await client.request({ type: "diagnostics_run" });
+    expect(draft?.ok).toBe(true);
+    const expiry = NOW + 86_400_000;
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(expiry);
+    f.setNow(expiry);
+    f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementation(async (id) => {
+      if (id === DIAGNOSTIC_DRAFTS_KEY) throw new Error("drafts");
+      return read(id);
+    });
+    const restored = f.restart();
+    restored.establishAccount();
+    await f.settle(restored);
+    vi.useFakeTimers();
+    const first = Promise.allSettled([
+      restored.historyAlarm(),
+      restored.startupNews("disconnected"),
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toHaveLength(1);
+    f.storage.session.get.mockImplementation(read);
+    await advanceDraftRecovery(f, restored, expiry);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts ?? []).toHaveLength(0);
+    expect(f.fetcher).not.toHaveBeenCalled();
+    await first;
+  });
+
+  it("OK DG3 la suppression durable est confirmée même si la reprogrammation échoue", async () => {
+    const f = fixture();
+    const client = await currentClient(f.service);
+    const first = await client.request({ type: "diagnostics_run" });
+    f.setNow(NOW + 1_000);
+    const second = await client.request({ type: "diagnostics_run" });
+    expectPrepared(first);
+    expectPrepared(second);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 86_400_000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    f.createAlarm.mockImplementationOnce(() => {
+      throw new Error("alarm");
+    });
+    const removed = await client.request({
+      type: "diagnostics_delete",
+      reportId: first.reportId,
+    });
+    expect(f.createAlarm).toHaveBeenCalledWith(DIAGNOSTIC_HISTORY_ALARM, {
+      when: NOW + 86_401_000,
+    });
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toMatchObject({
+      drafts: [{ report: { report_id: second.reportId } }],
+    });
+    expect(removed).toMatchObject({ ok: true, state: { reports: [{ id: second.reportId }] } });
+    expect(client.error).toBeNull();
+    expect(client.state?.reports).toMatchObject([{ id: second.reportId }]);
+    // La reprise doit reprogrammer la purge avant le redémarrage du service.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 86_401_000);
+    const next = f.restart();
+    await next.initialize();
+    expect(next.state().reports).toMatchObject([{ id: second.reportId }]);
+    expect(
+      await next.handle({ type: "diagnostics_report", reportId: first.reportId }),
+    ).toMatchObject({ ok: false, error: "not_found" });
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK DG4 une vue périmée ne lance aucune sonde et ne crée aucun brouillon chez B", async () => {
+    const f = fixture();
+    const client = await currentClient(f.service);
+    const old = client.state!;
+    expect(old.signedIn).toBe(true);
+    // B a remplacé A. La notification n'a pas encore atteint le client.
+    f.setAccount(accountB);
+    f.service.syncAccount(true);
+    await f.settle();
+    expect(client.state!.accountEpoch).toBe(old.accountEpoch);
+    expect(f.service.state().accountEpoch).not.toBe(old.accountEpoch);
+    const stale = await client.request({ type: "diagnostics_run" });
+    await f.settle();
+    expect(f.dependencies.probe).not.toHaveBeenCalled();
+    expect(stale?.ok).not.toBe(true);
+    expect(f.service.state().reports).toEqual([]);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toMatchObject({ drafts: [] });
+    expect(f.fetcher).not.toHaveBeenCalled();
+
+    // Le même client peut redemander une collecte après actualisation explicite.
+    expect(await client.request({ type: "diagnostics_state" })).toMatchObject({ ok: true });
+    const result = await client.request({ type: "diagnostics_run" });
+    expectPrepared(result);
+    expect(f.dependencies.probe).toHaveBeenCalledOnce();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toMatchObject({
+      drafts: [{ owner: accountB.ownerId, report: { report_id: result.reportId } }],
+    });
+    const restored = f.restart();
+    await restored.initialize();
+    expect(restored.state().reports).toMatchObject([{ id: result.reportId, canSend: true }]);
+    f.setAccount(accountA);
+    restored.syncAccount(true);
+    expect(restored.state().reports).toEqual([]);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK DG5 un rapport reçu ne bloque pas la vingtième place de brouillon après reprise", async () => {
+    const f = fixture();
+    const client = await currentClient(f.service);
+    const first = await client.request({ type: "diagnostics_run" });
+    expectPrepared(first);
+    for (let i = 1; i < 20; i++) {
+      expect(await client.request({ type: "diagnostics_run" })).toMatchObject({ ok: true });
+    }
+    const others = f.service
+      .state()
+      .reports.filter((item) => item.id !== first.reportId)
+      .map((item) => item.id);
+    expect(others).toHaveLength(19);
+    f.storage.session.set.mockRejectedValueOnce(new Error("cleanup"));
+    expect(
+      await f.send({
+        type: "diagnostics_send",
+        reportId: first.reportId,
+        consent: true,
+        noticeVersion: 1,
+      }),
+    ).toMatchObject({ ok: true });
+    await f.settle();
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(f.service.state().reports.filter((item) => item.status === "received")).toMatchObject([
+      { id: first.reportId },
+    ]);
+    const restored = f.restart();
+    f.setNow(NOW + 60_000);
+    await restored.historyAlarm();
+    await f.settle(restored);
+    expect(restored.state().reports.filter((item) => item.status === "ready")).toHaveLength(19);
+    expect(restored.state().reports.filter((item) => item.status === "received")).toMatchObject([
+      { id: first.reportId },
+    ]);
+    const current = await currentClient(restored);
+    const replacement = await current.request({ type: "diagnostics_run" });
+    expectPrepared(replacement);
+    const kept = f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts.map((item) => item.report.report_id);
+    expect(kept).toHaveLength(20);
+    expect(kept).not.toContain(first.reportId);
+    expect(kept).toEqual(expect.arrayContaining([...others, replacement.reportId]));
+    expect(await current.request({ type: "diagnostics_run" })).toMatchObject({
+      ok: false,
+      error: "queue_full",
+    });
+    expect(f.fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("OK DG5 l’éviction du reçu ne ressuscite pas le rapport envoyé", async () => {
+    const f = fixture();
+    f.setAccount(LASTING_ACCOUNT);
+    const client = await currentClient(f.service);
+    const first = await client.request({ type: "diagnostics_run" });
+    expectPrepared(first);
+    f.storage.session.set.mockRejectedValueOnce(new Error("cleanup"));
+    expect(
+      await f.send({
+        type: "diagnostics_send",
+        reportId: first.reportId,
+        consent: true,
+        noticeVersion: 1,
+      }),
+    ).toMatchObject({ ok: true });
+    await f.settle();
+    expect(f.service.state().reports).toMatchObject([{ id: first.reportId, status: "received" }]);
+    const next = f.restart();
+    f.setNow(NOW + 60_000);
+    await next.historyAlarm();
+    await f.settle(next);
+    const current = await currentClient(next);
+    for (let i = 1; i <= 20; i++) {
+      if (i % 10 === 0) f.setNow(NOW + (i / 10) * 3_600_001);
+      const report = await current.request({ type: "diagnostics_run" });
+      expectPrepared(report);
+      const context = next.state();
+      expect(
+        await next.handle({
+          type: "diagnostics_send",
+          reportId: report.reportId,
+          consent: true,
+          noticeVersion: 1,
+          workerId: context.workerId,
+          accountEpoch: context.accountEpoch,
+        }),
+      ).toMatchObject({ ok: true });
+      await f.settle(next);
+    }
+    expect(f.fetcher).toHaveBeenCalledTimes(21);
+    expect(next.state().reports.filter((item) => item.status === "received")).toHaveLength(20);
+    expect(next.state().reports.filter((item) => item.status === "ready")).toEqual([]);
+    expect(next.state().reports.map((item) => item.id)).not.toContain(first.reportId);
+    const again = f.restart();
+    await again.initialize();
+    expect(again.state().reports.map((item) => item.id)).not.toContain(first.reportId);
+    expect(f.fetcher).toHaveBeenCalledTimes(21);
+  });
+
+  it("OK DG6 un recul d’une seconde après la création conserve le rapport en session", async () => {
+    const f = fixture();
+    const client = await currentClient(f.service);
+    const draft = await client.request({ type: "diagnostics_run" });
+    expectPrepared(draft);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toHaveLength(1);
+    f.setNow(NOW - 1_000);
+    const state = await client.request({ type: "diagnostics_state" });
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toMatchObject({
+      drafts: [{ report: { report_id: draft.reportId } }],
+    });
+    expect(state).toMatchObject({
+      ok: true,
+      state: { reports: [{ id: draft.reportId, status: "ready" }] },
+    });
+    f.setNow(NOW + 1_000);
+    const restored = f.restart();
+    expect(
+      await restored.handle({ type: "diagnostics_report", reportId: draft.reportId }),
+    ).toMatchObject({
+      ok: true,
+      report: { report_id: draft.reportId },
+    });
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK DG6 un recul pendant la sonde laisse l’identifiant confirmé immédiatement consultable", async () => {
+    const f = fixture();
+    const client = await currentClient(f.service);
+    f.dependencies.probe.mockImplementationOnce(async () => {
+      f.setNow(NOW - 1_000);
+      return { ...EMPTY_NETWORK_OBSERVATION };
+    });
+    const result = await client.request({ type: "diagnostics_run" });
+    expectPrepared(result);
+    expect(result.state.reports).toMatchObject([{ id: result.reportId, status: "ready" }]);
+    expect(
+      await client.request({ type: "diagnostics_report", reportId: result.reportId }),
+    ).toMatchObject({
+      ok: true,
+      report: { report_id: result.reportId },
+    });
+    await f.settle();
+    f.setNow(NOW + 1_000);
+    expect(await f.send({ type: "diagnostics_report", reportId: result.reportId })).toMatchObject({
+      ok: true,
+      report: { report_id: result.reportId },
+    });
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toMatchObject({
+      drafts: [{ report: { report_id: result.reportId } }],
+    });
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("Réutilisation du brouillon après un refus de suppression", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("OK FI1 - une nouvelle demande explicite envoie le brouillon sans redémarrage", async () => {
+    const f = fixture();
+    const draft = await f.send({ type: "diagnostics_run" });
+    const reportId = draft.reportId;
+    expect(draft).toMatchObject({
+      ok: true,
+      state: { reports: [{ id: reportId, canSend: true }] },
+    });
+    f.storage.session.set.mockRejectedValueOnce(new Error("quota"));
+    const deletion = await f.send({ type: "diagnostics_delete", reportId });
+    expect(deletion).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { reports: [{ id: reportId, status: "ready", canSend: true }] },
+    });
+    await f.service.historyAlarm();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toMatchObject({
+      drafts: [{ report: { report_id: reportId } }],
+    });
+    const viewed = await f.send({ type: "diagnostics_report", reportId });
+    expect(viewed).toMatchObject({ ok: true, report: { report_id: reportId } });
+    expect(f.fetcher).not.toHaveBeenCalled();
+    const sent = await f.send({
+      type: "diagnostics_send",
+      reportId,
+      consent: true,
+      noticeVersion: 1,
+    });
+    expect(sent).toMatchObject({ ok: true });
+    await f.settle();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    expect(requestBody(f.fetcher.mock.calls[0]![1])).toBe(serializeDiagnosticReport(viewed.report));
+    expect(f.service.state().reports).toMatchObject([{ id: reportId, status: "received" }]);
+  });
+});
+
+describe("Purge et chronologie des diagnostics", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("OK JR1 - l’historique accessible est purgé pendant l’attente du journal", async () => {
+    const f = fixture();
+    const held = deferred<undefined>();
+    const started = deferred<undefined>();
+    let hold = false;
+    let durable: readonly ConnectionEvent[] = [];
+    const journal = new ConnectionJournal({
+      storage: {
+        read: async () => undefined,
+        write: async (events) => {
+          if (hold) {
+            started.resolve(undefined);
+            await held.promise;
+          }
+          durable = structuredClone(events);
+        },
+      },
+      now: f.dependencies.now,
+      onChanged: () => service.connectionHistoryChanged(),
+    });
+    const service = new DiagnosticService({ ...f.dependencies, connectionHistory: journal });
+    await service.initialize();
+    journal.record({ event: "state", status: "disconnected" });
+    service.record("refresh_locations", { ok: true });
+    await f.settle(service);
+    expect(durable).toHaveLength(1);
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
+    f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+    f.setNow(NOW + 600_001);
+    hold = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    // Une purge partiellement refusée peut être signalée par le service.
+    // Le critère porte sur les écritures effectives de chaque clé.
+    const pending = service.historyAlarm().catch(() => undefined);
+    let remaining;
+    try {
+      await started.promise;
+      f.setNow(NOW + 1_200_001);
+      await vi.advanceTimersByTimeAsync(600_000);
+      remaining = structuredClone(f.session[DIAGNOSTIC_HISTORY_KEY]?.items ?? []);
+      expect(durable).toHaveLength(1);
+    } finally {
+      hold = false;
+      held.resolve(undefined);
+      vi.useRealTimers();
+    }
+    await pending;
+    await f.settle(service);
+    expect(remaining, "La clé de diagnostic était disponible pendant toute la purge").toEqual([]);
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items ?? []).toEqual([]);
+    expect(durable).toEqual([]);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK JR3 - une actualisation réussie interrompt la série malgré le refus de sa trace", async () => {
+    const f = fixture();
+    expect((await f.send({ type: "diagnostics_set_auto", enabled: true })).ok).toBe(true);
+    const failed = () =>
+      f.service.record("refresh_locations", { ok: false, commandError: "network_error" });
+    failed();
+    failed();
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents).toMatchObject([
+      { count: 2, operation: "refresh" },
+    ]);
+    const write = f.storage.session.set.getMockImplementation()!;
+    let refused = false;
+    f.storage.session.set.mockImplementation(async (change) => {
+      if (!refused && change[DIAGNOSTIC_HISTORY_KEY]?.items.at(-1)?.event.event === "end") {
+        refused = true;
+        throw new Error("refus ponctuel");
+      }
+      await write(change);
+    });
+    f.service.record("refresh_locations", { ok: true });
+    await f.settle();
+    expect(refused).toBe(true);
+    expect(f.fetcher).not.toHaveBeenCalled();
+    failed();
+    await f.settle();
+    expect(f.fetcher, "Un seul échec est survenu depuis la réussite").not.toHaveBeenCalled();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents).toMatchObject([
+      { count: 1, operation: "refresh", code: "network_error" },
+    ]);
+    const restarted = f.restart();
+    await restarted.initialize();
+    await f.settle(restarted);
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents).toMatchObject([
+      { count: 1, operation: "refresh" },
+    ]);
+  });
+
+  it("OK JR7 - après un refus isolé de l’alarme, le stockage est purgé sans nouvelle commande", async () => {
+    const f = fixture();
+    await f.service.initialize();
+    await f.settle();
+    expect(f.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
+    f.createAlarm.mockClear();
+    let refused;
+    f.createAlarm.mockImplementationOnce((name) => {
+      refused = name;
+      throw new Error("refus ponctuel");
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      f.service.record("refresh_devices", { ok: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refused).toBe(DIAGNOSTIC_HISTORY_ALARM);
+      expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
+      // Le faux navigateur ne remet que les alarmes réellement inscrites et échues.
+      // Aucune lecture d’état ne doit déclencher elle-même le nettoyage attendu.
+      let elapsed = 0;
+      while (elapsed < 1_200_002) {
+        const now = NOW + elapsed;
+        const due = f.alarms.get(DIAGNOSTIC_HISTORY_ALARM);
+        const step = Math.min(30_000, 1_200_002 - elapsed, Math.max(1, (due ?? Infinity) - now));
+        elapsed += step;
+        f.setNow(NOW + elapsed);
+        await vi.advanceTimersByTimeAsync(step);
+        const when = f.alarms.get(DIAGNOSTIC_HISTORY_ALARM);
+        if (when !== undefined && when <= NOW + elapsed) {
+          f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+          await f.service.historyAlarm();
+        }
+      }
+      expect(
+        f.session[DIAGNOSTIC_HISTORY_KEY]?.items ?? [],
+        "Événement encore stocké après vingt minutes",
+      ).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK JR8 - le rapport retient l’heure des incidents malgré neuf secondes d’attente", async () => {
+    const f = fixture();
+    expect((await f.send({ type: "diagnostics_set_auto", enabled: true })).ok).toBe(true);
+    const held = deferred<undefined>();
+    const started = deferred<undefined>();
+    const write = f.storage.session.set.getMockImplementation()!;
+    f.storage.session.set.mockImplementationOnce(async (change) => {
+      started.resolve(undefined);
+      await held.promise;
+      return write(change);
+    });
+    f.service.record("refresh_devices", { ok: true });
+    await started.promise;
+    for (const delay of [1000, 3000, 5000]) {
+      f.setNow(NOW + delay);
+      f.service.record("refresh_locations", { ok: false, commandError: "network_error" });
+    }
+    f.setNow(NOW + 9000);
+    held.resolve(undefined);
+    await f.settle();
+    const stamps = f.session[DIAGNOSTIC_HISTORY_KEY]?.items
+      .filter((item) => item.event.code === "network_error")
+      .map((item) => item.at);
+    expect(stamps).toHaveLength(3);
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(JSON.parse(requestBody(f.fetcher.mock.calls[0]![1]))).toMatchObject({
+      report_type: "simple",
+      error: { code: "network_error", operation: "refresh" },
+      occurrences: 3,
+    });
+    f.setNow(NOW + 600_001);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
+    f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+    await f.service.historyAlarm();
+    f.setNow(NOW + 606_000);
+    const prepared = await f.send({ type: "diagnostics_run" });
+    expect(prepared.ok).toBe(true);
+    const viewed = await f.send({ type: "diagnostics_report", reportId: prepared.reportId });
+    expect(viewed.ok).toBe(true);
+    expect(viewed.report!.report_id).toBe(prepared.reportId);
+    expect(
+      (viewed.report!.events ?? []).filter((e) => e.code === "network_error"),
+      "Le dernier échec remonte à 601 secondes",
+    ).toEqual([]);
+    expect(stamps).toEqual([NOW + 1000, NOW + 3000, NOW + 5000]);
+  });
+});
+
+describe("DiagnosticService et plafond des favoris", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("OK DG7 le plafond des favoris préserve les tentatives et laisse passer une vraie panne", async () => {
+    const f = fixture();
+    expect(await f.send({ type: "diagnostics_set_auto", enabled: true })).toMatchObject({
+      ok: true,
+      state: { autoReporting: true },
+    });
+    await f.settle();
+    const favoriteIds = Array.from({ length: 100 }, (_, i) => `location-${i.toString()}`);
+    const write = vi.fn(async () => undefined);
+    const preferences = new LocationPreferences({
+      storage: {
+        read: async () => ({ favoriteIds, recentIds: [], automatic: false }),
+        write,
+      },
+      onChanged() {},
+    });
+    await preferences.initialize();
+    const change = async (id: string, value: boolean) => {
+      const completed = f.service.capture("set_location_favorite");
+      const result = await preferences
+        .setFavorite(id, value)
+        .then(() => ({ ok: true }), failedCommand);
+      completed(result);
+      await f.settle();
+      return result;
+    };
+    const quotas = () => {
+      const owner = f.local[DIAGNOSTIC_DELIVERY_KEY]?.accounts.find(
+        (item) => item.ownerId === accountA.ownerId,
+      );
+      if (!owner) throw new Error("Missing diagnostic account");
+      return { requests: owner.attempts.length, automatic: owner.automaticReports.length };
+    };
+    expect(quotas()).toEqual({ requests: 0, automatic: 0 });
+    expect(await change("location-101", true)).toEqual({
+      ok: false,
+      commandError: "location_favorites_limit",
+    });
+    expect(write).not.toHaveBeenCalled();
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(f.service.state()).toMatchObject({ autoReporting: true, reports: [] });
+    expect(quotas()).toEqual({ requests: 0, automatic: 0 });
+
+    // Libérer une place et réessayer doit conserver le fonctionnement normal du réglage.
+    expect(await change(favoriteIds[0]!, false)).toEqual({ ok: true });
+    expect(await change("location-101", true)).toEqual({ ok: true });
+    const saved = preferences.getState([]).unavailableFavoriteIds;
+    expect(saved).toHaveLength(100);
+    expect(saved).toContain("location-101");
+    expect(saved).not.toContain(favoriteIds[0]);
+    expect(f.fetcher).not.toHaveBeenCalled();
+
+    // Le traitement des erreurs techniques inconnues demeure actif sous le même accord.
+    f.service.capture("connect")({ ok: false, commandError: "unknown_error" });
+    await f.settle();
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(JSON.parse(requestBody(f.fetcher.mock.calls[0]![1]))).toMatchObject({
+      report_type: "simple",
+      consent: { mode: "automatic_opt_in" },
+      occurrences: 1,
+      error: { code: "unknown_error", operation: "connect" },
+    });
+    expect(f.service.state().reports).toMatchObject([
+      { type: "simple", status: "received", attempts: 1 },
+    ]);
+    expect(quotas()).toEqual({ requests: 1, automatic: 1 });
+  });
+});
+
+describe("Reprise autonome de la file au démarrage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("OK FI4 - une lecture initiale refusée préserve le réveil qui permet de livrer le rapport", async () => {
+    const f = fixture();
+    const draft = await f.send({ type: "diagnostics_run" });
+    f.fetcher.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    expect(
+      await f.send({
+        type: "diagnostics_send",
+        reportId: draft.reportId,
+        consent: true,
+        noticeVersion: 1,
+      }),
+    ).toMatchObject({ ok: true });
+    await f.settle();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    const firstBody = requestBody(f.fetcher.mock.calls[0]![1]);
+    const report = f.service.state().reports[0]!;
+    expect(report).toMatchObject({ id: draft.reportId, status: "pending", attempts: 1 });
+    const retryAt = report.nextAttemptAt!;
+    expect(retryAt).toBeGreaterThan(NOW + 30_000);
+    expect(f.alarms.get(DIAGNOSTIC_ALARM)).toBe(retryAt);
+    const snapshot = structuredClone(f.local);
+
+    // La restauration du compte et le chargement du service partagent le refus.
+    f.setNow(NOW + 30_000);
+    const reading = deferred<undefined>();
+    const release = deferred<undefined>();
+    let failures = 0;
+    f.storage.local.get.mockClear().mockImplementationOnce(async () => {
+      reading.resolve(undefined);
+      await release.promise;
+      failures++;
+      throw new Error("storage");
+    });
+    const restored = f.restart();
+    const start = restored.initialize();
+    restored.establishAccount();
+    const status = restored.startupNews("unchanged");
+    await reading.promise;
+    await new Promise<void>((done) => setTimeout(done, 0));
+    release.resolve(undefined);
+    await Promise.allSettled([start, status]);
+    await new Promise<void>((done) => setTimeout(done, 0));
+    expect(failures).toBe(1);
+    expect(f.local).toEqual(snapshot);
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+
+    // Seuls les réveils effectivement conservés ou demandés peuvent relancer
+    // la file. Une vérification anticipée ne doit pas avancer le prochain POST.
+    let now = NOW + 30_000;
+    while (now < retryAt) {
+      const wake = f.alarms.get(DIAGNOSTIC_ALARM);
+      expect(wake, "La file doit encore avoir un réveil après le refus de lecture").toEqual(
+        expect.any(Number),
+      );
+      expect(wake).toBeGreaterThan(now);
+      expect(wake).toBeLessThanOrEqual(retryAt);
+      now = wake!;
+      f.setNow(now);
+      f.alarms.delete(DIAGNOSTIC_ALARM);
+      await restored.alarm();
+      await new Promise<void>((done) => setTimeout(done, 0));
+      if (now < retryAt) expect(f.fetcher).toHaveBeenCalledTimes(1);
+    }
+
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+    expect(requestBody(f.fetcher.mock.calls[1]![1])).toBe(firstBody);
+    expect(restored.state().reports).toMatchObject([
+      { id: draft.reportId, status: "received", attempts: 2, nextAttemptAt: null },
+    ]);
+  });
+});
+
+describe("Reprise, compteurs et notifications des historiques", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("OK JR2 - le compteur expiré ne raccourcit pas le délai de reprise de la purge", async () => {
+    const f = fixture();
+    expect((await f.send({ type: "diagnostics_set_auto", enabled: true })).ok).toBe(true);
+    f.service.record("refresh_locations", { ok: false, commandError: "network_error" });
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents).toMatchObject([{ count: 1, first: NOW }]);
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
+    const write = f.storage.session.set.getMockImplementation()!;
+    let refusals = 0;
+    f.storage.session.set.mockImplementation(async (change) => {
+      if (DIAGNOSTIC_HISTORY_KEY in change) {
+        refusals++;
+        throw new Error("refus historique");
+      }
+      await write(change);
+    });
+    for (let n = 0; n < 3; n++) {
+      const now = NOW + 600_001 + n * 60_000;
+      f.setNow(now);
+      f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+      const before = refusals;
+      // Le service peut signaler le refus ou le traiter en interne.
+      await f.service.historyAlarm().catch((error: unknown) => {
+        expect(error).toMatchObject({ message: "refus historique" });
+      });
+      expect(refusals).toBeGreaterThan(before);
+      expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
+      expect(
+        f.alarms.get(DIAGNOSTIC_HISTORY_ALARM),
+        "Aucune autre échéance ne justifie une reprise avant une minute",
+      ).toBe(now + 60_000);
+    }
+    f.storage.session.set.mockImplementation(write);
+    f.setNow(NOW + 780_001);
+    f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+    await f.service.historyAlarm();
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items ?? []).toEqual([]);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents ?? []).toEqual([]);
+    expect(f.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK JR4 - après un recul de l’heure et vingt minutes, une nouvelle série commence à un", async () => {
+    const f = fixture();
+    expect((await f.send({ type: "diagnostics_set_auto", enabled: true })).ok).toBe(true);
+    const failure = { ok: false, commandError: "network_error" } as const;
+    const fail = () => f.service.record("refresh_locations", failure);
+    fail();
+    fail();
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents).toMatchObject([{ count: 2, first: NOW }]);
+    expect(f.fetcher).not.toHaveBeenCalled();
+    f.setNow(NOW - 7_200_000);
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"],
+    });
+    const corrected = NOW - 6_000_000;
+    try {
+      await vi.advanceTimersByTimeAsync(1_200_000);
+      f.setNow(corrected);
+    } finally {
+      vi.useRealTimers();
+    }
+    fail();
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
+    expect(
+      f.fetcher,
+      "Deux anciennes erreurs ne peuvent pas compléter la nouvelle série",
+    ).not.toHaveBeenCalled();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents).toMatchObject([
+      { count: 1, first: corrected, code: "network_error", operation: "refresh" },
+    ]);
+    // Deux erreurs supplémentaires doivent toujours déclencher le rapport prévu.
+    f.setNow(corrected + 1000);
+    fail();
+    await f.settle();
+    expect(f.fetcher).not.toHaveBeenCalled();
+    f.setNow(corrected + 2000);
+    fail();
+    await f.settle();
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(JSON.parse(requestBody(f.fetcher.mock.calls[0]![1]))).toMatchObject({
+      report_type: "simple",
+      error: { code: "network_error", operation: "refresh" },
+      occurrences: 3,
+    });
+  });
+
+  it("JR4 garde l’âge acquis avant restauration avec une petite correction de l’heure", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const f = fixture();
+    expect((await f.send({ type: "diagnostics_set_auto", enabled: true })).ok).toBe(true);
+    const failed = (service: DiagnosticService) =>
+      service.record("refresh_locations", { ok: false, commandError: "network_error" });
+    failed(f.service);
+    failed(f.service);
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents).toMatchObject([{ count: 2, first: NOW }]);
+
+    vi.advanceTimersByTime(540_000);
+    f.setNow(NOW + 540_000);
+    const restarted = f.restart();
+    await restarted.initialize();
+    await f.settle(restarted);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents).toMatchObject([{ count: 2, first: NOW }]);
+
+    // Onze minutes se sont écoulées, mais l’horloge système a reculé de 90 secondes.
+    vi.advanceTimersByTime(120_000);
+    f.setNow(NOW + 570_000);
+    failed(restarted);
+    await f.settle(restarted);
+    expect
+      .soft(f.session[DIAGNOSTIC_DRAFTS_KEY]?.incidents)
+      .toMatchObject([{ count: 1, first: NOW + 570_000 }]);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK JR5 - une nouvelle entrée donne une seule publication et conserve la bonne échéance", async () => {
+    const f = fixture();
+    let durable: readonly ConnectionEvent[] = [];
+    const journal = new ConnectionJournal({
+      storage: {
+        read: async () => undefined,
+        write: async (events) => {
+          durable = structuredClone(events);
+        },
+      },
+      now: f.dependencies.now,
+      onChanged: () => service.connectionHistoryChanged(),
+    });
+    const service = new DiagnosticService({ ...f.dependencies, connectionHistory: journal });
+    await service.initialize();
+    await f.settle(service);
+    f.changes.length = 0;
+    journal.record({ event: "state", status: "disconnected" });
+    await f.settle(service);
+    expect(durable).toMatchObject([{ event: "state", status: "disconnected" }]);
+    expect(
+      f.changes.map((s) => s.connectionHistoryCount),
+      "La confirmation de sauvegarde ne change pas le compteur affiché",
+    ).toEqual([1]);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
+    f.setNow(NOW + 5000);
+    journal.record({ event: "state", status: "connecting" });
+    await f.settle(service);
+    expect(durable).toHaveLength(2);
+    expect(f.changes.map((s) => s.connectionHistoryCount)).toEqual([1, 2]);
+    expect(f.changes[1]!.revision).toBeGreaterThan(f.changes[0]!.revision);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
   });
 });

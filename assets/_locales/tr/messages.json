@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Yeniden bağlanılıyor"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Bağlantı kesiliyor…"
+  },
   "actionError": {
     "message": "FuzeVPN — Dikkat gerekli"
   },
@@ -144,7 +147,7 @@
     "message": "Cihazları yenile"
   },
   "deviceCount": {
-    "message": "$1 / $2 cihazlar"
+    "message": "Cihazlar ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Cihazlar yükleniyor…"
@@ -207,7 +210,7 @@
     "message": "Korumayı etkinleştirmeden önce e-posta adresinizi doğrulayın."
   },
   "errorVerificationCooldown": {
-    "message": "Yeni bir e-posta $1 saniye içinde talep edilebilir."
+    "message": "Yeni bir e-posta $1 saniye sonra talep edilebilir."
   },
   "error_verification_email_cooldown": {
     "message": "Başka bir e-posta istemeden önce lütfen bekleyin."
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Dil kaydedilemedi. Önceki seçiminiz korunur. Tekrar deneyin."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Bu dil seçiminin kaydedilip kaydedilmediği doğrulanamadı."
+  },
+  "languageLoadError": {
+    "message": "Bu dil yüklenemedi."
   },
   "publicIp": {
     "message": "Genel IP"

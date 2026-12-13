@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — دوبارہ جڑنا"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — منقطع ہو رہا ہے…"
+  },
   "actionError": {
     "message": "FuzeVPN — توجہ درکار ہے۔"
   },
@@ -144,7 +147,7 @@
     "message": "آلات کو ریفریش کریں۔"
   },
   "deviceCount": {
-    "message": "$1 / $2 آلات"
+    "message": "آلات ($1/$2)"
   },
   "loadingDevices": {
     "message": "آلات لوڈ ہو رہے ہیں…"
@@ -207,7 +210,7 @@
     "message": "تحفظ کو فعال کرنے سے پہلے اپنے ای میل ایڈریس کی تصدیق کریں۔"
   },
   "errorVerificationCooldown": {
-    "message": "ایک نئے ای میل کی درخواست $1 سیکنڈ میں کی جا سکتی ہے۔"
+    "message": "$1 سیکنڈ بعد نئی ای میل کی درخواست کی جا سکتی ہے۔"
   },
   "error_verification_email_cooldown": {
     "message": "براہ کرم ایک اور ای میل کی درخواست کرنے سے پہلے انتظار کریں۔"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "زبان محفوظ نہ ہو سکی۔ آپ کی پچھلی پسند برقرار ہے۔ دوبارہ کوشش کریں۔"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "اس بات کی تصدیق نہیں ہو سکی کہ زبان کا یہ انتخاب محفوظ ہوا ہے یا نہیں۔"
+  },
+  "languageLoadError": {
+    "message": "یہ زبان لوڈ نہیں ہو سکی۔"
   },
   "publicIp": {
     "message": "عوامی IP"

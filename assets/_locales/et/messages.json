@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Taasühendamine"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Ühenduse katkestamine…"
+  },
   "actionError": {
     "message": "FuzeVPN — Vajab tähelepanu"
   },
@@ -144,7 +147,7 @@
     "message": "Värskenda seadmeid"
   },
   "deviceCount": {
-    "message": "Seadmed: $1 / $2"
+    "message": "Seadmed ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Seadmete laadimine…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Keelt ei õnnestunud salvestada. Eelmine valik jääb kehtima. Proovi uuesti."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Ei õnnestunud kinnitada, kas keelevalik salvestati."
+  },
+  "languageLoadError": {
+    "message": "Seda keelt ei õnnestunud laadida."
   },
   "publicIp": {
     "message": "Avalik IP"

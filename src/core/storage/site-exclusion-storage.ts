@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { extensionApi } from "@platform/bridge";
+import { boundedRead } from "../shared/read-deadline";
 import {
   EMPTY_SITE_EXCLUSION_POLICY,
   validateSiteExclusionPolicy,
@@ -52,15 +53,16 @@ export class ExtensionSiteExclusionStorage implements SiteExclusionStorage {
 
   async write(record: SiteExclusionRecord): Promise<void> {
     if (!isRecord(record)) throw new InvalidSiteExclusionStorageError();
+    // A timed-out verification leaves the write uncertain. Never abandon the write itself.
     await extensionApi.storage.local.set({ [SITE_EXCLUSIONS_KEY]: record });
-    const actual = await this.read();
+    const actual = await boundedRead(this.read());
     if (canonical(actual) !== canonical(record))
       throw new Error("site_exclusion_storage_unverified");
   }
 
   async recoverForDisconnect(): Promise<SiteExclusionRecord> {
     // A read error is not evidence of corruption. Never overwrite unread data.
-    const stored = await extensionApi.storage.local.get(SITE_EXCLUSIONS_KEY);
+    const stored = await boundedRead(extensionApi.storage.local.get(SITE_EXCLUSIONS_KEY));
     const value: unknown = stored[SITE_EXCLUSIONS_KEY];
     if (value === undefined) return emptySiteExclusionRecord();
     if (isRecord(value)) return structuredClone(value);
@@ -79,10 +81,9 @@ export class ExtensionSiteExclusionStorage implements SiteExclusionStorage {
       [SITE_EXCLUSIONS_KEY]: recovered,
       [SITE_EXCLUSION_RECOVERY_KEY]: diagnosis,
     });
-    const actual = await extensionApi.storage.local.get([
-      SITE_EXCLUSIONS_KEY,
-      SITE_EXCLUSION_RECOVERY_KEY,
-    ]);
+    const actual = await boundedRead(
+      extensionApi.storage.local.get([SITE_EXCLUSIONS_KEY, SITE_EXCLUSION_RECOVERY_KEY]),
+    );
     if (
       !isRecord(actual[SITE_EXCLUSIONS_KEY]) ||
       canonical(actual[SITE_EXCLUSIONS_KEY]) !== canonical(recovered) ||

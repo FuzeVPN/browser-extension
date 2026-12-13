@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — กำลังเชื่อมต่อใหม่"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — กำลังยกเลิกการเชื่อมต่อ..."
+  },
   "actionError": {
     "message": "FuzeVPN — ต้องให้ความสนใจ"
   },
@@ -144,7 +147,7 @@
     "message": "รีเฟรชอุปกรณ์"
   },
   "deviceCount": {
-    "message": "อุปกรณ์ $1 / $2"
+    "message": "อุปกรณ์ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "กำลังโหลดอุปกรณ์..."
@@ -207,7 +210,7 @@
     "message": "ยืนยันที่อยู่อีเมลของคุณก่อนที่จะเปิดใช้งานการป้องกัน"
   },
   "errorVerificationCooldown": {
-    "message": "สามารถขออีเมลใหม่ได้ภายใน $1 วินาที"
+    "message": "สามารถขออีเมลใหม่ได้หลังจาก $1 วินาที"
   },
   "error_verification_email_cooldown": {
     "message": "กรุณารอก่อนที่จะขออีเมล์อื่น"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ไม่สามารถบันทึกภาษาได้ ตัวเลือกก่อนหน้าของคุณจะถูกเก็บไว้ ลองอีกครั้ง"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ไม่สามารถยืนยันได้ว่าบันทึกการเลือกภาษานี้แล้วหรือไม่"
+  },
+  "languageLoadError": {
+    "message": "ไม่สามารถโหลดภาษานี้ได้"
   },
   "publicIp": {
     "message": "ไอพีสาธารณะ"

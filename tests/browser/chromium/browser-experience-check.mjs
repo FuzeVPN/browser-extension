@@ -12,6 +12,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
+import { assertSingleConnection } from "../observations.mjs";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { expandAllLocations } from "./browser-location-ui.mjs";
@@ -103,6 +104,8 @@ const report = {
 };
 let context;
 let sessionNumber = 0;
+let sessionAttempts = 0;
+const sessionCounts = () => ({ attempts: sessionAttempts, creations: sessionNumber });
 let expectedIp = directIp;
 let expectedRoute = "direct";
 let failIp = false;
@@ -134,8 +137,8 @@ function holdNextIp() {
   };
 }
 
-function record(name) {
-  report.checks.push({ name, passed: true });
+function record(name, details) {
+  report.checks.push({ name, passed: true, details });
   process.stdout.write(`PASS ${name}\n`);
 }
 
@@ -373,6 +376,7 @@ try {
         ],
       };
     } else if (path === "/v1/proxy/sessions" && request.method() === "POST") {
+      sessionAttempts++;
       status = 201;
       body = {
         id: `synthetic-experience-session-${++sessionNumber}`,
@@ -443,6 +447,7 @@ try {
   expectIp("vpn", vpnIp);
   transientIpFailures = 1;
   const beforeTransientFailure = ipRequests.length;
+  const beforeFallback = sessionCounts();
   await command(page, { type: "connect", locationId });
   const connected = await networkState(page, {
     status: "ready",
@@ -457,7 +462,12 @@ try {
   await screenshot(page, "experience-connected.png");
   record("Connection changes the indicator to green and replaces the public IP with the VPN IP");
   assert.equal(ipRequests.length, beforeTransientFailure + 2);
-  record("A temporary IP-service failure recovers through the IPv4 fallback without reconnecting");
+  const afterFallback = sessionCounts();
+  assertSingleConnection(beforeFallback, afterFallback);
+  record("A temporary IP-service failure recovers through the IPv4 fallback without reconnecting", {
+    beforeFallback,
+    afterFallback,
+  });
 
   expectIp("direct", directIp);
   await command(page, { type: "disconnect" });
@@ -468,6 +478,7 @@ try {
 
   failIp = true;
   expectIp("vpn", vpnIp);
+  const beforeOutage = sessionCounts();
   await command(page, { type: "connect", locationId });
   const unavailable = await networkState(page, { status: "unavailable", mode: "vpn", ip: null });
   assert.equal(unavailable.status, "connected");
@@ -476,6 +487,8 @@ try {
   assert.equal(await page.locator("#publicIp").textContent(), "VPN IP · Unavailable");
   await assertOrb(page, "connected");
   await screenshot(page, "experience-ip-unavailable.png");
+  const duringOutage = sessionCounts();
+  assertSingleConnection(beforeOutage, duringOutage);
   record("An unavailable IP service shows an explicit fallback without disconnecting the VPN");
 
   failIp = false;
@@ -483,8 +496,11 @@ try {
   assert.equal(recoveredIp.status, "connected");
   assert.equal(recoveredIp.protected, true);
   assert.equal(await page.locator("#publicIp").textContent(), `VPN IP · ${vpnIp}`);
+  const afterRecovery = sessionCounts();
+  assertSingleConnection(beforeOutage, afterRecovery);
   record(
     "The open popup rechecks a failed IP observation and recovers automatically on the same session",
+    { beforeOutage, duringOutage, afterRecovery },
   );
   expectIp("direct", publicIpv6);
   await command(page, { type: "disconnect" });

@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Vnovično povezovanje"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Prekinjanje povezave…"
+  },
   "actionError": {
     "message": "FuzeVPN — Potrebna je pozornost"
   },
@@ -144,7 +147,7 @@
     "message": "Osveži naprave"
   },
   "deviceCount": {
-    "message": "Naprave: $1 / $2"
+    "message": "Naprave ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Nalaganje naprav…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Jezika ni bilo mogoče shraniti. Vaša prejšnja izbira je ohranjena. Poskusite znova."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Ni bilo mogoče potrditi, ali je bila izbira tega jezika shranjena."
+  },
+  "languageLoadError": {
+    "message": "Tega jezika ni bilo mogoče naložiti."
   },
   "publicIp": {
     "message": "Javni IP"

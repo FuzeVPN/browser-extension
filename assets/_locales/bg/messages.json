@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Повторно свързване"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Прекъсване на връзката…"
+  },
   "actionError": {
     "message": "FuzeVPN — Изисква се внимание"
   },
@@ -144,7 +147,7 @@
     "message": "Опресни устройствата"
   },
   "deviceCount": {
-    "message": "Устройства: $1 / $2"
+    "message": "Устройства ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Зареждане на устройствата…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Езикът не можа да бъде запазен. Предишният ви избор остава. Опитайте отново."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Не можа да се потвърди дали изборът на език е запазен."
+  },
+  "languageLoadError": {
+    "message": "Този език не можа да се зареди."
   },
   "publicIp": {
     "message": "Публичен IP адрес"

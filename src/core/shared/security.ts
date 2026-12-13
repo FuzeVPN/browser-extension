@@ -22,6 +22,8 @@ export interface SecurityState {
    */
   proxyCleanupUncertainUntil?: number;
   retryNotBefore: number | null;
+  /** Bounds a stored server delay if the system clock changed between workers. */
+  retryAfterMs?: number;
   selectedLocationId: string | null;
   /** A confirmed full target remains paused until a deliberate connection action. */
   capacityBlockedLocationId?: string | null;

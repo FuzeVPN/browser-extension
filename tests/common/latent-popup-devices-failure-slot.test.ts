@@ -4,10 +4,12 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { popupDom } from "./popup-dom";
 import ts from "typescript";
-import { NetworkError } from "../../src/core/api/client";
+import { ApiClient, ApiError, NetworkError } from "../../src/core/api/client";
 import type { Device } from "../../src/core/api/types";
+import { ALARM_REFRESH } from "../../src/core/shared/config";
 import type { CommandResult, ExtensionRequest } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
+import { Translator, type Catalog } from "../../src/core/shared/translator";
 import {
   deviceAccessibleName,
   deviceDisplayNames,
@@ -18,6 +20,7 @@ import { PROFILE, authenticatedState, createHarness } from "./helpers";
 
 interface Subject {
   snapshot: AppSnapshot;
+  document: { activeElement: FakeElement | null; body: FakeElement };
   bindEvents(): void;
   render(value: unknown, confirmed?: boolean): boolean;
   renderDevices(next: AppSnapshot): void;
@@ -39,6 +42,8 @@ class FakeElement {
   /** How many times the text was written. */
   writes = 0;
   disabled = false;
+  open = false;
+  isConnected = true;
 
   get textContent(): string {
     return this.text;
@@ -71,6 +76,32 @@ class FakeElement {
     this.children.push(...children);
   }
 
+  contains(node: FakeElement | null): boolean {
+    return this === node || this.children.some((child) => child.contains(node));
+  }
+
+  closest(): null {
+    return null;
+  }
+
+  querySelectorAll(): FakeElement[] {
+    return this.children.flatMap((row) => row.children.filter((child) => child.dataset.focusKey));
+  }
+
+  replaceChildren(...children: FakeElement[]): void {
+    for (const button of this.querySelectorAll()) button.isConnected = false;
+    this.children = children;
+  }
+
+  showModal(): void {
+    this.open = true;
+  }
+
+  close(): void {
+    this.open = false;
+    for (const listener of this.listeners.get("close") ?? []) listener();
+  }
+
   addEventListener(type: string, listener: () => void): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
@@ -83,7 +114,18 @@ class FakeElement {
 
 const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
+function compilePopupFunctions(names: string[]): string {
+  const declarations = ast.statements
+    .filter(ts.isFunctionDeclaration)
+    .filter((node) => names.includes(node.name?.text ?? ""))
+    .map((node) => node.getText(ast));
+  if (declarations.length !== names.length) throw new Error("missing_popup_function");
+  return ts.transpileModule(declarations.join("\n"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+}
+
+const executable = compilePopupFunctions([
   "bindEvents",
   "locationFilters",
   "refreshDevices",
@@ -98,15 +140,8 @@ const functionNames = new Set([
   "render",
   "isBusy",
   "connectionRequestState",
+  "replaceListChildren",
 ]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-const executable = ts.transpileModule(declarations.join("\n"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
 
 const CURRENT: Device = {
   deviceId: "current-device",
@@ -144,11 +179,6 @@ function state(revision: number, patch: Partial<AppSnapshot>): AppSnapshot {
 function setup(open = true) {
   const pending: (ReturnType<typeof deferred<unknown>> & { message: ExtensionRequest })[] = [];
   const sent: ExtensionRequest[] = [];
-  const worker = { revision: 1, state: {} as Partial<AppSnapshot> };
-  const publish = (patch: Partial<AppSnapshot>) => {
-    worker.state = { ...worker.state, ...patch };
-    return state(++worker.revision, worker.state);
-  };
   const created: Record<string, FakeElement> = {};
   const elements = new Proxy(created, {
     get: (target, name) => (target[String(name)] ??= new FakeElement()),
@@ -194,7 +224,13 @@ function setup(open = true) {
     deviceDisplayName,
     deviceKindMessageKey,
     elements,
-    document: { activeElement: null, createElement: () => new FakeElement() },
+    document: {
+      activeElement: null,
+      body: new FakeElement(),
+      createElement: () => new FakeElement(),
+    },
+    HTMLElement: FakeElement,
+    HTMLButtonElement: FakeElement,
     systemDarkTheme: new FakeElement(),
     message: (key: string) => `<${key}>`,
     extensionApi: {
@@ -216,15 +252,12 @@ function setup(open = true) {
     renderCommunicationFailure: vi.fn(),
     // Only the devices dialog is rendered.
     renderCurrent: (next: AppSnapshot) => subject.renderDevices(next),
-    replaceListChildren: (list: FakeElement, children: FakeElement[]) => {
-      list.children = children;
-    },
   };
   // Execute the production functions, with only messaging and other views replaced.
   runInNewContext(executable, Object.assign(context, popupDom));
   const subject = context as unknown as Subject;
   subject.bindEvents();
-  (elements.devicesDialog as unknown as { open: boolean }).open = open;
+  elements.devicesDialog!.open = open;
   subject.renderDevices(subject.snapshot);
   // Lets confirmations and fire-and-forget handlers finish their promise chains.
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -235,6 +268,13 @@ function setup(open = true) {
     if (!button) throw new Error("missing_device_row");
     return button;
   };
+  const takePending = (request: ExtensionRequest) => {
+    const index = pending.findIndex(
+      ({ message }) => JSON.stringify(message) === JSON.stringify(request),
+    );
+    if (index < 0) throw new Error("missing_popup_request");
+    return pending.splice(index, 1)[0]!;
+  };
   return {
     subject,
     elements,
@@ -244,12 +284,17 @@ function setup(open = true) {
       deleteButton(device).click();
       await settle();
     },
+    async loseReply(request: ExtensionRequest) {
+      takePending(request).reject(new Error("command_undelivered"));
+      await settle();
+    },
     async answer(request: ExtensionRequest, result: CommandResult, patch: Partial<AppSnapshot>) {
-      const index = pending.findIndex(
-        ({ message }) => JSON.stringify(message) === JSON.stringify(request),
-      );
-      if (index < 0) throw new Error("missing_popup_request");
-      pending.splice(index, 1)[0]!.resolve({ ...result, snapshot: publish(patch) });
+      const current = subject.snapshot;
+      const revision = (current.snapshotVersion?.revision ?? 0) + 1;
+      takePending(request).resolve({
+        ...result,
+        snapshot: state(revision, { ...current, ...patch }),
+      });
       await settle();
     },
     shownFailure: () =>
@@ -276,13 +321,31 @@ describe("the rows of the device list", () => {
     subject.render(state(2, { devices: [CURRENT, LAPTOP] }));
     expect(elements.deviceList!.children).toEqual([]);
 
-    (elements.devicesDialog as unknown as { open: boolean }).open = true;
+    elements.devicesDialog!.open = true;
     subject.renderDevices(subject.snapshot);
     expect(elements.deviceList!.children).toHaveLength(2);
   });
 });
 
 describe("the failure of a device deletion in the devices dialog", () => {
+  it.each([
+    ["complete", false, 5, null],
+    ["incomplete", true, 5, "<extensionCommunicationError>"],
+    ["unknown quota", false, null, "<extensionCommunicationError>"],
+  ] as const)(
+    "infers the outcome of a lost deletion reply from a confirmed device list (%s)",
+    async (_case, deviceListIncomplete, deviceLimit, expectedFailure) => {
+      const { subject, pressDelete, sent, loseReply, shownFailure } = setup();
+      await pressDelete(LAPTOP);
+      expect(sent).toEqual([remove(LAPTOP)]);
+      const next = state(2, { devices: [CURRENT, PHONE], deviceListIncomplete, deviceLimit });
+      expect(subject.render(next, true)).toBe(true);
+      expect(subject.snapshot).toMatchObject({ deviceListIncomplete, deviceLimit });
+      await loseReply(remove(LAPTOP));
+      expect(shownFailure()).toBe(expectedFailure);
+    },
+  );
+
   it("scripts the worker as the controller answers overlapping device commands", async () => {
     const h = createHarness({ persisted: authenticatedState() });
     h.api.devices = { limit: 5, devices: [CURRENT, LAPTOP, PHONE] };
@@ -364,6 +427,13 @@ describe("the failure of a device deletion in the devices dialog", () => {
     expect(subject.snapshot.devices).toEqual([CURRENT, LAPTOP, PHONE]);
 
     // Both devices are still listed, and both refusals are reported.
+    expect(shownFailure()).toBe(`${FAILURE}\n${LIMIT}`);
+
+    // Omission from an incomplete list cannot establish that the phone is gone.
+    const remaining = { ...LIMITED, devices: [CURRENT, LAPTOP] };
+    expect(subject.render(state(48, { ...remaining, deviceListIncomplete: true }))).toBe(true);
+    expect(shownFailure()).toBe(`${FAILURE}\n${LIMIT}`);
+    expect(subject.render(state(49, { ...remaining, deviceLimit: null }))).toBe(true);
     expect(shownFailure()).toBe(`${FAILURE}\n${LIMIT}`);
 
     // The phone is removed from elsewhere: its refusal leaves, the other one stays.
@@ -462,3 +532,345 @@ describe("the failure of a device deletion in the devices dialog", () => {
     },
   );
 });
+
+function visible(snapshot: AppSnapshot) {
+  const fixture = setup();
+  Object.assign(fixture.subject, {
+    message: (key: string, args?: string[]) =>
+      key === "deviceCount" && args ? args.join("/") : `<${key}>`,
+  });
+  const next = state(2, { ...snapshot, effectiveLanguage: "fr" });
+  expect(fixture.subject.render(next)).toBe(true);
+  return fixture;
+}
+
+it.each(["liste", "suppression"])(
+  "OK AP6 - la réponse de %s reste utilisable malgré le renouvellement automatique",
+  async (command) => {
+    const h = createHarness({ persisted: authenticatedState() });
+    h.identity.deviceId = CURRENT.deviceId;
+    h.api.devices = { limit: 2, devices: [CURRENT, LAPTOP] };
+    expect(await h.controller.connect("frankfurt-01")).toEqual({ ok: true });
+    const previous = h.proxy.active!.id;
+    const reading = command === "liste";
+    if (!reading) expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+    const patch = (): AppSnapshot => ({ ...h.controller.getSnapshot(), effectiveLanguage: "fr" });
+    const fixture = visible(patch());
+    const entered = deferred<undefined>();
+    const release = deferred<undefined>();
+    if (reading) {
+      fixture.elements.refreshDevicesButton!.click();
+      vi.spyOn(h.api, "getDevices").mockImplementationOnce(async () => {
+        entered.resolve(undefined);
+        await release.promise;
+        return structuredClone(h.api.devices);
+      });
+    } else {
+      await fixture.pressDelete(LAPTOP);
+      vi.spyOn(h.api, "deleteDevice").mockImplementationOnce(async () => {
+        entered.resolve(undefined);
+        await release.promise;
+        throw new ApiError("rate_limited", 429, 60);
+      });
+    }
+    const request: ExtensionRequest = reading ? { type: "refresh_devices" } : remove(LAPTOP);
+    expect(fixture.sent).toEqual([request]);
+    const pending = reading
+      ? h.controller.refreshDevices()
+      : h.controller.deleteDevice(LAPTOP.deviceId);
+    await entered.promise;
+    await h.controller.handleAlarm(ALARM_REFRESH);
+    expect(h.proxy.active!.id).not.toBe(previous);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protected: true,
+      error: null,
+      currentDeviceId: CURRENT.deviceId,
+    });
+    release.resolve(undefined);
+    const result = await pending;
+    await fixture.answer(request, result, patch());
+    expect(h.api.devices.devices).toHaveLength(2);
+    if (reading) {
+      // Si le dialogue lui-même relance la lecture, répondre à cette demande.
+      if (fixture.sent.length > 1) {
+        expect(fixture.sent[1]).toEqual(request);
+        const fresh = await h.controller.refreshDevices();
+        await fixture.answer(request, fresh, patch());
+      }
+      expect(fixture.elements.deviceCount!.textContent).toBe("2/2");
+      expect(fixture.shownFailure()).toBeNull();
+      expect(fixture.elements.deviceList!.children).toHaveLength(2);
+      expect(fixture.deleteButton(LAPTOP).disabled).toBe(false);
+    } else {
+      expect(fixture.shownFailure()).toBe(LIMIT);
+      expect(fixture.deleteButton(LAPTOP).disabled).toBe(false);
+      expect(h.api.deleteDevice).toHaveBeenCalledOnce();
+    }
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protected: true,
+      currentDeviceId: CURRENT.deviceId,
+    });
+  },
+);
+
+it("OK AP2 - une ligne sans date ne fait pas annoncer un quota vide", async () => {
+  const h = createHarness({ persisted: authenticatedState() });
+  h.api.enrollError = new ApiError("device_limit", 409);
+  expect(await h.controller.connect("frankfurt-01")).toEqual({
+    ok: false,
+    commandError: "device_limit",
+  });
+  const transport = vi.fn(async () =>
+    Response.json({
+      limit: 1,
+      devices: [
+        {
+          device_id: "remote",
+          name: "Laptop",
+          kind: "browser_extension",
+          profiles: [],
+          created_at: null,
+        },
+      ],
+    }),
+  );
+  const client = new ApiClient(transport, "https://api.example.invalid");
+  vi.spyOn(h.api, "getDevices").mockImplementation(() => client.getDevices("test"));
+  const patch = (): AppSnapshot => ({ ...h.controller.getSnapshot(), effectiveLanguage: "fr" });
+  // L'interface peut afficher une ligne exploitable ou signaler une information incomplète.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const fixture = visible(patch());
+    fixture.elements.refreshDevicesButton!.click();
+    const refresh = await h.controller.refreshDevices();
+    expect(refresh).toEqual({ ok: true });
+    await fixture.answer({ type: "refresh_devices" }, refresh, patch());
+    expect(transport).toHaveBeenCalledTimes(attempt + 1);
+    expect(h.controller.getSnapshot().error).toBe("device_limit");
+    expect(h.api.enrollCalls).toBe(1);
+    const deviceCount = fixture.elements.deviceCount!;
+    const deviceList = fixture.elements.deviceList!;
+    expect(deviceCount.textContent).not.toBe("0/1");
+    expect(deviceList.children.some((row) => row.textContent === "<noDevices>")).toBe(false);
+    expect(deviceCount.textContent).not.toBe("<deviceQuotaLoading>");
+    const hasInformation =
+      deviceCount.textContent !== "" ||
+      Boolean(fixture.shownFailure()) ||
+      deviceList.children.length > 0;
+    expect(hasInformation).toBe(true);
+  }
+});
+
+function textOf(element: FakeElement): string[] {
+  return [element.textContent, ...element.children.flatMap(textOf)];
+}
+
+it("OK AC5 Une lecture identique garde le bouton à l’origine de la confirmation et une vraie modification reste visible", async () => {
+  const { subject, elements, deleteButton, answer, sent } = setup();
+  const list = elements.deviceList!;
+  const initial = textOf(list);
+  const replace = vi.spyOn(list, "replaceChildren");
+  runInNewContext(compilePopupFunctions(["confirmAction"]), subject);
+  const dialog = elements.confirmationDialog!;
+  const cancel = elements.confirmationCancelButton!;
+  const document = subject.document;
+  let origin: FakeElement | null = null;
+  dialog.showModal = () => {
+    dialog.open = true;
+    origin = document.activeElement;
+  };
+  cancel.focus.mockImplementation(() => {
+    document.activeElement = cancel;
+  });
+
+  elements.refreshDevicesButton!.click();
+  expect(sent).toEqual([{ type: "refresh_devices" }]);
+  expect(textOf(list)).toEqual(initial);
+  const button = deleteButton(LAPTOP);
+  document.activeElement = button;
+  expect(button.disabled).toBe(false);
+  button.click();
+  expect(origin).toBe(button);
+  expect(dialog.open).toBe(true);
+  expect(document.activeElement).toBe(cancel);
+
+  await answer({ type: "refresh_devices" }, { ok: true }, {});
+  expect(dialog.open).toBe(true);
+  expect(document.activeElement).toBe(cancel);
+  expect(textOf(list)).toEqual(initial);
+  expect(deleteButton(LAPTOP)).toBe(button);
+  expect(list.contains(button)).toBe(true);
+  expect(replace).not.toHaveBeenCalled();
+
+  // Témoin positif pour rejeter une liste simplement figée pendant toute confirmation.
+  expect(subject.render(state(3, { devices: [CURRENT, LAPTOP] }), true)).toBe(true);
+  expect(list.children).toHaveLength(2);
+  expect(textOf(list)).not.toContain(PHONE.name);
+  expect(textOf(list)).toContain(LAPTOP.name);
+  expect(sent).toEqual([{ type: "refresh_devices" }]);
+
+  // The removed button can no longer receive focus when the confirmation closes.
+  expect(button.isConnected).toBe(false);
+  const replacement = deleteButton(LAPTOP);
+  document.activeElement = document.body;
+  dialog.close();
+  await Promise.resolve();
+  expect(replacement.focus).toHaveBeenCalledOnce();
+  expect(sent).toEqual([{ type: "refresh_devices" }]);
+});
+
+function currentMarkers(row: FakeElement) {
+  const title = row.children[0]!.children[0]!;
+  return title.children.filter((child) => child.textContent === "<currentDevice>");
+}
+
+it("OK AP3 - la réinscription remplace le navigateur supprimé sans attendre une actualisation", async () => {
+  const h = createHarness({ persisted: authenticatedState() });
+  h.identity.deviceId = CURRENT.deviceId;
+  h.api.devices = { limit: 1, devices: [CURRENT] };
+  expect(await h.controller.connect("frankfurt-01")).toEqual({ ok: true });
+  expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+  expect(visible(h.controller.getSnapshot()).elements.deviceCount!.textContent).toBe("1/1");
+  h.api.devices.devices = [];
+  const list = vi.spyOn(h.api, "getDevices");
+  vi.spyOn(h.api, "createProxySession").mockRejectedValueOnce(new ApiError("not_found", 404));
+  const enroll = h.api.enrollBrowserDevice.bind(h.api);
+  vi.spyOn(h.api, "enrollBrowserDevice").mockImplementation(async (...args) => {
+    const next = await enroll(...args);
+    h.api.devices.devices.push({ ...next, profiles: [] });
+    return next;
+  });
+  await h.controller.handleAlarm(ALARM_REFRESH);
+  expect(list).toHaveBeenCalled();
+  expect(await list.mock.results[0]!.value).toEqual({ limit: 1, devices: [] });
+  expect(h.api.devices.devices.map((d) => d.deviceId)).toEqual([h.identity.deviceId]);
+  const snapshot = h.controller.getSnapshot();
+  expect(snapshot).toMatchObject({
+    protected: true,
+    currentDeviceId: h.identity.deviceId,
+    error: null,
+    deviceLimit: 1,
+  });
+  expect(h.identity.deviceId).toBeTruthy();
+  expect(h.identity.deviceId).not.toBe(CURRENT.deviceId);
+  const { elements, deleteButton } = visible(snapshot);
+  // Vérifier le transfert du rôle courant et les actions proposées avant toute relecture manuelle.
+  expect(elements.deviceCount!.textContent).toBe("1/1");
+  expect(snapshot.devices.map((d) => d.deviceId)).toEqual([h.identity.deviceId]);
+  expect(elements.deviceList!.children).toHaveLength(1);
+  expect(deleteButton(h.api.devices.devices[0]!).disabled).toBe(false);
+  expect(currentMarkers(elements.deviceList!.children[0]!)).toHaveLength(1);
+  expect(h.api.deletedDevices).toEqual([]);
+  expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+  expect(visible(h.controller.getSnapshot()).elements.deviceCount!.textContent).toBe("1/1");
+  expect(h.controller.getSnapshot().devices).toEqual(h.api.devices.devices);
+});
+
+it("OK AP4 - le navigateur réinscrit garde son repère après deux suppressions simultanées", async () => {
+  const h = createHarness({ persisted: authenticatedState() });
+  h.api.devices = { limit: 2, devices: [LAPTOP, PHONE] };
+  h.api.enrollError = new ApiError("device_limit", 409);
+  expect(await h.controller.connect("frankfurt-01")).toEqual({
+    ok: false,
+    commandError: "device_limit",
+  });
+  expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+  h.api.enrollError = null;
+  const enroll = h.api.enrollBrowserDevice.bind(h.api);
+  vi.spyOn(h.api, "enrollBrowserDevice").mockImplementation(async (...args) => {
+    const next = await enroll(...args);
+    h.api.devices.devices.push({ ...next, profiles: [] });
+    return next;
+  });
+  const first = deferred<undefined>();
+  const second = deferred<undefined>();
+  const both = deferred<undefined>();
+  const connect = deferred<undefined>();
+  const enrolling = deferred<undefined>();
+  const remove = h.api.deleteDevice.bind(h.api);
+  vi.spyOn(h.api, "deleteDevice").mockImplementation(async (token, id) => {
+    if (id === PHONE.deviceId) both.resolve(undefined);
+    await (id === LAPTOP.deviceId ? first : second).promise;
+    return remove(token, id);
+  });
+  const create = h.api.createProxySession.bind(h.api);
+  vi.spyOn(h.api, "createProxySession").mockImplementation(async (...args) => {
+    enrolling.resolve(undefined);
+    await connect.promise;
+    return create(...args);
+  });
+  const laptopDeletion = h.controller.deleteDevice(LAPTOP.deviceId);
+  const phoneDeletion = h.controller.deleteDevice(PHONE.deviceId);
+  await both.promise;
+  first.resolve(undefined);
+  await enrolling.promise;
+  const id = h.identity.deviceId;
+  expect(id).toBeTruthy();
+  expect(h.controller.getSnapshot().currentDeviceId).toBe(id);
+  second.resolve(undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(h.controller.getSnapshot().devices.map((d) => d.deviceId)).toEqual([id]);
+  connect.resolve(undefined);
+  expect(await laptopDeletion).toEqual({ ok: true });
+  await phoneDeletion;
+  expect(h.api.deletedDevices).toEqual([LAPTOP.deviceId, PHONE.deviceId]);
+  expect(h.api.createProxySession).toHaveBeenCalledOnce();
+  expect(h.identity.deviceId).toBe(id);
+  const snapshot = h.controller.getSnapshot();
+  expect(snapshot).toMatchObject({ protected: true, error: null, devices: h.api.devices.devices });
+  expect(snapshot.devices.map((d) => d.deviceId)).toEqual([id]);
+  const { elements } = visible(snapshot);
+  expect(elements.deviceCount!.textContent).toBe("1/2");
+  // Dès que la connexion a abouti, l'unique ligne doit déjà identifier le navigateur courant.
+  expect(currentMarkers(elements.deviceList!.children[0]!)).toHaveLength(1);
+  expect(snapshot.currentDeviceId).toBe(id);
+  expect(await h.controller.refreshDevices()).toEqual({ ok: true });
+  const corrected = h.controller.getSnapshot();
+  expect(corrected.currentDeviceId).toBe(id);
+  expect(currentMarkers(visible(corrected).elements.deviceList!.children[0]!)).toHaveLength(1);
+});
+
+it.each([
+  ["en", 1, /\b1\s*\/\s*1\s+devices\b/iu],
+  ["fr", 1, /\b1\s*\/\s*1\s+appareils\b/iu],
+  ["ru", 5, /\b1\s*\/\s*5\s+устройства(?:$|[^\p{L}])/iu],
+] as const)(
+  "OK TR4 Le compteur en %s conserve les deux nombres et emploie une forme adaptée au plafond de %i",
+  async (locale, limit, incorrect) => {
+    const translator = new Translator(
+      async (lang) =>
+        JSON.parse(readFileSync(`assets/_locales/${lang}/messages.json`, "utf8")) as Catalog,
+    );
+    const { subject, elements } = setup();
+    Object.assign(subject, {
+      locale,
+      loadedLocale: locale,
+      message: await translator.forLanguage(locale),
+    });
+    const renderQuota = (revision: number, devices: Device[], deviceLimit: number) => {
+      expect(
+        subject.render(
+          state(revision, {
+            languagePreference: locale,
+            effectiveLanguage: locale,
+            devices,
+            deviceLimit,
+          }),
+          true,
+        ),
+      ).toBe(true);
+      expect(elements.devicesDialog!.open).toBe(true);
+      const text = elements.deviceCount!.textContent;
+      expect(text).toMatch(/\p{L}/u);
+      expect(text).not.toMatch(/\$[1-9]/);
+      expect(text.match(/[0-9]+/g)).toEqual([String(devices.length), String(deviceLimit)]);
+      return text;
+    };
+    const full = renderQuota(2, [CURRENT], limit);
+    renderQuota(3, [], limit);
+    renderQuota(4, [CURRENT, LAPTOP], 12);
+    // Accepter notamment un intitulé placé avant la fraction. L’accord final reste à relire.
+    expect(full, "Le plafond ne doit pas imposer la forme fautive du catalogue 1.1.7").not.toMatch(
+      incorrect,
+    );
+  },
+);

@@ -60,9 +60,7 @@ export function verifyArchive(bytes, expected) {
     throw new Error("ZIP inventory differs from distribution");
 }
 
-async function prepareArchive({ directory, name, entries, expected }, pending) {
-  entries = [...entries];
-  for (const [entry, contents] of entries) assertPublicEntry(entry, contents);
+async function archiveSlot(directory, name) {
   directory = await safeOutput(directory);
   if (!/^[a-z0-9][a-z0-9.-]*\.zip$/.test(name)) throw new Error("Invalid publication filename");
   const zipPath = await safeOutput(resolve(directory, name));
@@ -71,14 +69,22 @@ async function prepareArchive({ directory, name, entries, expected }, pending) {
   const hasHash = await exists(hashPath);
   if (hasZip !== hasHash)
     throw new Error("Incomplete existing release. Use a new version; nothing was overwritten.");
+  return { name, zipPath, hashPath, hasZip };
+}
+
+async function prepareArchive({ name, zipPath, hashPath, hasZip }, entries, expected, pending) {
+  entries = [...entries];
+  for (const [entry, contents] of entries) assertPublicEntry(entry, contents);
   if (hasZip) {
-    const bytes = await readFile(zipPath);
+    const bytes = await readFile(await safeOutput(zipPath));
     verifyArchive(bytes, expected);
     const checksum = `${digest(bytes).toUpperCase()}  ${name}\n`;
-    if ((await readFile(hashPath, "utf8")) !== checksum)
+    if ((await readFile(await safeOutput(hashPath), "utf8")) !== checksum)
       throw new Error("Existing archive checksum differs");
     return { archive: name, sha256: digest(bytes), preserved: true };
   }
+  // An unselected archive must agree if present, but must never be added here.
+  if (!pending) return;
   const bytes = createZip(entries);
   verifyArchive(bytes, expected);
   const checksum = `${digest(bytes).toUpperCase()}  ${name}\n`;
@@ -121,7 +127,8 @@ async function publishBatch(directory, pending) {
 export async function publishArchive(options) {
   return withPackageLock(async () => {
     const pending = [];
-    const result = await prepareArchive(options, pending);
+    const slot = await archiveSlot(options.directory, options.name);
+    const result = await prepareArchive(slot, options.entries, options.expected, pending);
     await publishBatch(options.directory, pending);
     return result;
   });
@@ -139,7 +146,7 @@ function hashes(entries) {
   return Object.fromEntries([...entries].map(([name, contents]) => [name, digest(contents)]));
 }
 
-async function prepareTarget({ target, version, files }, directory, pending) {
+async function prepareTarget({ target, version, files }, slots, pending) {
   const dist = distributionDirectory(target);
   const entries = Object.keys(files).map((name) => [
     name,
@@ -147,25 +154,14 @@ async function prepareTarget({ target, version, files }, directory, pending) {
   ]);
   if (canonical(hashes(entries)) !== canonical(files))
     throw new Error(`Distribution changed during packaging: ${target}`);
-  const result = await prepareArchive(
-    { directory, name: `fuzevpn-${target}-v${version}.zip`, entries, expected: files },
-    pending,
-  );
+  const result = await prepareArchive(slots.regular, entries, files, pending);
   const packaged = { target, version, ...result };
   if (target !== "edge") return packaged;
   const storeEntries = entries.map(([name, contents]) => [
     name,
     name === "manifest.json" ? edgeStoreManifest(contents) : contents,
   ]);
-  const store = await prepareArchive(
-    {
-      directory,
-      name: `fuzevpn-edge-v${version}-store.zip`,
-      entries: storeEntries,
-      expected: hashes(storeEntries),
-    },
-    pending,
-  );
+  const store = await prepareArchive(slots.store, storeEntries, hashes(storeEntries), pending);
   return { ...packaged, store };
 }
 
@@ -175,9 +171,23 @@ export async function packageRelease(targets, includeSources = false) {
     const sources = readReleaseSources();
     const before = hashes(sources);
     const { version } = JSON.parse(sources.get("package.json").toString("utf8"));
+    // A previous invocation may already have published part of this version.
+    // Validate its ZIPs and checksums even when adding only a different target.
+    const sourceSlot = await archiveSlot(directory, `fuzevpn-extensions-v${version}-sources.zip`);
+    const slots = new Map();
+    const required = new Set(includeSources ? TARGETS : targets);
+    for (const target of TARGETS) {
+      const regular = await archiveSlot(directory, `fuzevpn-${target}-v${version}.zip`);
+      const store =
+        target === "edge"
+          ? await archiveSlot(directory, `fuzevpn-edge-v${version}-store.zip`)
+          : undefined;
+      slots.set(target, { regular, store });
+      if (regular.hasZip || store?.hasZip) required.add(target);
+    }
     const verified = [];
     // A source archive must rebuild every distribution, including when requested alone.
-    for (const target of includeSources ? TARGETS : targets) {
+    for (const target of required) {
       await auditDist(target);
       const inputs = await verifyDist(target);
       if (inputs.version !== version) throw new Error("Version changed during packaging");
@@ -191,20 +201,21 @@ export async function packageRelease(targets, includeSources = false) {
     // releases and their checksums, has been checked and the inputs revalidated.
     const pending = [];
     const results = [];
-    for (const inputs of verified)
-      if (targets.includes(inputs.target))
-        results.push(await prepareTarget(inputs, directory, pending));
-    if (includeSources) {
+    for (const inputs of verified) {
+      const selected = targets.includes(inputs.target);
+      const pair = slots.get(inputs.target);
+      if (!selected && !pair.regular.hasZip && !pair.store?.hasZip) continue;
+      const result = await prepareTarget(inputs, pair, selected ? pending : undefined);
+      if (selected) results.push(result);
+    }
+    if (includeSources || sourceSlot.hasZip) {
       const result = await prepareArchive(
-        {
-          directory,
-          name: `fuzevpn-extensions-v${version}-sources.zip`,
-          entries: sources,
-          expected: before,
-        },
-        pending,
+        sourceSlot,
+        sources,
+        before,
+        includeSources ? pending : undefined,
       );
-      results.push({ ...result, files: sources.size });
+      if (includeSources) results.push({ ...result, files: sources.size });
     }
     for (const { target, files } of verified) {
       const after = await inventory(distributionDirectory(target));

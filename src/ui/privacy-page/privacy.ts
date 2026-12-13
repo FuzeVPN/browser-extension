@@ -9,15 +9,15 @@ import {
   type Language,
 } from "../../core/shared/language";
 import { configureLegalLinks } from "../../core/shared/legal-links";
+import { boundedRead } from "../../core/shared/read-deadline";
 import { Translator } from "../../core/shared/translator";
 
 async function initialize(): Promise<void> {
-  const preference = await new ExtensionLanguageStorage().read().catch(() => "auto" as const);
   const requested = new URL(location.href).searchParams.get("lang");
-  let language: Language = resolveLanguage(
-    isLanguagePreference(requested) ? requested : preference,
-    extensionApi.i18n.getUILanguage(),
-  );
+  const preference = isLanguagePreference(requested)
+    ? requested
+    : await boundedRead(new ExtensionLanguageStorage().read()).catch(() => "auto" as const);
+  let language: Language = resolveLanguage(preference, extensionApi.i18n.getUILanguage());
   const translator = new Translator();
   let translate: (key: string) => string;
   try {

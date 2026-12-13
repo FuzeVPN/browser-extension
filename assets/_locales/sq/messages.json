@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Duke u rilidhur"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Duke u shkëputur…"
+  },
   "actionError": {
     "message": "FuzeVPN — Kërkohet vëmendje"
   },
@@ -144,7 +147,7 @@
     "message": "Rifresko pajisjet"
   },
   "deviceCount": {
-    "message": "Pajisje: $1 / $2"
+    "message": "Pajisjet ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Duke ngarkuar pajisjet…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Gjuha nuk mund të ruhej. Zgjedhja juaj e mëparshme mbetet. Provoni përsëri."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Nuk u konfirmua dot nëse zgjedhja e kësaj gjuhe u ruajt."
+  },
+  "languageLoadError": {
+    "message": "Kjo gjuhë nuk mund të ngarkohej."
   },
   "publicIp": {
     "message": "IP publike"

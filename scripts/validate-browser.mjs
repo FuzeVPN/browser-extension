@@ -17,6 +17,8 @@ import { existingToolchain } from "./validation-toolchain.mjs";
 import { verifyDist } from "./verify-dist.mjs";
 import { readReleaseSources } from "./public-inputs.mjs";
 
+import { assertNoBlockers, readStabilityRegister } from "./stability.mjs";
+
 const [selected, ...filters] = process.argv.slice(2);
 const qualify = selected === "--qualify";
 const verifyOnly = selected === "--verify-only";
@@ -42,6 +44,7 @@ function cleanCommit() {
 const commit = qualify ? cleanCommit() : null;
 const evidence = qualify ? runDirectory("qualification", commit.slice(0, 8)) : undefined;
 if (qualify) {
+  assertNoBlockers(readStabilityRegister());
   readReleaseSources();
   execFileSync(process.execPath, ["scripts/release-inputs.mjs", "--check"], {
     cwd: projectRoot,
@@ -89,7 +92,15 @@ for (const target of targets) {
   }
 }
 if (qualify && !process.exitCode) {
+  const { verifyChromiumQualification } =
+    await import("../tests/browser/chromium/qualification.mjs");
   const { verifyFirefoxQualification } = await import("../tests/browser/firefox/qualification.mjs");
+  const chromiumSuites = Object.fromEntries(
+    ["chrome", "edge"].map((target) => [
+      target,
+      verifyChromiumQualification(evidence, target, verified[target]),
+    ]),
+  );
   const firefoxSuites = verifyFirefoxQualification(evidence, verified.firefox.distSha256);
   for (const target of targets) {
     const { version, sourceSha256, files } = await verifyDist(target);
@@ -104,6 +115,7 @@ if (qualify && !process.exitCode) {
     commit,
     completedAt: new Date().toISOString(),
     targets: verified,
+    chromiumSuites,
     firefoxSuites,
     success: true,
   });

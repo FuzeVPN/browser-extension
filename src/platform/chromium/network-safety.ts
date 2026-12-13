@@ -9,7 +9,11 @@ import {
   type SiteExclusion,
 } from "../../core/shared/site-exclusions";
 
-import { SafetyError, type NetworkSafetyService } from "../contracts/network-safety";
+import {
+  RouteExclusionPolicy,
+  SafetyError,
+  type NetworkSafetyService,
+} from "../contracts/network-safety";
 export { SafetyError, type NetworkSafetyService } from "../contracts/network-safety";
 
 // Every resource type is explicit: omitting this field would exclude main_frame.
@@ -227,10 +231,10 @@ export function safetyFilterRules(extensionId: string): chrome.declarativeNetReq
 }
 
 /** Calls are serialized by the controller with proxy and storage mutations. */
-export class PlatformNetworkSafetyService implements NetworkSafetyService {
-  private exclusions: SiteExclusion[] = [];
-  private exclusionGuard: SiteExclusion[] | null = null;
-
+export class PlatformNetworkSafetyService
+  extends RouteExclusionPolicy
+  implements NetworkSafetyService
+{
   async validateExclusions(entries: SiteExclusion[]): Promise<void> {
     const rules = siteExclusionRules(copyExclusions(entries));
     const supported = await Promise.all(

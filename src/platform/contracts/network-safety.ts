@@ -10,6 +10,23 @@ export class SafetyError extends Error {
   }
 }
 
+/**
+ * Both adapters track the same restrictive intersection during a policy change.
+ * The Firefox request listener also reads that policy between publications.
+ */
+export abstract class RouteExclusionPolicy {
+  protected exclusions: SiteExclusion[] = [];
+  protected exclusionGuard: SiteExclusion[] | null = null;
+
+  getRouteExclusions(): SiteExclusion[] {
+    return (this.exclusionGuard ?? this.exclusions).map((entry) => ({ ...entry }));
+  }
+
+  hasExclusionGuard(): boolean {
+    return this.exclusionGuard !== null;
+  }
+}
+
 export interface NetworkSafetyService {
   /** Read the privacy controls needed for a new exclusion transaction before journaling it. */
   assertExclusionControl?(): Promise<void>;

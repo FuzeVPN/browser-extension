@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — እንደገና በመገናኘት ላይ"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — ግንኙነትን በማቋረጥ ላይ…"
+  },
   "actionError": {
     "message": "FuzeVPN — ትኩረት ያስፈልጋል"
   },
@@ -144,7 +147,7 @@
     "message": "መሣሪያዎችን አድስ"
   },
   "deviceCount": {
-    "message": "$1 / $2 መሣሪያዎች"
+    "message": "መሣሪያዎች ($1 / $2)"
   },
   "loadingDevices": {
     "message": "መሣሪያዎችን በመጫን ላይ…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ቋንቋውን ማስቀመጥ አልተቻለም። የቀድሞ ምርጫዎ ተይዟል። እንደገና ይሞክሩ።"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "የቋንቋ ምርጫዎ መቀመጡን ማረጋገጥ አልተቻለም።"
+  },
+  "languageLoadError": {
+    "message": "ይህን ቋንቋ መጫን አልተቻለም።"
   },
   "publicIp": {
     "message": "ይፋዊ IP"

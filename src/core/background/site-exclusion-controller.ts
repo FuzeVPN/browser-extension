@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
-import { withReadDeadline } from "../shared/read-deadline";
+import { boundedRead, withReadDeadline } from "../shared/read-deadline";
 import {
   effectiveExclusions,
   intersectExclusions,
@@ -61,7 +61,9 @@ export class SiteExclusionController {
 
   private async read(): Promise<void> {
     try {
-      this.record = this.storage ? await this.storage.read() : emptySiteExclusionRecord();
+      this.record = this.storage
+        ? await boundedRead(this.storage.read())
+        : emptySiteExclusionRecord();
       this.unreadable = false;
       this.error = false;
       this.configure();
@@ -165,6 +167,14 @@ export class SiteExclusionController {
     this.record = committed;
     this.configure();
     return true;
+  }
+
+  /** The caller will clear our route and guards. Only a journal needs a new one. */
+  async applyPendingBeforeRelease(): Promise<void> {
+    // A failed withdrawal can leave a settled policy unreadable. Recheck storage
+    // without discarding a known journal whose first write may be uncertain.
+    if (this.unreadable || !this.record.pending) await this.initialize();
+    if (this.record.pending) await this.apply();
   }
 
   async apply(confineUntilAdoption = false): Promise<void> {

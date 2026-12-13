@@ -280,9 +280,10 @@ describe("a capacity refusal of a replaced target settled after a cancellation",
       ).toEqual({ ok: true });
       const scheduled = vi.spyOn(h.alarms, "scheduleReconnect");
       const writes = vi.spyOn(h.securityStorage, "write");
-      // The catalog refresh which follows the refusal takes time.
+      // Only the catalog refresh following the refusal takes time. Reconnecting
+      // reads the catalog again and must not rewind the simulated clock.
       const getLocations = h.api.getLocations.bind(h.api);
-      vi.spyOn(h.api, "getLocations").mockImplementation(async () => {
+      const refresh = vi.spyOn(h.api, "getLocations").mockImplementationOnce(async () => {
         h.setNow(NOW + 5_000);
         return getLocations();
       });
@@ -292,6 +293,7 @@ describe("a capacity refusal of a replaced target settled after a cancellation",
 
       // One settlement writes and schedules its reconnection once, before the catalog GET;
       // a later write of the refusal's server delay keeps it.
+      expect(refresh).toHaveBeenCalledOnce();
       expect(scheduled.mock.calls).toEqual([[NOW + delay]]);
       const written = writes.mock.calls.map(([state]) => state.nextRetryAt);
       expect(written.filter((at, index) => at !== written[index - 1])).toEqual([null, NOW + delay]);

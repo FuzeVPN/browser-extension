@@ -1,4 +1,4 @@
-# Installer FuzeVPN 1.1.7 localement
+# Installer FuzeVPN 1.1.8 localement
 
 Depuis les sources, utiliser Node.js 24 et lancer `npm ci`, puis `npm run build`.
 Les [instructions de construction](../BUILDING.md) détaillent les prérequis.
@@ -7,9 +7,9 @@ Le dossier à charger doit contenir `manifest.json` à sa racine.
 
 | Navigateur | Dossier après compilation | Archive pour un essai local  |
 | ---------- | ------------------------- | ---------------------------- |
-| Chrome     | `dist/chrome`             | `fuzevpn-chrome-v1.1.7.zip`  |
-| Edge       | `dist/edge`               | `fuzevpn-edge-v1.1.7.zip`    |
-| Firefox    | `dist/firefox`            | `fuzevpn-firefox-v1.1.7.zip` |
+| Chrome     | `dist/chrome`             | `fuzevpn-chrome-v1.1.8.zip`  |
+| Edge       | `dist/edge`               | `fuzevpn-edge-v1.1.8.zip`    |
+| Firefox    | `dist/firefox`            | `fuzevpn-firefox-v1.1.8.zip` |
 
 Réserver le paquet `-store.zip` au dépôt sur Edge Add-ons. L’archive `-sources.zip`
 contient le projet à compiler. Les paquets locaux ne sont pas signés.
@@ -54,15 +54,17 @@ du navigateur pendant l’authentification. Vérifier l’avertissement avant de
 
 ## Utilisation et reprise
 
-- **Déconnecter** arrête le VPN. Pour quitter aussi le compte, ouvrir **Réglages**
-  puis choisir **Se déconnecter du compte**. Après une déconnexion locale,
-  l’extension indique séparément si le service a confirmé la révocation des sessions.
-- Si une action devient indisponible après le redémarrage de l’extension,
-  vérifier le compte affiché avant de réessayer. Une adresse IP indisponible
-  ne suffit pas à déterminer si le VPN est actif. Consulter l’état de protection.
-- Si le stockage du navigateur est indisponible, attendre son rétablissement
-  avant de relancer une suppression refusée. Pour conserver un diagnostic,
-  choisir **Exporter le rapport** avant de fermer le navigateur.
+**Déconnecter** arrête le VPN et conserve le compte ouvert. Pour quitter aussi le
+compte, ouvrir **Réglages** puis choisir **Se déconnecter du compte**. L’extension
+indique séparément si le service a confirmé la révocation des sessions distantes.
+
+| Situation                                                                   | Action conseillée                                                                                                                                                                                            |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Le compte ou le résultat d’une commande reste incertain                     | Choisir **Réessayer** si le bouton apparaît. Vérifier le compte et l’état affichés avant de répéter l’action.                                                                                                |
+| Le changement de lieu échoue                                                | Vérifier le lieu actif et le mode de sélection. Si le serveur impose un délai, attendre son expiration. Arrêter le VPN annule la reprise automatique et conserve le délai du compte.                         |
+| Le quota est indisponible ou la suppression d’un appareil reste à confirmer | Choisir **Actualiser les appareils** et vérifier la liste avant toute nouvelle suppression.                                                                                                                  |
+| L’adresse IP ne s’affiche plus                                              | Consulter l’état de protection. La mesure de l’adresse peut échouer pendant que le VPN reste connecté.                                                                                                       |
+| Une suppression de rapport échoue                                           | Vérifier le brouillon sélectionné. Si la sélection est vide, choisir à nouveau le rapport voulu avant de réessayer. Pour conserver une copie, choisir **Exporter le rapport** avant de fermer le navigateur. |
 
 ## Vérification d’un paquet
 
@@ -70,7 +72,7 @@ Dans PowerShell, comparer le SHA-256 du ZIP au premier champ du fichier
 `.sha256` fourni avec lui. Adapter le nom au navigateur choisi.
 
 ```powershell
-$zip = '.\releases\fuzevpn-firefox-v1.1.7.zip'
+$zip = '.\releases\fuzevpn-firefox-v1.1.8.zip'
 $attendu = ((Get-Content -Raw -LiteralPath ([IO.Path]::ChangeExtension($zip, '.sha256'))) -split '\s+')[0]
 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $attendu) {
     throw 'Le SHA-256 du paquet ne correspond pas au fichier fourni.'

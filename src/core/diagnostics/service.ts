@@ -24,7 +24,7 @@ import {
   type DiagnosticFetch,
 } from "./delivery";
 import { DiagnosticHistory } from "./history";
-import { withReadDeadline } from "../shared/read-deadline";
+import { boundedRead, withReadDeadline } from "../shared/read-deadline";
 import { canSendDiagnostics } from "../shared/data-consent";
 import {
   collectDiagnostic,
@@ -42,6 +42,7 @@ export const DIAGNOSTIC_HISTORY_KEY = "fuzevpnDiagnosticHistory";
 export const DIAGNOSTIC_DRAFTS_KEY = "fuzevpnDiagnosticDrafts";
 export const DIAGNOSTIC_DELIVERY_KEY = "fuzevpnDiagnosticDelivery";
 const TTL = 86_400_000;
+const MAX_RESTORED_CLOCK_SKEW_MS = 60_000;
 const HISTORY_CONFIRMATION_MS = 5_000;
 // Drafts are retained for their owner across sign-out. Bound both each owner's
 // share and the whole session, without discarding another owner's drafts.
@@ -51,7 +52,22 @@ const MAX_DRAFTS = 4 * DRAFTS_PER_OWNER;
 const MAX_DRAFT_BYTES = 4 * DRAFT_BYTES_PER_OWNER;
 /** Lifetime of a repeated-error counter, measured from its first occurrence. */
 const INCIDENT_WINDOW_MS = 600_000;
-/** Commands a page repeats on a timer: their success is no event of the technical history. */
+
+/** Reject future dates as well as work that expired while waiting for storage. */
+function recentIncident(first: number, now: number, tick?: number): boolean {
+  return (
+    first <= now &&
+    first >= now - INCIDENT_WINDOW_MS &&
+    (tick === undefined || Math.floor(performance.now() - tick) <= INCIDENT_WINDOW_MS)
+  );
+}
+
+/** Wait for the independent stores even when one of them rejects immediately. */
+async function confirmWrites(writes: (Promise<void> | undefined)[]): Promise<void> {
+  const results = await Promise.allSettled(writes.filter((write) => write !== undefined));
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+}
+
 /**
  * Commands whose success is no event. The popup asks for the network state every few
  * seconds, and a worker starts at the first request after each pause: recorded, their
@@ -77,6 +93,11 @@ interface Incident {
   reported: boolean;
   /** History window the incident was counted in; a history reset invalidates it. */
   history: string;
+}
+
+interface ResultTime {
+  at: number;
+  tick: number;
 }
 
 interface ServiceDependencies extends CollectorDependencies {
@@ -113,12 +134,16 @@ export class DiagnosticService {
   private ownerEstablished = false;
   private drafts: Draft[] = [];
   private draftsLoaded = false;
+  private readonly draftStarts = new WeakMap<DiagnosticReport, number>();
   // Only the first successful read can overflow. The pending batch and the
   // restored one were each admitted under the same owner and session quotas.
   private readonly memoryOnly = new WeakSet<Draft>();
   private readonly deleting = new Set<Draft>();
+  private readonly deletionRevisions = new WeakMap<Draft, symbol>();
   private readonly draftSizes = new WeakMap<Draft, number>();
   private incidents: Incident[] = [];
+  /** Elapsed time in this worker complements the dates kept in session storage. */
+  private readonly incidentTicks = new WeakMap<Incident, number>();
   /** What the last start-up left, for the account it was restored for. */
   private startup: { owner: string | null; outcome: string } | null = null;
   private preparing = false;
@@ -134,6 +159,7 @@ export class DiagnosticService {
   private writes: Promise<void> = Promise.resolve();
   private work: Promise<void> = Promise.resolve();
   private housekeepingUpdates: Promise<void> = Promise.resolve();
+  private housekeepingRetry: ReturnType<typeof setTimeout> | undefined;
   private draftRevision = 0;
   private persistedDraftRevision = 0;
   /**
@@ -149,7 +175,9 @@ export class DiagnosticService {
   constructor(private readonly dependencies: ServiceDependencies) {
     this.history = new DiagnosticHistory({
       read: async (): Promise<unknown> =>
-        (await extensionApi.storage.session.get(DIAGNOSTIC_HISTORY_KEY))[DIAGNOSTIC_HISTORY_KEY],
+        (await boundedRead(extensionApi.storage.session.get(DIAGNOSTIC_HISTORY_KEY)))[
+          DIAGNOSTIC_HISTORY_KEY
+        ],
       write: async (value) => extensionApi.storage.session.set({ [DIAGNOSTIC_HISTORY_KEY]: value }),
       now: () => dependencies.now(),
     });
@@ -162,10 +190,19 @@ export class DiagnosticService {
       canSendDiagnostics: () => dependencies.canSendDiagnostics?.() ?? canSendDiagnostics(),
       now: () => dependencies.now(),
       onChanged: () => this.changed(),
-      schedule: async (when) => {
+      schedule: async (when, preserveEarlier) => {
         if (when === null) {
           await extensionApi.alarms.clear(DIAGNOSTIC_ALARM);
           return;
+        }
+        if (preserveEarlier) {
+          const current = await extensionApi.alarms.get(DIAGNOSTIC_ALARM);
+          if (
+            current &&
+            current.scheduledTime > dependencies.now() &&
+            current.scheduledTime <= when
+          )
+            return;
         }
         await extensionApi.alarms.create(DIAGNOSTIC_ALARM, {
           when: Math.max(dependencies.now() + 1_000, when),
@@ -194,13 +231,19 @@ export class DiagnosticService {
     if (this.ownerEstablished && this.owner !== this.currentOwner()) this.syncAccount();
     this.owner = this.currentOwner();
     this.ownerEstablished = true;
+    // The local preference and its withdrawal do not depend on session reads.
+    // Even when local storage fails, complete session restoration for exports.
+    const deliveryReady = this.delivery.initialize().then(
+      () => true,
+      () => false,
+    );
     let historyEpoch = this.epoch;
     try {
       await this.history.initialize(this.owner);
       if (!this.draftsLoaded) {
-        const stored: unknown = (await extensionApi.storage.session.get(DIAGNOSTIC_DRAFTS_KEY))[
-          DIAGNOSTIC_DRAFTS_KEY
-        ];
+        const stored: unknown = (
+          await boundedRead(extensionApi.storage.session.get(DIAGNOSTIC_DRAFTS_KEY))
+        )[DIAGNOSTIC_DRAFTS_KEY];
         // Local exports may have been prepared while the store was inaccessible.
         // Restore existing drafts first so a partial view can never evict another owner.
         const localDrafts = this.drafts;
@@ -242,6 +285,8 @@ export class DiagnosticService {
                 /* Invalid diagnostic drafts never affect the account. */
               }
             }
+          const restoredAt = this.dependencies.now();
+          const restoredTick = performance.now();
           if (Array.isArray(data.incidents))
             for (const value of data.incidents.slice(-100)) {
               if (!value || typeof value !== "object") continue;
@@ -257,8 +302,7 @@ export class DiagnosticService {
                 !Number.isFinite(item.first) ||
                 typeof item.reported !== "boolean" ||
                 item.history !== this.history.id() ||
-                item.first > this.dependencies.now() ||
-                item.first < this.dependencies.now() - INCIDENT_WINDOW_MS
+                !recentIncident(item.first, restoredAt)
               )
                 continue;
               const safe = diagnosticError(
@@ -292,7 +336,7 @@ export class DiagnosticService {
                 )
               )
                 continue;
-              this.incidents.push({
+              const restored: Incident = {
                 owner: item.owner,
                 code: safe.code,
                 operation: item.operation,
@@ -300,7 +344,10 @@ export class DiagnosticService {
                 first: item.first,
                 reported: item.reported,
                 history: item.history,
-              });
+              };
+              // Keep the age already accrued before this worker restored the counter.
+              this.incidentTicks.set(restored, restoredTick - (restoredAt - item.first));
+              this.incidents.push(restored);
             }
         }
         for (const draft of localDrafts) {
@@ -319,11 +366,26 @@ export class DiagnosticService {
         }
         this.draftsLoaded = true;
       }
-      // Rewrite the accepted drafts as well: an overdue alarm may have been
-      // missed while this worker was suspended, so filtering memory is not enough.
+      // An accepted send and the removal of its draft use different stores.
+      // Finish interrupted removals before quota checks or receipt eviction.
+      const ready = await deliveryReady;
+      if (ready) {
+        this.drafts = this.drafts.filter(({ owner, report }) => {
+          if (owner === null) return true;
+          const queued = this.delivery.getReport(report.report_id, owner);
+          return !queued || serializeDiagnosticReport(queued) !== serializeDiagnosticReport(report);
+        });
+        // A duplicate may have occupied the last slot during the merge.
+        for (const draft of this.drafts)
+          if (this.memoryOnly.has(draft) && this.hasDraftSpace(draft))
+            this.memoryOnly.delete(draft);
+      }
+      // Rewrite the accepted drafts, including any overdue purge, even if the
+      // local delivery store is unavailable.
       await this.persist();
-      await this.delivery.initialize();
+      if (!ready) throw new DiagnosticDeliveryError("storage_unavailable");
     } finally {
+      await deliveryReady;
       // This also runs when delivery storage fails: local export must never use the
       // history of an account that changed while initialization was awaiting storage.
       while (historyEpoch !== this.epoch || this.owner !== this.currentOwner()) {
@@ -372,7 +434,7 @@ export class DiagnosticService {
     }
     this.delivery.syncAccount();
     // Called at every state publication: pages are told only what they do not know.
-    if (this.loaded) this.changed(true);
+    if (this.loaded || this.delivery.isInitialized()) this.changed(true);
   }
 
   permissionsRemoved(): void {
@@ -386,7 +448,7 @@ export class DiagnosticService {
   connectionHistoryChanged(): void {
     if (!this.loaded) return;
     void this.scheduleHousekeeping().catch(() => undefined);
-    this.changed();
+    this.changed(true);
   }
 
   state(): DiagnosticUiState {
@@ -420,6 +482,7 @@ export class DiagnosticService {
       signedIn: account !== null,
       autoReporting: account !== null && this.delivery.getAuto(account.ownerId),
       ...(account && !this.delivery.isInitialized() ? { autoReportingUnavailable: true } : {}),
+      ...(!this.draftsLoaded ? { draftsUnavailable: true } : {}),
       preparing: this.preparing,
       historyCount: this.history.snapshot().events.length,
       ...(this.historyClearPending ? { historyClearPending: true } : {}),
@@ -483,6 +546,11 @@ export class DiagnosticService {
           break;
         }
         case "diagnostics_run":
+          // A full store is known without a probe, even on a worker restart.
+          this.pruneDrafts();
+          if (!this.hasDraftSpace()) throw new DiagnosticDeliveryError("queue_full");
+          if (request.workerId !== this.workerId || request.accountEpoch !== this.epoch)
+            throw new DiagnosticDeliveryError("invalid_report");
           reportId = await this.run();
           break;
         case "diagnostics_report":
@@ -496,6 +564,7 @@ export class DiagnosticService {
           );
           if (draft?.owner !== account.ownerId)
             throw new DiagnosticDeliveryError("session_required");
+          const deletionRevision = this.deletionRevisions.get(draft);
           await this.delivery.enqueue(report, account.ownerId, () => {
             this.requireConsentContext(request);
             // The request keeps a parsed copy across permission/storage waits.
@@ -503,6 +572,7 @@ export class DiagnosticService {
             if (
               !this.drafts.includes(draft) ||
               this.deleting.has(draft) ||
+              this.deletionRevisions.get(draft) !== deletionRevision ||
               !this.isFresh(draft.report)
             )
               throw new DiagnosticDeliveryError("not_found");
@@ -525,9 +595,14 @@ export class DiagnosticService {
           // Invalidate a concurrent send immediately. Only retire the draft
           // from memory once its deletion is acknowledged by storage.
           if (draft && this.deleting.has(draft)) throw new DiagnosticDeliveryError("unavailable");
-          if (draft) this.deleting.add(draft);
+          if (draft) {
+            this.deleting.add(draft);
+            // Even if session storage refuses deletion, a send started before
+            // this point must never resume on the restored draft.
+            this.deletionRevisions.set(draft, Symbol());
+          }
           try {
-            if (owner !== null) await this.delivery.remove(request.reportId, owner);
+            if (owner !== null) await this.delivery.remove(request.reportId, owner, !!draft);
             if (draft) await this.persist(draft);
           } catch (error) {
             if (error instanceof DiagnosticDeliveryError) throw error;
@@ -607,18 +682,30 @@ export class DiagnosticService {
     this.housekeepingFirings += 1;
     this.housekeepingAlarm = undefined;
     try {
-      // Journal retention must still run if another diagnostic store cannot load.
-      await this.dependencies.connectionHistory?.pruneExpired();
-      await this.initialize();
-      this.syncAccount();
-      await this.history.pruneExpired();
-      this.pruneDrafts();
-      this.pruneIncidents();
-      await this.persist();
-      this.changed();
+      // Only bound confirmation. Each store keeps its own queue of ordered writes,
+      // and its dirty revision keeps a retry due even if a write never returns.
+      await withReadDeadline(HISTORY_CONFIRMATION_MS, (wait) =>
+        wait(
+          confirmWrites([
+            this.dependencies.connectionHistory?.pruneExpired(),
+            this.pruneDiagnosticHistory(),
+          ]),
+        ),
+      );
     } finally {
       await this.scheduleHousekeeping();
     }
+  }
+
+  private async pruneDiagnosticHistory(): Promise<void> {
+    await this.initialize();
+    this.syncAccount();
+    const history = this.history.pruneExpired();
+    this.pruneIncidents();
+    this.pruneDrafts();
+    const drafts = this.persist();
+    this.changed(true);
+    await confirmWrites([history, drafts]);
   }
 
   /**
@@ -628,15 +715,17 @@ export class DiagnosticService {
    * started it. The outcome is remembered for the browser session.
    */
   startupNews(outcome: string): Promise<boolean> {
+    const epoch = this.epoch;
     const answer = this.work
       .catch(() => undefined)
       .then(async () => {
         await this.initialize();
+        if (epoch !== this.epoch) return false;
         const owner = this.owner;
         if (this.startup?.owner === owner && this.startup.outcome === outcome) return false;
         this.startup = { owner, outcome: outcome.slice(0, 256) };
         await this.persist().catch(() => undefined);
-        return true;
+        return epoch === this.epoch;
       });
     this.work = answer.then(
       () => undefined,
@@ -646,15 +735,22 @@ export class DiagnosticService {
   }
 
   /** Never awaited by a business operation. No command arguments enter this path. */
-  capture(command: string): (result: CommandResult, elapsed?: number) => void {
+  capture(
+    command: string,
+    received?: ResultTime,
+  ): (result: CommandResult, elapsed?: number) => void {
     const epoch = this.epoch;
     return (result, elapsed = 0) => {
-      if (epoch === this.epoch) this.record(command, result, elapsed);
+      if (epoch === this.epoch) this.record(command, result, elapsed, received);
     };
   }
 
-  record(command: string, result: CommandResult, elapsed = 0): void {
-    if (command.startsWith("diagnostics_")) return;
+  record(command: string, result: CommandResult, elapsed = 0, received?: ResultTime): void {
+    // Keep an expected preference refusal out of the technical error vocabulary.
+    if (command.startsWith("diagnostics_") || result.commandError === "location_favorites_limit")
+      return;
+    const at = received?.at ?? this.dependencies.now();
+    const tick = received?.tick ?? performance.now();
     const operation = diagnosticOperation(command);
     const epoch = this.epoch;
     const generation = this.automaticGeneration;
@@ -663,31 +759,36 @@ export class DiagnosticService {
       .catch(() => undefined)
       .then(async () => {
         await this.initialize();
-        if (epoch !== this.epoch) return;
+        if (epoch !== this.epoch || !recentIncident(at, this.dependencies.now(), tick)) return;
         const error = result.commandError ? diagnosticError(result.commandError, operation) : null;
-        if (!routine) {
-          await this.history
-            .record({
-              source: "controller",
-              stage: error?.stage ?? operationStage(operation),
-              event: result.superseded ? "cancelled" : error ? "error" : "end",
-              offset_ms: 0,
-              ...(error ? { code: error.code } : {}),
-              duration_ms: Math.min(604_800_000, Math.max(0, Math.round(elapsed))),
-            })
-            .finally(() => this.scheduleHousekeeping());
-          if (epoch !== this.epoch) return;
-        }
-        if (result.superseded) return;
-        if (error) await this.maybeAutomatic(error, generation);
-        else {
-          // A success ends the count of the failures of its operation, when there is one.
+        // A successful operation ends its series even if recording the event fails.
+        let reset: Promise<void> | undefined;
+        if (!error && !result.superseded) {
           const counted = this.incidents.filter((incident) => incident.operation !== operation);
           if (counted.length !== this.incidents.length) {
             this.incidents = counted;
-            await this.persist();
+            reset = this.persist();
           } else if (routine) return;
         }
+        let recorded: Promise<void> | undefined;
+        if (!routine) {
+          recorded = this.history
+            .record(
+              {
+                source: "controller",
+                stage: error?.stage ?? operationStage(operation),
+                event: result.superseded ? "cancelled" : error ? "error" : "end",
+                offset_ms: 0,
+                ...(error ? { code: error.code } : {}),
+                duration_ms: Math.min(604_800_000, Math.max(0, Math.round(elapsed))),
+              },
+              at,
+            )
+            .finally(() => this.scheduleHousekeeping());
+        }
+        await confirmWrites([recorded, reset]);
+        if (epoch !== this.epoch || result.superseded) return;
+        if (error) await this.maybeAutomatic(error, generation, at, tick);
         this.changed();
       })
       .catch(() => undefined);
@@ -711,26 +812,37 @@ export class DiagnosticService {
     this.preparing = true;
     const epoch = this.epoch;
     const owner = this.owner;
+    const assertCurrent = () => {
+      if (epoch !== this.epoch || owner !== this.currentOwner())
+        throw new DiagnosticDeliveryError("session_required");
+    };
     this.changed();
     try {
+      const environment = await this.environment();
+      assertCurrent();
+      const started = performance.now();
       const base = reportBase(
         this.uuid(),
         this.dependencies.now(),
         this.dependencies.version(),
         this.dependencies.read().snapshot.status,
         "full",
-        await this.environment(),
+        environment,
       );
       const report = await collectDiagnostic(this.dependencies, base, this.history.snapshot());
-      if (epoch !== this.epoch || owner !== this.currentOwner())
-        throw new DiagnosticDeliveryError("session_required");
+      assertCurrent();
       this.pruneDrafts();
       serializeDiagnosticReport(report);
+      this.draftStarts.set(report, started);
+      if (!this.isFresh(report)) throw new DiagnosticDeliveryError("expired");
       const draft = { owner, report };
       if (!this.hasDraftSpace(draft)) throw new DiagnosticDeliveryError("queue_full");
       this.drafts.push(draft);
       // A storage failure still leaves a sanitized in-memory report available to export.
       await this.persist().catch(() => undefined);
+      assertCurrent();
+      if (!this.isFresh(report) || !this.drafts.includes(draft))
+        throw new DiagnosticDeliveryError("not_found");
       return report.report_id;
     } finally {
       this.preparing = false;
@@ -738,7 +850,12 @@ export class DiagnosticService {
     }
   }
 
-  private async maybeAutomatic(error: DiagnosticError, generation: number): Promise<void> {
+  private async maybeAutomatic(
+    error: DiagnosticError,
+    generation: number,
+    at: number,
+    tick: number,
+  ): Promise<void> {
     const epoch = this.epoch;
     const account = this.dependencies.getAccount();
     if (!account || !this.delivery.allowsAutomatic(account.ownerId)) return;
@@ -748,7 +865,8 @@ export class DiagnosticService {
         generation !== this.automaticGeneration ||
         this.currentOwner() !== account.ownerId ||
         this.dependencies.getAccount()?.ownerId !== account.ownerId ||
-        !this.delivery.allowsAutomatic(account.ownerId)
+        !this.delivery.allowsAutomatic(account.ownerId) ||
+        !recentIncident(at, this.dependencies.now(), tick)
       )
         throw new DiagnosticDeliveryError("invalid_report");
     };
@@ -766,23 +884,24 @@ export class DiagnosticService {
     ].includes(error.code);
     const repeated = ["network_error", "request_timeout", "proxy_unavailable"].includes(error.code);
     if (!terminal && !repeated) return;
-    const now = this.dependencies.now();
-    this.incidents = this.incidents.filter(
-      (item) => item.owner === account.ownerId && item.first >= now - INCIDENT_WINDOW_MS,
-    );
+    this.pruneIncidents();
     let incident = this.incidents.find(
-      (item) => item.code === error.code && item.operation === error.operation,
+      (item) =>
+        item.owner === account.ownerId &&
+        item.code === error.code &&
+        item.operation === error.operation,
     );
     if (!incident) {
       incident = {
         owner: account.ownerId,
         code: error.code,
         operation: error.operation,
-        first: now,
+        first: at,
         count: 0,
         reported: false,
         history: this.history.id(),
       };
+      this.incidentTicks.set(incident, tick);
       this.incidents.push(incident);
     }
     incident.count = Math.min(1_000_000, incident.count + 1);
@@ -804,7 +923,7 @@ export class DiagnosticService {
     const report = parseDiagnosticReport({
       ...reportBase(
         this.uuid(),
-        now,
+        at,
         this.dependencies.version(),
         this.dependencies.read().snapshot.status,
         "simple",
@@ -821,7 +940,10 @@ export class DiagnosticService {
   private findReport(id: string): DiagnosticReport {
     const draft = this.drafts.find(
       (item) =>
-        item.owner === this.owner && !this.deleting.has(item) && item.report.report_id === id,
+        item.owner === this.owner &&
+        !this.deleting.has(item) &&
+        item.report.report_id === id &&
+        this.isFresh(item.report),
     );
     const report =
       draft?.report ?? (this.owner === null ? null : this.delivery.getReport(id, this.owner));
@@ -856,27 +978,50 @@ export class DiagnosticService {
   }
   private isFresh(report: DiagnosticReport): boolean {
     const created = Date.parse(report.created_at);
-    return created <= this.dependencies.now() && created > this.dependencies.now() - TTL;
+    const age = this.dependencies.now() - created;
+    if (!Number.isFinite(age) || age >= TTL) return false;
+    let started = this.draftStarts.get(report);
+    if (started === undefined) {
+      // Only a restored report lacks a monotonic origin. A small correction
+      // is possible across workers, but a distant future date is invalid.
+      if (age < -MAX_RESTORED_CLOCK_SKEW_MS) return false;
+      started = performance.now() - Math.max(0, age);
+      this.draftStarts.set(report, started);
+    }
+    return performance.now() - started < TTL;
   }
-  private hasDraftSpace(draft: Draft): boolean {
+  private draftExpiry(report: DiagnosticReport): number {
+    const created = Date.parse(report.created_at);
+    const started = this.draftStarts.get(report);
+    if (started === undefined) return created + TTL;
+    // Match the alarm's one-second granularity without moving the deadline
+    // for subsecond differences between wall time and the monotonic timer.
+    const elapsed = Math.floor((performance.now() - started) / 1_000) * 1_000;
+    return Math.min(created, this.dependencies.now() - elapsed) + TTL;
+  }
+  private hasDraftSpace(draft?: Draft): boolean {
     const stored = this.drafts.filter((item) => !this.memoryOnly.has(item));
-    const own = stored.filter((item) => item.owner === draft.owner);
+    const owner = draft ? draft.owner : this.owner;
+    const own = stored.filter((item) => item.owner === owner);
+    if (stored.length >= MAX_DRAFTS || own.length >= DRAFTS_PER_OWNER) return false;
+    if (!draft) return true;
     // Drafts are immutable. Count each UTF-8 body once during restoration,
     // with two array brackets and one comma for every preceding draft.
     const size = new TextEncoder().encode(JSON.stringify(draft)).length;
     this.draftSizes.set(draft, size);
     const bytes = (items: Draft[]) =>
       items.reduce((total, item) => total + 1 + (this.draftSizes.get(item) ?? Infinity), 2 + size);
-    return (
-      stored.length < MAX_DRAFTS &&
-      own.length < DRAFTS_PER_OWNER &&
-      bytes(own) <= DRAFT_BYTES_PER_OWNER &&
-      bytes(stored) <= MAX_DRAFT_BYTES
-    );
+    return bytes(own) <= DRAFT_BYTES_PER_OWNER && bytes(stored) <= MAX_DRAFT_BYTES;
   }
   private pruneDrafts(): void {
     const fresh = this.drafts.filter((item) => this.isFresh(item.report));
-    if (fresh.length === this.drafts.length) return;
+    if (fresh.length === this.drafts.length) {
+      // Re-arm an absolute browser alarm after a backwards clock correction.
+      const alarm = this.housekeepingAlarm;
+      if (alarm && fresh.some(({ report }) => this.draftExpiry(report) <= alarm - 1_000))
+        void this.scheduleHousekeeping().catch(() => undefined);
+      return;
+    }
     this.drafts = fresh;
     void this.persist().catch(() => undefined);
   }
@@ -886,8 +1031,8 @@ export class DiagnosticService {
    */
   private pruneIncidents(): void {
     const now = this.dependencies.now();
-    this.incidents = this.incidents.filter(
-      (item) => item.first <= now && item.first >= now - INCIDENT_WINDOW_MS,
+    this.incidents = this.incidents.filter((item) =>
+      recentIncident(item.first, now, this.incidentTicks.get(item)),
     );
   }
   private uuid(): string {
@@ -925,26 +1070,36 @@ export class DiagnosticService {
           if (remove) this.drafts = this.drafts.filter((item) => item !== remove);
           this.persistedDraftRevision = revision;
         } finally {
-          await this.scheduleHousekeeping();
+          // Scheduling has its own retry. Only the storage write determines
+          // whether deletion was committed.
+          const schedule = this.scheduleHousekeeping();
+          if (remove) void schedule.catch(() => undefined);
+          else await schedule;
         }
       });
     return this.writes;
   }
 
-  private scheduleHousekeeping(): Promise<void> {
+  private scheduleHousekeeping(retry = true): Promise<void> {
     this.housekeepingUpdates = this.housekeepingUpdates
       .catch(() => undefined)
       .then(async () => {
+        if (this.housekeepingRetry !== undefined) {
+          clearTimeout(this.housekeepingRetry);
+          this.housekeepingRetry = undefined;
+        }
         const historyExpiry = this.history.nextExpiry();
         const connectionExpiry = this.dependencies.connectionHistory?.nextExpiry();
-        const deadlines = this.drafts.map((draft) => Date.parse(draft.report.created_at) + TTL);
+        const now = this.dependencies.now();
+        const deadlines = this.drafts.map(({ report }) => this.draftExpiry(report));
         for (const incident of this.incidents)
           deadlines.push(incident.first + INCIDENT_WINDOW_MS + 1);
         if (historyExpiry !== null) deadlines.push(historyExpiry);
         if (connectionExpiry !== null && connectionExpiry !== undefined)
           deadlines.push(connectionExpiry);
-        if (this.draftRevision !== this.persistedDraftRevision)
-          deadlines.push(this.dependencies.now() + 60_000);
+        if (!this.draftsLoaded || this.draftRevision !== this.persistedDraftRevision)
+          // Repeated reads during an outage cannot push an existing retry back.
+          deadlines.push(Math.min(this.housekeepingAlarm ?? Infinity, now + 60_000));
         const firings = this.housekeepingFirings;
         if (!deadlines.length) {
           if (this.housekeepingAlarm === null) return;
@@ -962,12 +1117,29 @@ export class DiagnosticService {
           throw new Error("diagnostic_history_alarm_unavailable");
         // Known only once verified, and only if it has not fired in the meantime.
         if (firings === this.housekeepingFirings) this.housekeepingAlarm = when;
+      })
+      .catch((error: unknown) => {
+        // A transient refusal must not require another command to restore the
+        // alarm. Retry once with current deadlines, without a permanent timer.
+        if (retry)
+          this.housekeepingRetry = setTimeout(() => {
+            this.housekeepingRetry = undefined;
+            void this.scheduleHousekeeping(false).catch(() => undefined);
+          }, 1_000);
+        throw error;
       });
     return this.housekeepingUpdates;
   }
   /** Sends the state to open pages; `unlessSame` skips one they were already sent. */
   private changed(unlessSame = false): void {
-    if (unlessSame && this.loaded) {
+    // A known preference can already be withdrawn while the session is
+    // unavailable. Never publish a partial view under a different owner.
+    const available =
+      this.loaded ||
+      (this.ownerEstablished &&
+        this.delivery.isInitialized() &&
+        this.owner === this.currentOwner());
+    if (unlessSame && available) {
       try {
         if (stateSignature(this.state()) === this.sentState) return;
       } catch {
@@ -975,7 +1147,7 @@ export class DiagnosticService {
       }
     }
     this.revision += 1;
-    if (!this.loaded) return;
+    if (!available) return;
     try {
       const state = this.state();
       this.sentState = stateSignature(state);

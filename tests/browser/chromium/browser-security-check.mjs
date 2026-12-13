@@ -831,7 +831,26 @@ async function verifyBuiltApplication() {
     retryScheduled: restored.nextRetryAt !== null,
   });
   assert.equal(restored.languagePreference, SUPPORTED_LANGUAGES.at(-1));
+  // The screenshots can outlast the automatic retry. Keep it outside this
+  // measurement window in the test profile without excluding its API calls.
+  const retryAlarm = "fuzevpn-proxy-reconnect";
+  const scheduled = await worker.evaluate(async (name) => {
+    const current = await chrome.alarms.get(name);
+    if (!current) return null;
+    const when = Date.now() + 10 * 60_000;
+    await chrome.alarms.create(name, { when });
+    return (await chrome.alarms.get(name))?.scheduledTime;
+  }, retryAlarm);
+  assert.equal(typeof scheduled === "number", restored.nextRetryAt !== null);
   await verifyLanguages(popup, worker, "blocked");
+  assert.equal(
+    await worker.evaluate(
+      async (name) => (await chrome.alarms.get(name))?.scheduledTime ?? null,
+      retryAlarm,
+    ),
+    scheduled,
+    "Language change modified the pending reconnect alarm",
+  );
   apiMode = "healthy";
   assert(await popup.locator("#retryButton").isEnabled());
   const retried = (
@@ -839,6 +858,10 @@ async function verifyBuiltApplication() {
   ).snapshot;
   assert.equal(retried.protected, true, JSON.stringify(retried));
   assert.equal(retried.trafficBlocked, false);
+  assert.equal(
+    await worker.evaluate(async (name) => !!(await chrome.alarms.get(name)), retryAlarm),
+    false,
+  );
   record("Explicit retry restores connection only after verified configuration");
   apiMode = "unauthorized";
   const expired = await message(popup, { type: "refresh_account" }, "unauthorized");

@@ -47,8 +47,8 @@ let heldRequest = null;
 let enrollmentCount = 0;
 const enrollments = [];
 let rejectedDeviceCode = null;
-let quotaAfterRejection = false;
-let quotaReached = false;
+let browserAfterRejection = null;
+const deviceLimit = 2;
 let sessionCount = 0;
 const deletedDevices = [];
 let devices = [
@@ -75,6 +75,16 @@ const location = {
   supported_protocols: ["browser_proxy"],
 };
 
+function otherBrowser(id, name) {
+  return {
+    device_id: id,
+    name,
+    kind: "browser_extension",
+    created_at: "2026-01-02T12:00:00.000Z",
+    profiles: [],
+  };
+}
+
 function deferred() {
   let resolve;
   const promise = new Promise((done) => (resolve = done));
@@ -97,6 +107,15 @@ function record(name) {
 async function command(page, value) {
   if (value.type === "web_login") await installSyntheticWebAuth(context);
   return sendChromiumCommand(page, value);
+}
+
+async function assertFullQuota(page, error) {
+  await page.waitForFunction(() => !document.getElementById("refreshDevicesButton").disabled);
+  const { snapshot } = await command(page, { type: "get_snapshot" });
+  assert.equal(snapshot.deviceLimit, deviceLimit);
+  assert.equal(snapshot.devices.length, deviceLimit);
+  assert.equal(snapshot.deviceListIncomplete, false);
+  assert.equal(snapshot.error, error);
 }
 
 async function rendered(page) {
@@ -179,7 +198,7 @@ try {
       };
     } else if (path === "/v1/devices/browser") {
       enrollments.push(route.request().postDataJSON());
-      if (quotaReached) {
+      if (devices.length >= deviceLimit) {
         status = 409;
         body = { error: "device_limit" };
       } else {
@@ -193,12 +212,11 @@ try {
         devices.push({ ...body, profiles: [] });
       }
     } else if (path === "/v1/devices") {
-      body = { limit: 5, devices };
+      body = { limit: deviceLimit, devices };
     } else if (path.startsWith("/v1/devices/") && method === "DELETE") {
       const id = decodeURIComponent(path.slice("/v1/devices/".length));
       deletedDevices.push(id);
       devices = devices.filter(({ device_id }) => device_id !== id);
-      quotaReached = false;
       status = 204;
     } else if (path === "/v1/proxy/sessions") {
       if (rejectedDeviceCode) {
@@ -207,8 +225,10 @@ try {
         const rejectedId = route.request().postDataJSON().device_id;
         devices = devices.filter(({ device_id }) => device_id !== rejectedId);
         rejectedDeviceCode = null;
-        quotaReached = quotaAfterRejection;
-        quotaAfterRejection = false;
+        if (browserAfterRejection) {
+          devices.push(browserAfterRejection);
+          browserAfterRejection = null;
+        }
       } else {
         status = 201;
         body = {
@@ -436,7 +456,8 @@ try {
 
   await command(page, { type: "disconnect" });
   rejectedDeviceCode = "device_identity_revoked";
-  quotaAfterRejection = true;
+  // Another client takes the revoked browser's slot before it can enroll again.
+  browserAfterRejection = otherBrowser("other-three", "Private device three");
   const limited = await command(page, { type: "connect", locationId: "popup-fr" });
   assert.equal(limited.snapshot.error, "device_revoked_limit");
   assert.equal(limited.snapshot.currentDeviceId, null);
@@ -450,11 +471,7 @@ try {
   await page
     .locator('.delete-device-button[data-focus-key="other-one"]')
     .waitFor({ state: "visible" });
-  await page.waitForFunction(() => !document.getElementById("refreshDevicesButton").disabled);
-  assert.equal(
-    (await command(page, { type: "get_snapshot" })).snapshot.error,
-    "device_revoked_limit",
-  );
+  await assertFullQuota(page, "device_revoked_limit");
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator('.delete-device-button[data-focus-key="other-one"]').click();
   await page.locator("#confirmationAcceptButton").click();
@@ -493,14 +510,7 @@ try {
     "Deleting the current device stays disconnected and quota management closes back to the main view",
   );
 
-  quotaReached = true;
-  devices.push({
-    device_id: "quota-device",
-    name: "Another browser",
-    kind: "browser_extension",
-    created_at: "2026-01-02T12:00:00.000Z",
-    profiles: [],
-  });
+  devices.push(otherBrowser("quota-device", "Another browser"));
   const plainQuota = await command(page, { type: "connect", locationId: "popup-fr" });
   assert.equal(plainQuota.snapshot.error, "device_limit");
   await page.locator("#errorManageDevicesButton").waitFor({ state: "visible" });
@@ -512,7 +522,7 @@ try {
   await page
     .locator('.delete-device-button[data-focus-key="quota-device"]')
     .waitFor({ state: "visible" });
-  await page.waitForFunction(() => !document.getElementById("refreshDevicesButton").disabled);
+  await assertFullQuota(page, "device_limit");
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator('.delete-device-button[data-focus-key="quota-device"]').click();
   await page.locator("#confirmationAcceptButton").click();

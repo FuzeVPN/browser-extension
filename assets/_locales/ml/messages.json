@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — വീണ്ടും കണക്റ്റ് ചെയ്യുന്നു"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — വിച്ഛേദിക്കുന്നു…"
+  },
   "actionError": {
     "message": "FuzeVPN — ശ്രദ്ധ ആവശ്യമാണ്"
   },
@@ -144,7 +147,7 @@
     "message": "ഉപകരണങ്ങൾ പുതുക്കുക"
   },
   "deviceCount": {
-    "message": "ഉപകരണങ്ങൾ: $1 / $2"
+    "message": "ഉപകരണങ്ങൾ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "ഉപകരണങ്ങൾ ലോഡ് ചെയ്യുന്നു…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ഭാഷ സംരക്ഷിക്കാനായില്ല. നിങ്ങളുടെ മുൻ തിരഞ്ഞെടുപ്പ് നിലനിർത്തി. വീണ്ടും ശ്രമിക്കുക."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ഈ ഭാഷ തിരഞ്ഞെടുത്തത് സംരക്ഷിച്ചിട്ടുണ്ടോ എന്ന് സ്ഥിരീകരിക്കാനായില്ല."
+  },
+  "languageLoadError": {
+    "message": "ഈ ഭാഷ ലോഡ് ചെയ്യാനായില്ല."
   },
   "publicIp": {
     "message": "പൊതു IP"

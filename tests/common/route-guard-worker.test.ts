@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import labels from "../../assets/_locales/es/messages.json";
+import { pfSetupPopup } from "./popup-communication-fixture";
 import { settleWorker, watched } from "./worker-settle";
 import type { ExtensionResponse } from "../../src/core/shared/messages";
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../src/core/shared/config";
@@ -68,7 +70,7 @@ type RequestListener = (details: {
 type MessageListener = (
   message: unknown,
   sender: browser.runtime.MessageSender,
-  sendResponse: (response: unknown) => void,
+  sendResponse: (response: ExtensionResponse) => void,
 ) => unknown;
 
 /** The Firefox guard as the worker reads it: the exclusions which routes may bypass. */
@@ -91,11 +93,13 @@ async function startWorker(
   autoConnect = false,
   failFavorites = false,
   beforeRead?: (key: string) => void | Promise<void>,
+  configure?: (h: ReturnType<typeof createHarness>) => void,
 ) {
   vi.resetModules();
   const safety = new RouteSafety();
   const harness = createHarness({ persisted: authenticatedState({ autoConnect }), safety });
   shared.harness = harness;
+  configure?.(harness);
   const session: Record<string, unknown> = {};
   let onMessage: MessageListener | undefined;
   let onBeforeRequest: RequestListener | undefined;
@@ -194,12 +198,12 @@ async function startWorker(
   });
   await import("../../src/core/background/service-worker");
   await settle();
-  const send = <T>(request: unknown) =>
-    new Promise<T>((resolve, reject) => {
+  const send = (request: unknown) =>
+    new Promise<ExtensionResponse>((resolve, reject) => {
       const accepted = onMessage?.(
         request,
         { id: EXTENSION_ID, url: `${EXTENSION_ROOT}popup/popup.html` },
-        (response) => resolve(response as T),
+        resolve,
       );
       if (accepted !== true) reject(new Error("Trusted request was rejected"));
     });
@@ -229,7 +233,7 @@ async function startWorker(
 }
 
 async function connectFromPopup(worker: Awaited<ReturnType<typeof startWorker>>) {
-  const { snapshot } = await worker.send<{ snapshot: { accountContext: string } }>({
+  const { snapshot } = await worker.send({
     type: "get_snapshot",
   });
   return worker.send({
@@ -267,7 +271,7 @@ describe("stopping while a disconnected selection is being saved", () => {
   ] as const)("preserves %s during %s verification", async (stop, choice) => {
     const worker = await startWorker();
     const { api, storage, securityStorage } = worker.harness;
-    const read = () => worker.send<ExtensionResponse>({ type: "get_snapshot" });
+    const read = () => worker.send({ type: "get_snapshot" });
     const { snapshot } = await read();
     expect(snapshot).toMatchObject({ status: "disconnected", protectionRequested: false });
     const accountContext = snapshot.accountContext;
@@ -282,13 +286,13 @@ describe("stopping while a disconnected selection is being saved", () => {
       held();
       await verify;
     });
-    const changing = worker.send<ExtensionResponse>({
+    const changing = worker.send({
       type: choice,
       accountContext,
       ...(choice === "select_location" ? { locationId: LOCATIONS[1]!.id } : {}),
     });
     await vi.waitFor(() => expect(held).toHaveBeenCalledOnce());
-    const stopping = worker.send<ExtensionResponse>(
+    const stopping = worker.send(
       stop === "logout" ? { type: stop, accountContext } : { type: stop },
     );
     try {
@@ -323,7 +327,7 @@ describe("stopping while a disconnected selection is being saved", () => {
       });
       api.auth = { ...api.auth, accessToken: "second-account-test" };
       api.profile = { ...api.profile, userId: "second" };
-      const signedIn = await worker.send<ExtensionResponse>({
+      const signedIn = await worker.send({
         type: "web_login",
         disconnectFirst: false,
       });
@@ -372,13 +376,14 @@ describe("the basis of the route decisions of Firefox", () => {
     };
   }
 
-  async function awaitingOwner() {
-    let unreadable = false;
-    const ownerRead = vi.fn(() => {
-      if (unreadable) throw new Error("storage");
-    });
+  function advanceTo(elapsedMs: number) {
+    clock = 10_000 + elapsedMs;
+    vi.mocked(Date.now).mockReturnValue(NOW + elapsedMs);
+  }
+
+  async function prepareNewProfile(ownerRead?: () => void | Promise<void>) {
     const worker = await startWorker({}, ownerRead);
-    const { snapshot } = await worker.send<{ snapshot: { accountContext: string } }>({
+    const { snapshot } = await worker.send({
       type: "get_snapshot",
     });
     const signOut = await worker.send({ type: "logout", accountContext: snapshot.accountContext });
@@ -394,6 +399,16 @@ describe("the basis of the route decisions of Firefox", () => {
     const api = worker.harness.api;
     api.auth = { ...api.auth, accessToken: "second-account-test" };
     api.profile = { ...api.profile, userId: "second" };
+    return worker;
+  }
+
+  async function awaitingOwner() {
+    let unreadable = false;
+    const ownerRead = vi.fn(() => {
+      if (unreadable) throw new Error("storage");
+    });
+    const worker = await prepareNewProfile(ownerRead);
+    const api = worker.harness.api;
     unreadable = true;
     expect(await worker.send({ type: "web_login", disconnectFirst: false })).toMatchObject({
       ok: false,
@@ -414,12 +429,175 @@ describe("the basis of the route decisions of Firefox", () => {
     return { worker, api, profileRead, ownerRead, read, recoverStorage };
   }
 
+  function pfPopup(snapshot: ExtensionResponse["snapshot"]) {
+    const view = pfSetupPopup();
+    Object.assign(view.page, { visibilityState: "visible" });
+    Object.assign(view.subject, {
+      diagnostics: { available: true },
+      loadedLocale: snapshot.effectiveLanguage,
+      // Rendre les messages distincts de leurs clés, comme un vrai catalogue.
+      message: (key: string, values: string[] = []) => "texte-" + key + " " + values.join(" "),
+    });
+    expect(view.subject.render(snapshot, true)).toBe(true);
+    return view;
+  }
+
+  it("OK PF2 la reprise prévue du profil aboutit après un changement de réglage", async () => {
+    const { worker, read, recoverStorage, profileRead } = await awaitingOwner();
+    const waiting = (await read()).snapshot;
+    expect(waiting).toMatchObject({ profile: null, profileRetryAt: NOW + 30_000 });
+    const p = pfPopup(waiting);
+    expect(p.elements.recoveryPanel!.visible).toBe(true);
+    recoverStorage();
+    p.elements.settingsButton!.click();
+    expect(p.elements.killSwitchEnabled!.disabled).toBe(false);
+    p.elements.killSwitchEnabled!.checked = !waiting.securityPreferences.killSwitchEnabled;
+    p.elements.killSwitchEnabled!.dispatch("change");
+    expect(p.sent()).toEqual(["update_security_preferences"]);
+    const change = await worker.send(p.pending[0]!.message);
+    expect(change).toMatchObject({ ok: true, snapshot: { protectionRequested: false } });
+    p.pending[0]!.resolve(change);
+    await settle();
+    p.elements.closeSettingsButton!.click();
+
+    // Le service peut avoir déjà récupéré le profil. S'il ne l'a pas fait,
+    // le popup doit encore le relire quand la première reprise arrive à échéance.
+    advanceTo(60_000);
+    if (!p.subject.snapshot?.profile) {
+      p.subject.pollVisiblePopup();
+      p.subject.pollVisiblePopup();
+      await settle();
+      const pending = p.pending.slice(1);
+      expect(pending.map((r) => r.message.type)).toHaveLength(1);
+      expect(["get_snapshot", "refresh_account"]).toContain(pending[0]!.message.type);
+      pending[0]!.resolve(await worker.send(pending[0]!.message));
+      await settle();
+    }
+    expect(p.subject.snapshot).toMatchObject({
+      profile: { userId: "second" },
+      error: null,
+      protectionRequested: false,
+    });
+    expect(p.elements.mainView!.visible).toBe(true);
+    expect(profileRead).toHaveBeenCalledOnce();
+    expect(worker.harness.api.exchangedCodes).toHaveLength(1);
+  });
+
+  it("OK PF2 un refus 429 au nouvel essai ne reste pas attribué au stockage", async () => {
+    const { read, recoverStorage, profileRead } = await awaitingOwner();
+    recoverStorage();
+    const { ApiError } = await import("../../src/core/api/client");
+    profileRead.mockRejectedValueOnce(new ApiError("rate_limited", 429, 120));
+    let delayed: ExtensionResponse["snapshot"] | undefined;
+    for (const ms of [30_000, 39_000, 90_000, 149_999]) {
+      advanceTo(ms);
+      const response = await read();
+      expect(response.snapshot.profile).toBeNull();
+      expect(profileRead).toHaveBeenCalledOnce();
+      delayed ??= response.snapshot;
+    }
+    advanceTo(150_000);
+    expect(await read()).toMatchObject({
+      snapshot: { profile: { userId: "second" }, error: null },
+    });
+    expect(profileRead).toHaveBeenCalledTimes(2);
+    // Vérifier l'information donnée juste après le refus, quel que soit le champ
+    // portant le délai. Le résultat de la reprise à 150 s est contrôlé séparément.
+    vi.mocked(Date.now).mockReturnValue(NOW + 30_000);
+    const p = pfPopup(delayed!);
+    const shown = [
+      p.elements.loginErrorBanner!.visible && p.elements.loginErrorMessage!.textContent,
+      p.elements.recoveryPanel!.visible && p.elements.recoveryStatus!.textContent,
+      p.elements.recoveryPanel!.visible &&
+        p.elements.recoveryHelp!.visible &&
+        p.elements.recoveryHelp!.textContent,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    expect(shown).not.toContain("error_storage_unavailable");
+    expect(shown.length > 0 || p.elements.retryButton!.disabled).toBe(true);
+  });
+
+  it.each(["écriture", "réseau"])(
+    "OK PF3 le premier profil revient sans nouvelle connexion après une panne ponctuelle (%s)",
+    async (cause) => {
+      const worker = await prepareNewProfile();
+      const h = worker.harness;
+      const { NetworkError } = await import("../../src/core/api/client");
+      const write = h.storage.writePersisted.bind(h.storage);
+      let refused = 0;
+      vi.spyOn(h.storage, "writePersisted").mockImplementation(async (state, commit) => {
+        if (cause === "écriture" && state.profile && !refused) {
+          refused++;
+          throw new Error("temporary storage failure");
+        }
+        await write(state, commit);
+      });
+      const reads = vi.spyOn(h.api, "getProfile");
+      if (cause === "réseau") reads.mockRejectedValueOnce(new NetworkError("network"));
+      await worker.send({ type: "web_login", disconnectFirst: false });
+      expect(refused).toBe(cause === "écriture" ? 1 : 0);
+      expect(h.storage.persisted.auth).not.toBeNull();
+      let snapshot: ExtensionResponse["snapshot"] | undefined;
+      for (const ms of [30_000, 60_000, 120_000]) {
+        advanceTo(ms);
+        snapshot = (await worker.send({ type: "get_snapshot" })).snapshot;
+        if (snapshot.profile) break;
+      }
+      expect(snapshot?.profile).toEqual(h.api.profile);
+      expect(h.storage.persisted.profile).toEqual(h.api.profile);
+      expect(snapshot).toMatchObject({
+        status: "disconnected",
+        error: null,
+        protectionRequested: false,
+      });
+      expect(reads.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(h.api.exchangedCodes).toHaveLength(1);
+    },
+  );
+
+  it("OK PF4 une correction d’heure ne décale pas la reprise du profil après trente secondes écoulées", async () => {
+    const { worker, read, recoverStorage, profileRead, ownerRead } = await awaitingOwner();
+    recoverStorage();
+    // La fixture démarre à 10 000 ms de temps monotone et à NOW sur l’horloge civile.
+    const elapsed = (ms: number) => {
+      clock = 10_000 + ms;
+      vi.mocked(Date.now).mockReturnValue(NOW - 3_600_000 + ms);
+    };
+    for (const ms of [20_000, 29_999]) {
+      elapsed(ms);
+      expect(await read()).toMatchObject({ ok: true, snapshot: { profile: null } });
+    }
+    expect(profileRead).not.toHaveBeenCalled();
+    expect(ownerRead).not.toHaveBeenCalled();
+    elapsed(30_000);
+    const due = await Promise.all([read(), read()]);
+    elapsed(60_000);
+    const next = await read();
+    expect(worker.harness.api.exchangedCodes).toHaveLength(1);
+    expect(worker.harness.proxy.active).toBeNull();
+    const state = (reply: ExtensionResponse) => ({
+      ok: reply.ok,
+      user: reply.snapshot.profile?.userId ?? null,
+      error: reply.snapshot.error,
+      protectionRequested: reply.snapshot.protectionRequested,
+    });
+    const ready = { ok: true, user: "second", error: null, protectionRequested: false };
+    // Les deux demandes simultanées partagent leur relecture. Le profil récupéré
+    // doit rester disponible sans autre requête au contrôle suivant.
+    expect({
+      states: [...due, next].map(state),
+      profileReads: profileRead.mock.calls.length,
+      ownerReads: ownerRead.mock.calls.length,
+    }).toEqual({ states: [ready, ready, ready], profileReads: 1, ownerReads: 1 });
+  });
+
   it("retries a signed-in profile after an ownership read fails, only on a due popup read", async () => {
     const { worker, api, profileRead, ownerRead, read, recoverStorage } = await awaitingOwner();
-    vi.mocked(Date.now).mockReturnValue(NOW + 29_999);
+    advanceTo(29_999);
     await read();
     expect(profileRead).not.toHaveBeenCalled();
-    vi.mocked(Date.now).mockReturnValue(NOW + 30_001);
+    advanceTo(30_001);
     await worker.request();
     expect(profileRead).not.toHaveBeenCalled();
     const waiting = await Promise.all([read(), read()]);
@@ -430,7 +608,7 @@ describe("the basis of the route decisions of Firefox", () => {
     expect(ownerRead).toHaveBeenCalledOnce();
     expect(profileRead).toHaveBeenCalledOnce();
     recoverStorage();
-    vi.mocked(Date.now).mockReturnValue(NOW + 60_002);
+    advanceTo(60_002);
     const recovered = await Promise.all([read(), read()]);
     for (const response of recovered)
       expect(response).toMatchObject({
@@ -442,7 +620,7 @@ describe("the basis of the route decisions of Firefox", () => {
           protectionRequested: false,
         },
       });
-    vi.mocked(Date.now).mockReturnValue(NOW + 100_000);
+    advanceTo(100_000);
     await read();
     expect(profileRead).toHaveBeenCalledTimes(2);
     expect(ownerRead).toHaveBeenCalledTimes(2);
@@ -455,12 +633,12 @@ describe("the basis of the route decisions of Firefox", () => {
     const { ApiError } = await import("../../src/core/api/client");
     recoverStorage();
     profileRead.mockRejectedValueOnce(new ApiError("rate_limited", 429, 120));
-    vi.mocked(Date.now).mockReturnValue(NOW + 30_000);
+    advanceTo(30_000);
     expect(await read()).not.toHaveProperty("snapshot.profileRetryAt");
-    vi.mocked(Date.now).mockReturnValue(NOW + 149_999);
+    advanceTo(149_999);
     expect(await read()).toMatchObject({ snapshot: { profile: null } });
     expect(profileRead).toHaveBeenCalledOnce();
-    vi.mocked(Date.now).mockReturnValue(NOW + 150_000);
+    advanceTo(150_000);
     expect(await read()).toMatchObject({ snapshot: { profile: { userId: "second" } } });
     expect(profileRead).toHaveBeenCalledTimes(2);
   });
@@ -468,7 +646,7 @@ describe("the basis of the route decisions of Firefox", () => {
   it("discards a delayed ownership retry once a newer refresh has established the profile", async () => {
     const { worker, api, profileRead, ownerRead, read, recoverStorage } = await awaitingOwner();
     recoverStorage();
-    vi.mocked(Date.now).mockReturnValue(NOW + 30_001);
+    advanceTo(30_001);
     let release!: (profile: typeof api.profile) => void;
     const delayed = new Promise<typeof api.profile>((resolve) => {
       release = resolve;
@@ -508,8 +686,8 @@ describe("the basis of the route decisions of Firefox", () => {
           name === key ? started() : undefined,
         );
         await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
-        const snapshot = worker.send<ExtensionResponse>({ type: "get_snapshot" });
-        const stopped = worker.send<ExtensionResponse>({ type: "disconnect" });
+        const snapshot = worker.send({ type: "get_snapshot" });
+        const stopped = worker.send({ type: "disconnect" });
         await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS + 100);
         const result = await snapshot;
         expect(await stopped).toMatchObject({ ok: true, snapshot: { protected: false } });
@@ -518,8 +696,7 @@ describe("the basis of the route decisions of Firefox", () => {
           expect(result.snapshot.locationPreferences.favoriteIds).toEqual([]);
           expect(local.fuzevpnPreferenceOwner).toHaveProperty("pending.locations");
           expect(local.fuzevpnLocationPreferences.automatic).toBe(true);
-          clock += 30_001;
-          vi.mocked(Date.now).mockReturnValue(NOW + 30_001);
+          advanceTo(30_001);
           started.mockResolvedValue(undefined);
           await worker.send({ type: "get_snapshot" });
           expect(local.fuzevpnPreferenceOwner).not.toHaveProperty("pending");
@@ -529,7 +706,7 @@ describe("the basis of the route decisions of Firefox", () => {
         await settle();
         expect(worker.harness.storage.persisted.autoConnect).toBe(false);
         if (transfer) {
-          const current = await worker.send<ExtensionResponse>({ type: "get_snapshot" });
+          const current = await worker.send({ type: "get_snapshot" });
           expect(current.snapshot.locationPreferences).toMatchObject({
             favoriteIds: [],
             automatic: false,
@@ -549,7 +726,7 @@ describe("the basis of the route decisions of Firefox", () => {
         fuzevpnLocationPreferences: { favoriteIds: [], recentIds: [], automatic: initial },
       };
       const worker = await startWorker(local);
-      const read = () => worker.send<ExtensionResponse>({ type: "get_snapshot" });
+      const read = () => worker.send({ type: "get_snapshot" });
       const { accountContext } = (await read()).snapshot;
       const manual = { type: "select_location", locationId: LOCATIONS[1]!.id, accountContext };
       const auto = { type: "select_automatic_location", accountContext };
@@ -582,7 +759,7 @@ describe("the basis of the route decisions of Firefox", () => {
       fuzevpnLocationPreferences: { favoriteIds: [], recentIds: [], automatic: false },
     };
     const worker = await startWorker(local);
-    const { snapshot } = await worker.send<ExtensionResponse>({ type: "get_snapshot" });
+    const { snapshot } = await worker.send({ type: "get_snapshot" });
     const manual = {
       type: "select_location",
       locationId: LOCATIONS[1]!.id,
@@ -666,7 +843,7 @@ describe("the basis of the route decisions of Firefox", () => {
     expect(worker.harness.proxy.active).toBeNull();
     expect(worker.safety.exclusions).toEqual([]);
     unavailable = false;
-    vi.spyOn(Date, "now").mockImplementation(() => NOW + 30_001);
+    advanceTo(30_001);
     expect(await connectFromPopup(worker)).toMatchObject({
       ok: true,
       snapshot: { protected: true },
@@ -848,3 +1025,398 @@ describe("the basis of the route decisions of Firefox", () => {
     expect(await decision).toEqual({ cancel: true });
   });
 });
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+it.each(["getDeviceId", "getRecovery"] as const)(
+  "OK AP1 - la lecture %s tardive laisse le worker répondre et enregistrer l'arrêt",
+  async (step) => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const { promise: held, resolve: release } = deferred();
+    try {
+      const worker = await startWorker({}, undefined, true, false, undefined, (h) => {
+        const stalled =
+          <T>(read: (userId: string) => Promise<T>) =>
+          async (userId: string) => {
+            await held;
+            return read(userId);
+          };
+        if (step === "getDeviceId") {
+          const read = stalled(h.identity.getDeviceId.bind(h.identity));
+          vi.spyOn(h.identity, step).mockImplementationOnce(read);
+        } else {
+          const read = stalled(h.identity.getRecovery.bind(h.identity));
+          vi.spyOn(h.identity, step).mockImplementationOnce(read);
+        }
+      });
+      await vi.waitFor(() => expect(worker.harness.identity[step]).toHaveBeenCalledOnce());
+      const completed: string[] = [];
+      const read = worker.send({ type: "get_snapshot" }).then((reply) => {
+        completed.push("read");
+        return reply;
+      });
+      const stop = worker.send({ type: "disconnect" }).then((reply) => {
+        completed.push("stop");
+        return reply;
+      });
+      await vi.advanceTimersByTimeAsync(120_000);
+      await settle();
+      expect(completed.slice().sort()).toEqual(["read", "stop"]);
+      expect(worker.harness.storage.persisted.autoConnect).toBe(false);
+      release();
+      await settle();
+      expect(await stop).toMatchObject({ ok: true, snapshot: { protectionRequested: false } });
+      expect(await read).toHaveProperty("snapshot");
+      expect(await worker.send({ type: "get_snapshot" })).toMatchObject({
+        snapshot: { protectionRequested: false, protected: false },
+      });
+      expect(worker.harness.api.enrollCalls).toBe(0);
+      expect(worker.harness.storage.persisted.autoConnect).toBe(false);
+    } finally {
+      release();
+      await settle();
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  },
+  30_000,
+);
+
+describe("Acceptation des préférences de lieu sur le worker", () => {
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([true, false])(
+    "OK LO1 le refus sur VPN actif conserve le lieu et le mode automatique initial %s",
+    async (initial) => {
+      const local = {
+        fuzevpnLocationPreferences: { favoriteIds: [], recentIds: [], automatic: initial },
+      };
+      const w = await startWorker(local);
+      expect(await connectFromPopup(w)).toMatchObject({ ok: true });
+      await settle();
+      const read = () => w.send({ type: "get_snapshot" });
+      const { snapshot: before } = await read();
+      const { accountContext } = before;
+      const unchanged = {
+        selectedLocationId: LOCATION,
+        locationPreferences: { automatic: initial },
+      };
+      expect(accountContext).toBeTruthy();
+      expect(before).toMatchObject({
+        ...unchanged,
+        status: "connected",
+        protected: true,
+        activeLocationId: LOCATION,
+      });
+      const { NetworkError } = await import("../../src/core/api/client");
+      const catalog = vi
+        .spyOn(w.harness.api, "getLocations")
+        .mockRejectedValueOnce(new NetworkError("network"));
+      const move = initial
+        ? { type: "change_location", locationId: LOCATIONS[1]!.id, accountContext }
+        : { type: "select_automatic_location", accountContext };
+      const result = await w.send(move);
+      expect(catalog).toHaveBeenCalled();
+      expect(result).toMatchObject({
+        ok: false,
+        commandError: "network_error",
+        snapshot: { protected: true, activeLocationId: LOCATION, selectedLocationId: LOCATION },
+      });
+      expect(w.harness.api.proofs).toHaveLength(1);
+      expect(result.snapshot.locationPreferences.automatic).toBe(initial);
+      expect(local.fuzevpnLocationPreferences.automatic).toBe(initial);
+      expect(await w.send({ type: "disconnect" })).toMatchObject({ ok: true });
+      expect(await read()).toMatchObject({
+        ok: true,
+        snapshot: { ...unchanged, protected: false },
+      });
+      expect(local.fuzevpnLocationPreferences.automatic).toBe(initial);
+      expect(w.harness.storage.persisted.selectedLocationId).toBe(LOCATION);
+      expect(w.harness.securityStorage.state?.selectedLocationId).toBe(LOCATION);
+      // Un nouveau choix explicite après le rétablissement du catalogue doit encore fonctionner.
+      expect(await connectFromPopup(w)).toMatchObject({ ok: true });
+      const target = initial ? LOCATIONS[1]!.id : LOCATION;
+      expect(await w.send(move)).toMatchObject({
+        ok: true,
+        snapshot: {
+          protected: true,
+          activeLocationId: target,
+          selectedLocationId: target,
+          locationPreferences: { automatic: !initial },
+        },
+      });
+      expect(local.fuzevpnLocationPreferences.automatic).toBe(!initial);
+    },
+    30000,
+  );
+
+  it("OK LO2 après une lecture refusée aucune connexion ne remplace la cible affichée par une recommandation invisible", async () => {
+    const { displayedLocation } = await import("../../src/ui/popup/location-state");
+    const alt = LOCATIONS[1]!;
+    const local = {
+      fuzevpnLocationPreferences: { favoriteIds: [alt.id], recentIds: [], automatic: true },
+    };
+    let reads = 0;
+    const w = await startWorker(local, undefined, false, false, (key) => {
+      if (key === "fuzevpnLocationPreferences" && ++reads === 1) throw Error("temporaire");
+    });
+    const first = await w.send({ type: "get_snapshot" });
+    expect(reads).toBeGreaterThanOrEqual(1);
+    if (!first.ok) expect(first.commandError).toBe("storage_unavailable");
+    w.harness.api.locations = [alt, LOCATIONS[0]!];
+    expect(await w.send({ type: "refresh_account" })).toMatchObject({ ok: true });
+    const { snapshot: shown } = await w.send({ type: "refresh_network" });
+    expect(shown).toMatchObject({ protected: false, locations: [alt, LOCATIONS[0]] });
+    expect(w.harness.api.proofs).toHaveLength(0);
+    const post = vi.spyOn(w.harness.api, "createProxySession");
+    const click = (snapshot: ExtensionResponse["snapshot"]) =>
+      w.send({
+        type: "connect",
+        locationId: displayedLocation(snapshot)!.id,
+        accountContext: snapshot.accountContext,
+      });
+    // Le correctif peut restaurer les préférences avant le clic ou exiger une nouvelle confirmation.
+    const target = displayedLocation(shown);
+    if (target && !shown.locationPreferences.automatic) {
+      expect(target.id).toBe(LOCATION);
+      const refused = await click(shown);
+      expect(post.mock.calls.map((args) => args[1])).toEqual([]);
+      expect(refused).toMatchObject({
+        ok: false,
+        snapshot: { protected: false, activeLocationId: null },
+      });
+    }
+    const fresh = await w.send({ type: "get_snapshot" });
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(fresh).toMatchObject({
+      ok: true,
+      snapshot: {
+        protected: false,
+        locations: shown.locations,
+        locationPreferences: {
+          favoriteIds: [alt.id],
+          automatic: true,
+          recommendedLocationId: alt.id,
+        },
+      },
+    });
+    expect(displayedLocation(fresh.snapshot)?.id).toBe(alt.id);
+    expect(await click(fresh.snapshot)).toMatchObject({
+      ok: true,
+      snapshot: {
+        protected: true,
+        activeLocationId: alt.id,
+        locations: shown.locations,
+        locationPreferences: { favoriteIds: [alt.id], automatic: true },
+      },
+    });
+    expect(post.mock.calls.map((args) => args[1])).toEqual([alt.id]);
+  }, 30000);
+
+  function interceptModeWrite(automatic: boolean, beforeWrite: () => Promise<void>) {
+    const save = browser.storage.local.set.bind(browser.storage.local);
+    let handled = false;
+    vi.spyOn(browser.storage.local, "set").mockImplementation(
+      async (items: Record<string, unknown>) => {
+        const preferences = items.fuzevpnLocationPreferences;
+        if (
+          !handled &&
+          typeof preferences === "object" &&
+          preferences !== null &&
+          "automatic" in preferences &&
+          preferences.automatic === automatic
+        ) {
+          handled = true;
+          await beforeWrite();
+        }
+        await save(items);
+      },
+    );
+  }
+
+  it("reste connecté si l’enregistrement du mode manuel échoue et accepte le second choix", async () => {
+    const local: Record<string, unknown> = {};
+    const w = await startWorker(local);
+    expect(await connectFromPopup(w)).toMatchObject({ ok: true });
+    await settle();
+    const {
+      snapshot: { accountContext },
+    } = await w.send({ type: "get_snapshot" });
+    const automatic = {
+      status: "connected",
+      error: null,
+      protected: true,
+      selectedLocationId: LOCATION,
+      activeLocationId: LOCATION,
+      locationPreferences: { automatic: true },
+    };
+    expect(await w.send({ type: "select_automatic_location", accountContext })).toMatchObject({
+      ok: true,
+      snapshot: automatic,
+    });
+    await settle();
+    const create = vi.spyOn(w.harness.api, "createProxySession");
+    const target = LOCATIONS[1]!.id;
+    const manual = { type: "change_location", locationId: target, accountContext };
+    const rejectManual = vi.fn(async () => {
+      throw new Error("synthetic_preferences_storage_failure");
+    });
+    interceptModeWrite(false, rejectManual);
+    const refusal = await w.send(manual);
+    expect(rejectManual).toHaveBeenCalledOnce();
+    expect(refusal).toMatchObject({
+      ok: false,
+      commandError: "storage_unavailable",
+      snapshot: automatic,
+    });
+    expect(await w.send({ type: "get_snapshot" })).toMatchObject({ ok: true, snapshot: automatic });
+    expect(local.fuzevpnLocationPreferences).toMatchObject({ automatic: true });
+    expect(create).not.toHaveBeenCalled();
+    expect(await w.send(manual)).toMatchObject({
+      ok: true,
+      snapshot: {
+        status: "connected",
+        protected: true,
+        selectedLocationId: target,
+        activeLocationId: target,
+        locationPreferences: { automatic: false },
+      },
+    });
+    expect(local.fuzevpnLocationPreferences).toMatchObject({ automatic: false });
+    expect(create.mock.calls.map((args) => args[1])).toEqual([target]);
+  });
+
+  it("annule une sélection automatique en cours d’écriture quand la protection est arrêtée", async () => {
+    const local: Record<string, unknown> = {};
+    const w = await startWorker(local);
+    const start = await connectFromPopup(w);
+    expect(start).toMatchObject({
+      ok: true,
+      snapshot: { status: "connected", locationPreferences: { automatic: false } },
+    });
+    await settle();
+    const create = vi.spyOn(w.harness.api, "createProxySession");
+    const release = deferred();
+    const held = vi.fn(() => release.promise);
+    interceptModeWrite(true, held);
+    const pending = w.send({
+      type: "select_automatic_location",
+      accountContext: start.snapshot.accountContext,
+    });
+    const stopped = {
+      status: "disconnected",
+      protected: false,
+      activeLocationId: null,
+      protectionRequested: false,
+      locationPreferences: { automatic: false },
+    };
+    try {
+      await vi.waitFor(() => expect(held).toHaveBeenCalledOnce());
+      const result = await w.send({ type: "disconnect" });
+      expect(result).toMatchObject({ ok: true, snapshot: stopped });
+    } finally {
+      release.resolve();
+    }
+    expect(await pending).toMatchObject({ ok: false });
+    await settle();
+    expect(await w.send({ type: "get_snapshot" })).toMatchObject({ ok: true, snapshot: stopped });
+    expect(local.fuzevpnLocationPreferences).toMatchObject({ automatic: false });
+    expect(local.fuzevpnLocationPreferences).not.toHaveProperty("previousAutomatic");
+    expect(create).not.toHaveBeenCalled();
+    expect(w.harness.alarms.reconnectAt).toBeNull();
+  });
+});
+
+it.each(["disconnect", "logout"])(
+  "OK TR5 Le titre annonce la déconnexion pendant %s puis confirme l’arrêt",
+  async (stop) => {
+    const es = JSON.stringify(labels);
+    const gate = deferred();
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const w = await connectedWorker();
+      const initialFetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        return url === EXTENSION_ROOT + "_locales/es/messages.json"
+          ? new Response(es, { status: 200 })
+          : initialFetch(input);
+      });
+      const title = vi.spyOn(browser.action, "setTitle");
+      const changed = await w.send({ type: "set_language_preference", preference: "es" });
+      expect(changed).toMatchObject({
+        ok: true,
+        snapshot: { effectiveLanguage: "es", status: "connected" },
+      });
+      await settle();
+      expect(title).toHaveBeenLastCalledWith({ title: labels.actionConnected.message });
+      const proxy = w.harness.proxy;
+      const clear = proxy.clear.bind(proxy);
+      const held = vi.spyOn(proxy, "clear").mockImplementationOnce(async () => {
+        await gate.promise;
+        await clear();
+      });
+      const command = w.send(
+        stop === "disconnect"
+          ? { type: stop }
+          : { type: stop, accountContext: changed.snapshot.accountContext },
+      );
+      await vi.waitFor(() => expect(held).toHaveBeenCalled(), { timeout: 3000 });
+      await settle();
+      const during = await w.send({ type: "get_snapshot" });
+      expect(during.snapshot.status).toBe("disconnecting");
+      const duringTitle = title.mock.calls.at(-1)?.[0]?.title;
+      gate.resolve();
+      const done = await command;
+      expect(done).toMatchObject({
+        ok: true,
+        snapshot: { status: stop === "logout" ? "logged_out" : "disconnected" },
+      });
+      await settle();
+      expect(title).toHaveBeenLastCalledWith({ title: labels.actionDisconnected.message });
+      if (typeof duringTitle !== "string") throw new Error("Titre absent pendant la déconnexion");
+      expect(duringTitle.trim()).not.toBe("");
+      // La formulation espagnole est libre. L’arrêt en cours doit avoir son propre titre.
+      const rejected = [
+        labels.actionReconnecting.message,
+        labels.actionConnected.message,
+        labels.actionDisconnected.message,
+        labels.actionBlocked.message,
+        labels.actionError.message,
+      ];
+      expect(
+        {
+          transitionDistincte: !rejected.includes(duringTitle),
+          reconnexion: /reconectando|reconexión/iu.test(duringTitle),
+          texteLocalise: !/^(?:action|status)[A-Z]/.test(duringTitle),
+        },
+        duringTitle,
+      ).toEqual({ transitionDistincte: true, reconnexion: false, texteLocalise: true });
+    } finally {
+      gate.resolve();
+      await settle();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  },
+  12000,
+);

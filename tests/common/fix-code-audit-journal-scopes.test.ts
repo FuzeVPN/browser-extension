@@ -100,6 +100,8 @@ async function settle() {
 async function startWorker(
   options: {
     session?: Record<string, unknown>;
+    persistedLocal?: Record<string, unknown>;
+    onIp?: (url: string) => Response;
     readPersisted?: () => Promise<PersistedState>;
     beforeRead?: (key: string) => Promise<void>;
     beforeWrite?: (change: Record<string, unknown>) => Promise<void>;
@@ -113,7 +115,7 @@ async function startWorker(
   shared.harness = h;
   const publications: { type: string; state?: DiagnosticUiState }[] = [];
   const session = options.session ?? {};
-  const local: Record<string, unknown> = {};
+  const local = options.persistedLocal ?? {};
   const alarms = new Map<string, number>();
   let listener: MessageListener | undefined;
   let onAlarm: ((alarm: { name: string }) => void) | undefined;
@@ -189,6 +191,11 @@ async function startWorker(
   });
   vi.stubGlobal("fetch", async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (
+      options.onIp &&
+      ["https://api.ipify.org?format=json", "https://ipv4.icanhazip.com/"].includes(url)
+    )
+      return options.onIp(url);
     if (!url.startsWith(ROOT)) throw new Error("No external transport in journal scope tests");
     return url.includes("/_locales/")
       ? new Response("{}", { status: 200 })
@@ -611,5 +618,250 @@ describe("CODE-08 independent worker journal scopes", () => {
     expect(journal.ok).toBe(true);
     expect(journal.journal!.events).not.toContainEqual(oldEvent);
     await expectFreshCatalog(worker);
+  });
+});
+
+describe("Effacement pendant la sauvegarde du démarrage", () => {
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("OK JR9 - le bilan antérieur à l’effacement ne repeuple pas le nouvel historique", async () => {
+    const previous = {
+      at: NOW - 10_000,
+      event: { source: "controller", stage: "recovery", event: "end", offset_ms: 0 },
+    };
+    const session: {
+      fuzevpnDiagnosticHistory?: { owner: null; items: unknown[]; losses: unknown[] };
+    } = { fuzevpnDiagnosticHistory: { owner: null, items: [previous], losses: [] } };
+    const hold = deferred<undefined>();
+    const started = deferred<unknown>();
+    const worker = await startWorker({
+      session,
+      readPersisted: async () => {
+        throw new Error("storage_unavailable");
+      },
+      beforeWrite: async (change) => {
+        const drafts = change.fuzevpnDiagnosticDrafts;
+        if (drafts && typeof drafts === "object" && "startup" in drafts && drafts.startup) {
+          started.resolve(drafts.startup);
+          await hold.promise;
+        }
+      },
+    });
+    try {
+      const startup = await started.promise;
+      if (!startup || typeof startup !== "object" || !("outcome" in startup))
+        throw new Error("Missing startup outcome");
+      expect(startup.outcome).toContain("storage_unavailable");
+      const before = await worker.state();
+      expect(before.ok).toBe(true);
+      expect(before.state.historyCount).toBeGreaterThan(0);
+      const answer = await clearDiagnosticHistory(worker);
+      expect(answer).toMatchObject({ ok: true, state: { historyCount: 0 } });
+      expect(session.fuzevpnDiagnosticHistory?.items ?? []).toEqual([]);
+    } finally {
+      hold.resolve(undefined);
+    }
+    await settle();
+    expect(
+      session.fuzevpnDiagnosticHistory?.items ?? [],
+      "La sauvegarde tardive du bilan doit respecter la purge confirmée",
+    ).toEqual([]);
+    expect((await worker.state()).state.historyCount).toBe(0);
+  });
+});
+
+describe("les réponses simulées de limitation IP dans le worker", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  const primary = "https://api.ipify.org?format=json",
+    fallback = "https://ipv4.icanhazip.com/";
+  const options = () => ({
+    persistedLocal: {},
+    session: {},
+    onIp: vi.fn<(url: string) => Response>(
+      () => new Response("", { status: 429, headers: { "retry-after": "600" } }),
+    ),
+  });
+  const start = async (memory: ReturnType<typeof options>) => {
+    const w = await startWorker(memory);
+    const first = await w.command({ type: "get_snapshot" });
+    expect(first).toMatchObject({ ok: true, snapshot: { status: "disconnected" } });
+    await settle();
+    return w;
+  };
+  const measure = async (w: Worker) => {
+    expect((await w.command({ type: "refresh_network" })).ok).toBe(true);
+    await settle();
+    expect((await w.command({ type: "get_snapshot" })).snapshot.network).toMatchObject({
+      mode: "direct",
+      status: "unavailable",
+      ip: null,
+    });
+  };
+  const verifyRecovery = async (w: Worker, memory: ReturnType<typeof options>) => {
+    // Une attente qui ne se termine jamais ne satisfait pas le contrat.
+    const remaining = NOW + 600_000 - Date.now();
+    await vi.advanceTimersByTimeAsync(remaining - 1);
+    await measure(w);
+    expect(memory.onIp.mock.calls).toEqual([[primary], [fallback]]);
+    memory.onIp.mockImplementation((url) =>
+      url === primary ? new Response("", { status: 502 }) : new Response("8.8.8.8\n"),
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await w.command({ type: "refresh_network" })).ok).toBe(true);
+    await settle();
+    expect(memory.onIp.mock.calls).toEqual([[primary], [fallback], [primary], [fallback]]);
+    expect((await w.command({ type: "get_snapshot" })).snapshot.network).toMatchObject({
+      mode: "direct",
+      status: "ready",
+      ip: "8.8.8.8",
+    });
+  };
+  it("OK IP2 un nouveau worker respecte le délai restant des deux fournisseurs et reprend à échéance", async () => {
+    const memory = options();
+    const first = await start(memory);
+    await measure(first);
+    expect(memory.onIp.mock.calls).toEqual([[primary], [fallback]]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await measure(first);
+    expect(memory.onIp.mock.calls).toHaveLength(2);
+    const second = await start(memory);
+    await measure(second);
+    expect(Date.now() - NOW).toBe(60_000);
+    expect(
+      memory.onIp.mock.calls,
+      "La pause initiale vaut encore 540 secondes après redémarrage",
+    ).toEqual([[primary], [fallback]]);
+    await verifyRecovery(second, memory);
+  });
+  it("OK IP2 deux diagnostics pendant la pause génèrent leurs rapports sans redemander les fournisseurs", async () => {
+    const memory = options();
+    const first = await start(memory);
+    await measure(first);
+    expect(memory.onIp.mock.calls).toEqual([[primary], [fallback]]);
+    for (let i = 0; i < 2; ++i) {
+      await vi.advanceTimersByTimeAsync(10_000);
+      const { state } = await first.state();
+      const run = await first.send<DiagnosticResponse>({
+        type: "diagnostics_run",
+        workerId: state.workerId,
+        accountEpoch: state.accountEpoch,
+      });
+      expect(run.ok).toBe(true);
+      expect(run.reportId).toBeTruthy();
+      const report = await first.send<DiagnosticResponse>({
+        type: "diagnostics_report",
+        reportId: run.reportId,
+      });
+      expect(report.ok).toBe(true);
+      expect(report.report?.chrome?.probe_result).toBe("not_run");
+      expect(report.report?.checks).toContainEqual(
+        expect.objectContaining({ id: "connectivity", result: "skipped" }),
+      );
+    }
+    await measure(first);
+    expect(Date.now() - NOW).toBe(20_000);
+    expect(
+      memory.onIp.mock.calls,
+      "Les deux diagnostics doivent respecter la pause du popup",
+    ).toEqual([[primary], [fallback]]);
+    await verifyRecovery(first, memory);
+  });
+});
+
+describe("Résultats des choix de lieu dans l’export", () => {
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("OK JR6 - le journal distingue la sélection acceptée de celle que la nouvelle demande a remplacée", async () => {
+    const worker = await ready();
+    await worker.clear();
+    const { LocationPreferences } = await import("../../src/core/background/location-preferences");
+    const gate = deferred<undefined>();
+    const hold = vi
+      .spyOn(LocationPreferences.prototype, "initialize")
+      .mockImplementationOnce(() => gate.promise);
+    const old = worker.command({ type: "select_location", locationId: LOCATIONS[0]!.id });
+    try {
+      await settle();
+      expect(hold).toHaveBeenCalledOnce();
+      const fresh = await worker.command({ type: "select_location", locationId: LOCATIONS[1]!.id });
+      expect(fresh).toMatchObject({ ok: true, snapshot: { selectedLocationId: LOCATIONS[1]!.id } });
+    } finally {
+      gate.resolve(undefined);
+    }
+    expect(await old).toMatchObject({
+      ok: false,
+      superseded: true,
+      snapshot: { selectedLocationId: LOCATIONS[1]!.id },
+    });
+    await settle();
+    const choices = (await worker.journal()).filter(
+      (e) => e.event === "command" && e.action === "select_location",
+    );
+    const starts = choices.filter((e) => e.phase === "start");
+    expect(starts).toHaveLength(2);
+    const ends = choices.filter((e) => e.phase === "end");
+    expect(ends).toHaveLength(2);
+    expect(starts.map((event) => event.commandId)).toEqual([
+      expect.any(Number),
+      expect.any(Number),
+    ]);
+    expect(starts[0]!.commandId).not.toBe(starts[1]!.commandId);
+    expect(ends).toMatchObject([
+      { commandId: starts[1]!.commandId, outcome: "success" },
+      { commandId: starts[0]!.commandId, outcome: "superseded" },
+    ]);
+    // L’action récente termine en premier. Les seuls numéros de corrélation,
+    // horaires, durées et champs du catalogue ne suffisent pas à dire son issue.
+    const result = (event: ConnectionEvent) =>
+      Object.fromEntries(
+        Object.entries(event).filter(
+          ([key]) =>
+            ![
+              "event",
+              "action",
+              "phase",
+              "at",
+              "sequence",
+              "operation",
+              "status",
+              "count",
+              "selectedPresent",
+              "requestedPresent",
+              "protected",
+              "protectionRequested",
+              "trafficBlocked",
+            ].includes(key) && !/(id|index|sequence|timestamp|duration|duration_ms|ms)$/i.test(key),
+        ),
+      );
+    expect(
+      result(ends[1]!),
+      "L’export doit distinguer l’abandon du succès à état final identique",
+    ).not.toEqual(result(ends[0]!));
   });
 });

@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — पुनः जडान हुँदै"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — जडान विच्छेद हुँदै…"
+  },
   "actionError": {
     "message": "FuzeVPN — ध्यान आवश्यक"
   },
@@ -144,7 +147,7 @@
     "message": "यन्त्रहरू रिफ्रेस गर्नुहोस्"
   },
   "deviceCount": {
-    "message": "$1 / $2 यन्त्र"
+    "message": "यन्त्रहरू ($1 / $2)"
   },
   "loadingDevices": {
     "message": "यन्त्रहरू लोड हुँदै…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "भाषा सुरक्षित गर्न सकिएन। तपाईंको अघिल्लो छनोट कायम छ। फेरि प्रयास गर्नुहोस्।"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "यो भाषाको छनोट सुरक्षित गरिएको छ कि छैन भनेर पुष्टि गर्न सकिएन।"
+  },
+  "languageLoadError": {
+    "message": "यो भाषा लोड गर्न सकिएन।"
   },
   "publicIp": {
     "message": "सार्वजनिक IP"

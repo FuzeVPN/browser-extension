@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Inaunganisha upya"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Inatenganisha…"
+  },
   "actionError": {
     "message": "FuzeVPN — Inahitaji umakini"
   },
@@ -144,7 +147,7 @@
     "message": "Onyesha upya vifaa"
   },
   "deviceCount": {
-    "message": "Vifaa: $1 / $2"
+    "message": "Vifaa ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Inapakia vifaa…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Imeshindwa kuhifadhi lugha. Chaguo lako la awali limebaki. Jaribu tena."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Haikuwezekana kuthibitisha ikiwa chaguo hili la lugha limehifadhiwa."
+  },
+  "languageLoadError": {
+    "message": "Haikuwezekana kupakia lugha hii."
   },
   "publicIp": {
     "message": "IP ya umma"

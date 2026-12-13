@@ -22,7 +22,7 @@ function deferred<T>() {
 
 async function blockedByQuota(revoked: boolean) {
   const harness = createHarness({ persisted: authenticatedState() });
-  harness.api.devices.devices = [REMOTE_DEVICE];
+  harness.api.devices = { limit: 1, devices: [REMOTE_DEVICE] };
   if (revoked) {
     harness.identity.deviceId = "old-device";
     const create = harness.api.createProxySession.bind(harness.api);
@@ -32,9 +32,12 @@ async function blockedByQuota(revoked: boolean) {
     };
   }
   harness.api.enrollError = new ApiError("device_limit", 409);
-  await harness.controller.connect("frankfurt-01");
+  const refusal = await harness.controller.connect("frankfurt-01");
+  if (!revoked) expect(refusal).toEqual({ ok: false, commandError: "device_limit" });
   expect(await harness.controller.refreshDevices()).toEqual({ ok: true });
   expect(harness.controller.getSnapshot()).toMatchObject({
+    deviceLimit: 1,
+    devices: [REMOTE_DEVICE],
     error: revoked ? "device_revoked_limit" : "device_limit",
     protectionRequested: true,
     protected: false,
@@ -98,7 +101,6 @@ describe("quota recovery after a confirmed remote-device deletion", () => {
 
   it("counts a confirmed enrollment immediately and ignores a pre-enrollment device list", async () => {
     const h = await blockedByQuota(false);
-    h.api.devices.limit = 1;
     const entered = deferred<undefined>();
     const release = deferred<undefined>();
     const enroll = h.api.enrollBrowserDevice.bind(h.api);
@@ -202,7 +204,7 @@ describe("quota recovery after a confirmed remote-device deletion", () => {
     async (revoked) => {
       const harness = await blockedByQuota(revoked);
       const secondDevice = { ...REMOTE_DEVICE, deviceId: "second-remote-device" };
-      harness.api.devices.devices = [REMOTE_DEVICE, secondDevice];
+      harness.api.devices = { limit: 2, devices: [REMOTE_DEVICE, secondDevice] };
       expect(await harness.controller.refreshDevices()).toEqual({ ok: true });
       const enrollments = harness.api.enrollCalls;
       const proofs = harness.api.proofs.length;
@@ -319,7 +321,10 @@ describe("quota recovery after a confirmed remote-device deletion", () => {
     async (outcome) => {
       const harness = createHarness({ persisted: authenticatedState() });
       harness.identity.deviceId = "current-device";
-      harness.api.devices.devices = [{ ...REMOTE_DEVICE, deviceId: "current-device" }];
+      harness.api.devices = {
+        limit: 1,
+        devices: [{ ...REMOTE_DEVICE, deviceId: "current-device" }],
+      };
       harness.api.createError = new ApiError("device_limit", 409);
       await harness.controller.connect("frankfurt-01");
       expect(harness.controller.getSnapshot().error).toBe("device_limit");
@@ -360,3 +365,74 @@ describe("quota recovery after a confirmed remote-device deletion", () => {
     },
   );
 });
+
+it.each(["interruption", "suppression externe", "profil corrigé"])(
+  "OK AP5 - une place libre permet de reprendre sans demander une autre suppression (%s)",
+  async (kind) => {
+    const first = await blockedByQuota(false);
+    let h = first;
+    if (kind === "interruption") {
+      const entered = deferred<undefined>();
+      const release = deferred<undefined>();
+      vi.spyOn(first.api, "getDevices").mockImplementationOnce(async () => {
+        entered.resolve(undefined);
+        await release.promise;
+        return structuredClone(first.api.devices);
+      });
+      const command = first.controller.deleteDevice(REMOTE_DEVICE.deviceId);
+      await entered.promise;
+      expect(first.api.deletedDevices).toEqual([REMOTE_DEVICE.deviceId]);
+      expect(first.api.devices.devices).toHaveLength(0);
+      expect(first.controller.getSnapshot().devices).toHaveLength(0);
+      // Figer tous les magasins au moment où le serveur a confirmé la suppression.
+      h = createHarness({
+        persisted: first.storage.persisted,
+        security: first.securityStorage.state ?? undefined,
+        transient: first.storage.transient,
+      });
+      h.api.devices = structuredClone(first.api.devices);
+      // Le premier contrôleur et ses magasins restent isolés de la reprise.
+      release.resolve(undefined);
+      expect(await command).toEqual({ ok: true });
+      expect(first.controller.getSnapshot().protected).toBe(true);
+    } else {
+      if (kind === "profil corrigé")
+        h.api.profile = { ...PROFILE, userId: "account-b", email: "b@example.invalid" };
+      h.api.devices.devices = [];
+    }
+    // Préparer le serveur avant la restauration pour accepter une reprise immédiate.
+    const before = h.api.enrollCalls;
+    const deletions = h.api.deletedDevices.length;
+    const enroll = h.api.enrollBrowserDevice.bind(h.api);
+    vi.spyOn(h.api, "enrollBrowserDevice").mockImplementation(async (...args) => {
+      expect(h.api.devices.devices).toHaveLength(0);
+      const row = await enroll(...args);
+      h.api.devices.devices.push({ ...row, profiles: [] });
+      return row;
+    });
+    if (kind === "interruption") {
+      await h.controller.initialize();
+      await h.controller.startupConnectionSettled();
+    }
+    await h.controller.refreshAccount();
+    await h.controller.refreshDevices();
+    await new Promise((resolve) => setImmediate(resolve));
+    const after = h.controller.getSnapshot();
+    expect(after).toMatchObject({ profile: h.api.profile, protectionRequested: true });
+    // Une reprise automatique ou l'invitation à réessayer sont admissibles.
+    // Une liste complète et vide ne justifie plus de demander une suppression.
+    expect(["device_limit", "device_revoked_limit"]).not.toContain(after.error);
+    if (!after.protected && after.status !== "connecting")
+      expect(await h.controller.retryConnection()).toEqual({ ok: true });
+    await vi.waitFor(() => expect(h.controller.getSnapshot().protected).toBe(true));
+    expect(h.api.deletedDevices).toHaveLength(deletions);
+    await h.controller.refreshDevices();
+    expect(h.api.enrollCalls).toBe(before + 1);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protected: true,
+      trafficBlocked: false,
+      error: null,
+      devices: h.api.devices.devices,
+    });
+  },
+);

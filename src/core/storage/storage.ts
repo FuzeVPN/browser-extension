@@ -10,6 +10,7 @@ import type {
   ProxySession,
 } from "../api/types";
 import { normalizeSubscription } from "../shared/subscription";
+import { boundedRead, type WaitForRead } from "../shared/read-deadline";
 
 const LOCAL_KEY = "fuzevpnState";
 const SESSION_KEY = "fuzevpnProxySession";
@@ -61,7 +62,7 @@ export type LocalCommit = (entries: Record<string, unknown>) => Promise<void>;
 
 export interface StorageService {
   configureTrustedContexts(): Promise<void>;
-  readPersisted(): Promise<PersistedState>;
+  readPersisted(wait?: WaitForRead, notify?: boolean): Promise<PersistedState>;
   writePersisted(state: PersistedState, commit?: LocalCommit): Promise<void>;
   clearPersisted(): Promise<void>;
   readTransient(): Promise<TransientState>;
@@ -83,11 +84,11 @@ export class ExtensionStorageService implements StorageService {
     return configureTrustedStorage();
   }
 
-  async readPersisted(): Promise<PersistedState> {
-    if (this.observer.ready) await this.observer.ready();
-    const result = await extensionApi.storage.local.get(LOCAL_KEY);
+  async readPersisted(wait: WaitForRead = boundedRead, notify = true): Promise<PersistedState> {
+    if (this.observer.ready) await wait(this.observer.ready());
+    const result = await wait(extensionApi.storage.local.get(LOCAL_KEY));
     const state = sanitizePersisted(result[LOCAL_KEY]);
-    this.observer.stored?.(state.auth);
+    if (notify) this.observer.stored?.(state.auth);
     return state;
   }
 

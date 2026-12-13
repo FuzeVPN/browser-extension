@@ -2,28 +2,100 @@
 
 import {
   EMPTY_NETWORK_OBSERVATION,
+  NETWORK_OBSERVATION_CACHE_MS as CACHE_MS,
   NETWORK_OBSERVATION_POLL_MS,
+  NETWORK_OBSERVATION_TIMEOUT_MS as TIMEOUT_MS,
   networkRouteKey,
   type NetworkObservation,
 } from "../shared/network";
+import { boundedRead } from "../shared/read-deadline";
 import type { AppSnapshot } from "../shared/state";
 
 const IP_ENDPOINT = "https://api.ipify.org?format=json";
 const FALLBACK_IP_ENDPOINT = "https://ipv4.icanhazip.com/";
-const CACHE_MS = 30_000;
 /**
  * The longest a provider is left alone after it asked to be. A provider which asks for
  * a day, or names a date which a wrong clock makes distant, would otherwise leave the
  * address unknown for as long: it is asked again, once, after this.
  */
 const MAX_PROVIDER_COOLDOWN_MS = 10 * 60_000;
-const TIMEOUT_MS = 8_000;
+const MAX_STORED_COOLDOWNS = 256;
 const PROVIDER_TIMEOUT_MS = 3_000;
 const FALLBACK_HEDGE_MS = 750;
 const VPN_RETRY_DELAY_MS = 500;
 const MAX_RESPONSE_BYTES = 1_024;
 
 type RouteMode = "direct" | "vpn";
+
+interface CooldownStorage {
+  read(): Promise<unknown>;
+  write(value: [string, number][]): Promise<void>;
+}
+
+/**
+ * Only provider deadlines are shared between the popup and fresh diagnostic probes.
+ * The session copy uses the browser's monotonic timeline across worker time origins.
+ * Neither an observed address nor its latency is included.
+ */
+export class NetworkCooldowns {
+  private readonly deadlines = new Map<string, number>();
+  private initialization: Promise<void> | null = null;
+  private writes = Promise.resolve();
+
+  constructor(private readonly storage?: CooldownStorage) {}
+
+  initialize(): Promise<void> {
+    this.initialization ??= this.restore().catch(() => {
+      // Keep using in-memory delays and retry the read before the next probe.
+      this.initialization = null;
+    });
+    return this.initialization;
+  }
+
+  private async restore(): Promise<void> {
+    if (!this.storage) return;
+    const stored = await boundedRead(this.storage.read());
+    if (!Array.isArray(stored)) return;
+    const now = performance.now();
+    for (const entry of stored.slice(-MAX_STORED_COOLDOWNS) as unknown[]) {
+      if (!Array.isArray(entry) || entry.length !== 2) continue;
+      const [key, deadline] = entry as unknown[];
+      if (
+        typeof key !== "string" ||
+        key.length > 256 ||
+        !(key.endsWith(`|${IP_ENDPOINT}`) || key.endsWith(`|${FALLBACK_IP_ENDPOINT}`)) ||
+        !(key.startsWith("direct|") || key.startsWith("vpn:")) ||
+        typeof deadline !== "number" ||
+        !Number.isFinite(deadline)
+      )
+        continue;
+      const until = deadline - performance.timeOrigin;
+      if (until > now && until <= now + MAX_PROVIDER_COOLDOWN_MS)
+        this.deadlines.set(key, Math.max(until, this.get(key)));
+    }
+  }
+
+  get(key: string): number {
+    return this.deadlines.get(key) ?? 0;
+  }
+
+  defer(key: string, now: number, delay: number): void {
+    for (const [id, until] of this.deadlines) if (until <= now) this.deadlines.delete(id);
+    this.deadlines.set(key, Math.max(this.get(key), now + delay));
+    const storage = this.storage;
+    if (!storage || !this.initialization) return;
+    // Serialize the two providers' updates, without holding up either measurement.
+    this.writes = this.writes
+      .then(() =>
+        storage.write(
+          [...this.deadlines]
+            .slice(-MAX_STORED_COOLDOWNS)
+            .map(([id, until]) => [id, performance.timeOrigin + until]),
+        ),
+      )
+      .catch(() => undefined);
+  }
+}
 
 interface NetworkObserverOptions {
   getSnapshot(): AppSnapshot;
@@ -37,6 +109,7 @@ interface NetworkObserverOptions {
   fetch?: typeof fetch;
   now?: () => number;
   useFallback?: boolean;
+  cooldowns?: NetworkCooldowns;
 }
 
 class UnverifiedRouteError extends Error {}
@@ -44,6 +117,7 @@ class TransportObservationError extends Error {}
 
 interface PendingObservation {
   revision: number;
+  sent: boolean;
   abort: AbortController;
   promise: Promise<void>;
 }
@@ -56,12 +130,13 @@ export class NetworkObserver {
   private pending: PendingObservation | null = null;
   // Deadlines share the elapsed clock. Only checkedAt and HTTP dates use wall time.
   private cacheUntil = 0;
-  private readonly providerRetryAt = new Map<string, number>();
+  private readonly cooldowns: NetworkCooldowns;
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
   private readonly elapsedNow: () => number;
 
   constructor(private readonly options: NetworkObserverOptions) {
+    this.cooldowns = options.cooldowns ?? new NetworkCooldowns();
     this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.now = options.now ?? Date.now;
     this.elapsedNow = options.now ?? (() => performance.now());
@@ -90,20 +165,20 @@ export class NetworkObserver {
   }
 
   /**
-   * The memory may finish loading after a route was first observed. Its address is then
-   * shown for that route, unless a measurement has already started or ended on it.
+   * The memory may finish loading or expire after a route was first observed.
+   * During a check only revalidate a preview which was already on display.
    */
   remind(): void {
+    const checkingPreview = this.state.status === "checking" && this.state.ip !== null;
     if (
       this.state.mode !== "vpn" ||
-      this.state.status !== "idle" ||
-      this.state.ip !== null ||
-      this.state.checkedAt !== null
+      this.state.checkedAt !== null ||
+      (this.state.status !== "idle" && !checkingPreview)
     )
       return;
     if (this.routeKey !== networkRouteKey(this.options.getSnapshot())) return;
     const ip = this.remembered(this.state.mode, this.state.locationId);
-    if (ip !== null) this.replace({ ...this.state, ip });
+    if (ip !== this.state.ip) this.replace({ ...this.state, ip });
   }
 
   /** Only for a VPN location, and only an address which could have been measured. */
@@ -130,18 +205,15 @@ export class NetworkObserver {
     const abort = new AbortController();
     // Register the promise before notifying the UI, so another request deduplicates.
     const promise = Promise.resolve().then(() => this.probe(mode, revision, abort));
-    this.pending = { revision, abort, promise };
+    this.pending = { revision, abort, promise, sent: false };
     const locationId = mode === "vpn" ? snapshot.activeLocationId : null;
     this.replace({
       ...this.state,
       status: "checking",
       mode,
       locationId,
-      // The memory may have been loaded after this route was first observed. A route
-      // already measured keeps its own result, including a failure.
-      ...(this.state.checkedAt === null && this.state.ip === null
-        ? { ip: this.remembered(mode, locationId) }
-        : {}),
+      // Recheck even a populated preview. A measured route keeps its own result.
+      ...(this.state.checkedAt === null ? { ip: this.remembered(mode, locationId) } : {}),
     });
     return promise;
   }
@@ -171,18 +243,18 @@ export class NetworkObserver {
     } catch {
       if (!this.isCurrent(revision)) return;
       const now = this.elapsedNow();
-      const cooldowns = this.providers(mode).map(
-        (endpoint) => this.providerRetryAt.get(this.cooldownKey(mode, endpoint)) ?? 0,
+      const cooldowns = this.providers(mode).map((endpoint) =>
+        this.cooldowns.get(this.cooldownKey(mode, endpoint)),
       );
-      this.cacheUntil = cooldowns.every((until) => until > now)
-        ? Math.min(...cooldowns)
-        : now + NETWORK_OBSERVATION_POLL_MS;
+      const limited = cooldowns.every((until) => until > now);
+      this.cacheUntil = limited ? Math.min(...cooldowns) : now + NETWORK_OBSERVATION_POLL_MS;
       this.replace({
         ...this.state,
         status: "unavailable",
         ip: null,
         latencyMs: null,
-        checkedAt: this.now(),
+        // A deferred probe did not measure a failure.
+        checkedAt: limited && !this.pending?.sent ? null : this.now(),
       });
     } finally {
       clearTimeout(timer);
@@ -211,6 +283,10 @@ export class NetworkObserver {
     revision: number,
     signal: AbortSignal,
   ): Promise<{ ip: string; latencyMs: number }> {
+    if (this.options.cooldowns) {
+      await this.cooldowns.initialize();
+      this.assertCurrent(revision, signal);
+    }
     const retryVpn = this.options.useFallback && mode === "vpn";
     if (retryVpn && this.state.checkedAt === null) {
       await waitForRetry(signal);
@@ -222,7 +298,7 @@ export class NetworkObserver {
       const retryEndpoints: string[] = [];
       const now = this.elapsedNow();
       const eligible = endpoints.filter(
-        (endpoint) => (this.providerRetryAt.get(this.cooldownKey(mode, endpoint)) ?? 0) <= now,
+        (endpoint) => this.cooldowns.get(this.cooldownKey(mode, endpoint)) <= now,
       );
       const result = await this.readRound(mode, revision, signal, eligible, retryEndpoints);
       if (result) return result;
@@ -317,6 +393,10 @@ export class NetworkObserver {
   ): Promise<{ ip: string; latencyMs: number }> {
     await this.verifyRoute(mode, revision, signal);
     this.assertCurrent(revision, signal);
+    // The other observer may have received a limit during route verification.
+    if (this.cooldowns.get(this.cooldownKey(mode, endpoint)) > this.elapsedNow())
+      throw new Error("network_observation_rate_limited");
+    if (this.pending) this.pending.sent = true;
     sent();
     const startedAt = this.elapsedNow();
     const attempt = new AbortController();
@@ -401,16 +481,12 @@ export class NetworkObserver {
           ? Number(retryAfter) * 1_000
           : Date.parse(retryAfter) - this.now()
         : CACHE_MS;
-      const now = this.elapsedNow();
-      // Those which have ended are forgotten: one remains per address and provider.
-      for (const [key, until] of this.providerRetryAt)
-        if (until <= now) this.providerRetryAt.delete(key);
-      this.providerRetryAt.set(
+      this.cooldowns.defer(
         this.cooldownKey(mode, endpoint),
-        now +
-          (Number.isFinite(delay)
-            ? Math.min(MAX_PROVIDER_COOLDOWN_MS, Math.max(CACHE_MS, delay))
-            : CACHE_MS),
+        this.elapsedNow(),
+        Number.isFinite(delay)
+          ? Math.min(MAX_PROVIDER_COOLDOWN_MS, Math.max(CACHE_MS, delay))
+          : CACHE_MS,
       );
       throw new Error("network_observation_rate_limited");
     }

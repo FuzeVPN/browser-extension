@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Επανασύνδεση"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Αποσύνδεση…"
+  },
   "actionError": {
     "message": "FuzeVPN — Απαιτείται προσοχή"
   },
@@ -144,7 +147,7 @@
     "message": "Ανανέωση συσκευών"
   },
   "deviceCount": {
-    "message": "$1 / $2 συσκευές"
+    "message": "Συσκευές ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Φόρτωση συσκευών…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Δεν ήταν δυνατή η αποθήκευση της γλώσσας. Η προηγούμενη επιλογή σας διατηρείται. Προσπαθήστε ξανά."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Δεν ήταν δυνατό να επιβεβαιωθεί αν αποθηκεύτηκε η επιλογή γλώσσας."
+  },
+  "languageLoadError": {
+    "message": "Δεν ήταν δυνατή η φόρτωση αυτής της γλώσσας."
   },
   "publicIp": {
     "message": "Δημόσια IP"

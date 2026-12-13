@@ -2,6 +2,8 @@
 
 import { extensionApi } from "@platform/bridge";
 import type { DeviceProof } from "../api/types";
+import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
+import { boundedRead, withReadDeadline, type WaitForRead } from "../shared/read-deadline";
 
 const DATABASE_NAME = "fuzevpn-device-identity";
 const DATABASE_VERSION = 1;
@@ -277,7 +279,7 @@ function accountKey(userId: string): string {
 }
 
 async function readLegacyDeviceId(): Promise<string | null> {
-  const result = await extensionApi.storage.local.get(LOCAL_DEVICE_ID_KEY);
+  const result = await boundedRead(extensionApi.storage.local.get(LOCAL_DEVICE_ID_KEY));
   const value: unknown = result[LOCAL_DEVICE_ID_KEY];
   return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -325,15 +327,26 @@ function bytesToBinary(bytes: Uint8Array): string {
   return result;
 }
 
-async function readKeyRecord(key: string): Promise<unknown> {
-  const database = await openDatabase();
-  try {
-    return await requestResult(
-      database.transaction(KEY_STORE, "readonly").objectStore(KEY_STORE).get(key),
-    );
-  } finally {
-    database.close();
-  }
+function readKeyRecord(key: string): Promise<unknown> {
+  // Expire inside the serialized operation, so a silent request cannot hold the
+  // identity queue. Only a read-only transaction may be abandoned.
+  return withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, async (wait) => {
+    const database = await openDatabase(wait);
+    let transaction: IDBTransaction | undefined;
+    try {
+      transaction = database.transaction(KEY_STORE, "readonly");
+      return await wait(requestResult<unknown>(transaction.objectStore(KEY_STORE).get(key)));
+    } catch (error) {
+      try {
+        transaction?.abort();
+      } catch {
+        // A failed request may already have ended the transaction.
+      }
+      throw error;
+    } finally {
+      database.close();
+    }
+  });
 }
 
 async function mutateKeyRecord<T>(
@@ -419,8 +432,8 @@ async function migrateLegacyRecord(key: string, deviceId: string): Promise<boole
   }
 }
 
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+async function openDatabase(wait: WaitForRead = boundedRead): Promise<IDBDatabase> {
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(KEY_STORE)) {
@@ -429,8 +442,22 @@ function openDatabase(): Promise<IDBDatabase> {
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(new Error("device_identity_storage_unavailable"));
-    request.onblocked = () => reject(new Error("device_identity_storage_blocked"));
+    request.onblocked = () => {
+      request.onsuccess = () => request.result.close();
+      reject(new Error("device_identity_storage_blocked"));
+    };
   });
+  try {
+    return await wait(opening);
+  } catch (error) {
+    // IndexedDB cannot cancel an open request. Close a late connection before
+    // starting any transaction. Writes already started are always awaited.
+    void opening.then(
+      (late) => late.close(),
+      () => undefined,
+    );
+    throw error;
+  }
 }
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {

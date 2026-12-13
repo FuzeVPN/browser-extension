@@ -7,6 +7,8 @@ import { DiagnosticService } from "../../src/core/diagnostics/service";
 import type { DiagnosticAccount } from "../../src/core/diagnostics/delivery";
 import type { DiagnosticReadModel } from "../../src/core/diagnostics/collector";
 import type {
+  DiagnosticRequest,
+  DiagnosticResponse,
   DiagnosticUiState,
   DiagnosticWorkerRequest,
 } from "../../src/core/shared/diagnostics-ui";
@@ -22,7 +24,7 @@ const source = readFileSync(
   "utf8",
 );
 const ast = ts.createSourceFile("diagnostics.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set(["render", "selected", "date"]);
+const functionNames = new Set(["render", "selected", "date", "command", "schedulePoll"]);
 const declarations = ast.statements
   .filter(ts.isFunctionDeclaration)
   .filter((node) => functionNames.has(node.name?.text ?? ""))
@@ -46,6 +48,8 @@ interface PageOption {
 }
 
 interface PageNode {
+  ownerDocument: { body: object; activeElement: object };
+  focus(): void;
   hidden: boolean;
   disabled: boolean;
   checked: boolean;
@@ -59,16 +63,51 @@ interface PageNode {
   setAttribute(name: string, value: string): void;
 }
 
+interface PageActions {
+  render(): void;
+  command(request: Extract<DiagnosticRequest, { type: "diagnostics_set_auto" }>): Promise<void>;
+}
+
+function isPageContext(context: object): context is PageActions {
+  return (
+    "render" in context &&
+    typeof context.render === "function" &&
+    "command" in context &&
+    typeof context.command === "function"
+  );
+}
+
 /** The production render of the page over a document reduced to the fields it writes. */
 function page(send: (request: DiagnosticWorkerRequest) => Promise<unknown>) {
+  const body: object = {};
+  const document = {
+    body,
+    activeElement: body,
+    documentElement: { lang: "", dir: "" },
+    title: "",
+    visibilityState: "visible",
+    querySelectorAll: () => [],
+  };
   const nodes = new Map<string, PageNode>();
   const node = (id: string): PageNode => {
     const existing = nodes.get(id);
     if (existing) return existing;
     const attributes = new Map<string, string>();
+    let disabled = false;
     const created: PageNode = {
+      ownerDocument: document,
+      focus() {
+        if (!disabled) document.activeElement = this;
+      },
       hidden: false,
-      disabled: false,
+      get disabled() {
+        return disabled;
+      },
+      set disabled(value: boolean) {
+        disabled = value;
+        // Same loss of focus as the popup's keyboard tests model.
+        if (value && document.activeElement === this) document.activeElement = document.body;
+      },
       checked: false,
       indeterminate: false,
       value: "",
@@ -100,7 +139,10 @@ function page(send: (request: DiagnosticWorkerRequest) => Promise<unknown>) {
     message: (key: string, _substitutions?: string[]) => key,
     configureLegalLinks: () => undefined,
     languageDirection: () => "ltr",
-    document: { documentElement: { lang: "", dir: "" }, title: "", querySelectorAll: () => [] },
+    document,
+    clearTimeout,
+    setTimeout,
+    poll: undefined,
     element: node,
     elements: {
       auto: node("autoReporting"),
@@ -127,7 +169,8 @@ function page(send: (request: DiagnosticWorkerRequest) => Promise<unknown>) {
     },
   };
   runInNewContext(executable, context);
-  const render = (context as unknown as { render(): void }).render;
+  if (!isPageContext(context)) throw new Error("missing_page_actions");
+  const { render } = context;
   return {
     client,
     context,
@@ -325,6 +368,7 @@ describe("the diagnostics page feedback when a command cannot be completed", () 
   it("does not ask to reload the extension when a live worker refuses the command", async () => {
     const f = await worker();
     const opened = f.open();
+    expect(await opened.client.request({ type: "diagnostics_state" })).toMatchObject({ ok: true });
     const prepared = await opened.client.request({ type: "diagnostics_run" });
     expect(prepared).toMatchObject({ ok: true, state: { reports: [{ status: "ready" }] } });
     expect(opened.shown()).toEqual({ banner: null, reloadOffered: false, commandsEnabled: true });
@@ -442,4 +486,119 @@ describe("diagnostics page announcements and report selection", () => {
       );
     }
   });
+});
+
+it("OK AC1 La page ne déclare ni liste vide ni déconnexion avant la première réponse valide", async () => {
+  try {
+    const f = await worker();
+    // Prepare a real report from a separate view. The page under test has no state yet.
+    const preparer = f.open().client;
+    expect(await preparer.request({ type: "diagnostics_state" })).toMatchObject({ ok: true });
+    const created = await preparer.request({ type: "diagnostics_run" });
+    if (!created?.reportId) throw new Error("missing_fixture_report");
+    expect(created.ok).toBe(true);
+    const initial = f.service.state();
+    expect(initial.signedIn).toBe(true);
+    expect(initial.reports).toHaveLength(1);
+    let unavailable = true;
+    const p = page(async (request) => {
+      if (unavailable) throw new Error("worker unavailable");
+      return f.service.handle(request);
+    });
+    await p.client.request({ type: "diagnostics_state" });
+    expect(p.shown()).toMatchObject({ banner: "diagnosticsUnavailable", reloadOffered: true });
+    expect(p.client.state).toBeNull();
+    expect
+      .soft(p.node("emptyReports").hidden, "Un rapport existe sans que sa liste ait pu être lue")
+      .toBe(true);
+    expect
+      .soft(p.node("accountRequired").hidden, "Le service n’a confirmé aucune déconnexion")
+      .toBe(true);
+    const auto = p.node("autoReporting");
+    const description = auto.getAttribute("aria-describedby") ?? "";
+    expect.soft(description.split(/\s+/)).not.toContain("accountRequired");
+    expect
+      .soft(
+        auto.indeterminate || auto.hidden,
+        "Le choix inconnu ne doit pas être présenté comme décoché",
+      )
+      .toBe(true);
+    expect(auto.disabled).toBe(true);
+    unavailable = false;
+    await p.client.request({ type: "diagnostics_state" });
+    expect(p.shown().banner).toBe(null);
+    expect(p.node("emptyReports").hidden).toBe(true);
+    expect(p.node("accountRequired").hidden).toBe(true);
+    const recovered = p.client.state;
+    if (!recovered) throw new Error("missing_recovered_state");
+    expect(recovered.reports[0]?.id).toBe(created.reportId);
+    expect(auto.indeterminate).toBe(false);
+    expect(auto.disabled).toBe(false);
+    expect(auto.hidden).toBe(false);
+    p.client.receive({
+      type: "diagnostics_changed",
+      state: {
+        ...recovered,
+        revision: recovered.revision + 1,
+        signedIn: false,
+        autoReporting: false,
+        reports: [],
+      },
+    });
+    p.shown();
+    expect(p.node("emptyReports").hidden).toBe(false);
+    expect(p.node("accountRequired").hidden).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("OK AC4 La page rend le focus à la case après confirmation sauf si l’utilisateur l’a déplacé", async () => {
+  async function checkFocus(moveFocus: boolean) {
+    let answer!: (response: DiagnosticResponse) => void;
+    const pending = new Promise<DiagnosticResponse>((resolve) => {
+      answer = resolve;
+    });
+    const { client, context, shown } = page(() => pending);
+    const state: DiagnosticUiState = {
+      version: 1,
+      workerId: "test",
+      revision: 1,
+      accountEpoch: 1,
+      language: "fr",
+      signedIn: true,
+      autoReporting: true,
+      preparing: false,
+      historyCount: 0,
+      reports: [],
+    };
+    client.receive({ type: "diagnostics_changed", state });
+    shown();
+    const { auto, connectionLog } = context.elements;
+    const { document } = context;
+    expect(auto.checked).toBe(true);
+    expect(auto.disabled).toBe(false);
+    auto.focus();
+    expect(document.activeElement).toBe(auto);
+    auto.checked = false;
+    const command = context.command({ type: "diagnostics_set_auto", enabled: false });
+    expect(auto.disabled).toBe(true);
+    expect(document.activeElement).toBe(document.body);
+    if (moveFocus) {
+      expect(connectionLog.disabled).toBe(false);
+      connectionLog.focus();
+      expect(document.activeElement).toBe(connectionLog);
+    }
+    answer({
+      diagnosticsVersion: 1,
+      ok: true,
+      state: { ...state, revision: 2, accountEpoch: 2, autoReporting: false },
+    });
+    await command;
+    expect(auto.checked).toBe(false);
+    expect(auto.disabled).toBe(false);
+    expect(document.activeElement).toBe(moveFocus ? connectionLog : auto);
+  }
+  await checkFocus(true);
+  await checkFocus(false);
 });

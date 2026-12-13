@@ -10,6 +10,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
+import { assertNoApiRequests } from "../observations.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
@@ -346,9 +347,24 @@ try {
     "HTTP 503 capacity refusal refreshes the catalog, preserves identity and honors Retry-After without creation uncertainty",
   );
 
-  await command(page, { type: "disconnect" });
+  assert.equal((await command(page, { type: "disconnect" })).ok, true);
   mode = "healthy";
+  const beforeRetry = counts().creations;
+  const stopped = await security(page);
+  assert(!stopped.alarms.includes("fuzevpn-proxy-reconnect"));
+  assert(stopped.state.retryNotBefore >= Date.now() + 110_000);
+  assert(stopped.state.retryNotBefore <= Date.now() + 121_000);
+  await command(page, { type: "connect", locationId: france.id });
+  assert.equal(counts().creations, beforeRetry);
+  // A second stop cancels any retry requested by that early click. Wait out
+  // the real server deadline without touching either clock or the stored value.
+  assert.equal((await command(page, { type: "disconnect" })).ok, true);
+  await new Promise((resolve) =>
+    setTimeout(resolve, stopped.state.retryNotBefore - Date.now() + 500),
+  );
+  assert.equal(counts().creations, beforeRetry);
   const connected = await command(page, { type: "connect", locationId: france.id });
+  assert.equal(counts().creations, beforeRetry + 1);
   assert.equal(connected.ok, true);
   assert.equal(connected.snapshot.protected, true);
   mode = "server_full";
@@ -377,11 +393,15 @@ try {
     germany.id,
   );
   const creationsBeforeChangeRestart = counts().creations;
-  const beforeChangeRestart = counts();
+  const beforeChangeRestart = requests.length;
   const restartedChange = await restartWorker(page);
-  // The account requests a restored worker used to make left well within this delay.
+  // Count every method and route intercepted at the API origin, including devices.
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  assert.deepEqual(counts(), beforeChangeRestart);
+  assertNoApiRequests(requests.slice(beforeChangeRestart));
+  assert.notEqual(
+    restartedChange.snapshotVersion.workerId,
+    changed.snapshot.snapshotVersion.workerId,
+  );
   assert.equal(restartedChange.protected, true);
   assert.equal(restartedChange.profile.userId, "capacity-user");
   assert.equal(restartedChange.locationsStatus, "ready");
@@ -390,7 +410,7 @@ try {
     [france.id],
   );
   record(
-    "A worker restarted soon after an account refresh restores the account and its catalogue without any API request",
+    "A fresh worker restores the cached account and catalogue without any API request through 1.5 s after restart",
   );
 
   const technicalHistory = () =>

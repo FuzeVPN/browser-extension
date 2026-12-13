@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — మళ్లీ కనెక్ట్ అవుతోంది"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — డిస్‌కనెక్ట్ చేస్తోంది…"
+  },
   "actionError": {
     "message": "FuzeVPN — మీ శ్రద్ధ అవసరం"
   },
@@ -144,7 +147,7 @@
     "message": "పరికరాలను రిఫ్రెష్ చేయండి"
   },
   "deviceCount": {
-    "message": "పరికరాలు: $1 / $2"
+    "message": "పరికరాలు ($1 / $2)"
   },
   "loadingDevices": {
     "message": "పరికరాలను లోడ్ చేస్తోంది…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "భాషను సేవ్ చేయలేకపోయాము. మీ మునుపటి ఎంపిక అలాగే ఉంచబడింది. మళ్లీ ట్రై చేయండి."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ఈ భాష ఎంపిక సేవ్ అయిందో లేదో నిర్ధారించలేకపోయాము."
+  },
+  "languageLoadError": {
+    "message": "ఈ భాషను లోడ్ చేయలేకపోయాము."
   },
   "publicIp": {
     "message": "పబ్లిక్ IP"

@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Qayta ulanmoqda"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Uzilmoqda…"
+  },
   "actionError": {
     "message": "FuzeVPN — Eʼtibor talab etiladi"
   },
@@ -144,7 +147,7 @@
     "message": "Qurilmalarni yangilash"
   },
   "deviceCount": {
-    "message": "Qurilmalar: $1 / $2"
+    "message": "Qurilmalar ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Qurilmalar yuklanmoqda…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Tilni saqlab boʻlmadi. Avvalgi tanlovingiz saqlanib qoldi. Qayta urinib koʻring."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Bu til tanlovi saqlangan yoki saqlanmaganini tasdiqlab boʻlmadi."
+  },
+  "languageLoadError": {
+    "message": "Bu tilni yuklab boʻlmadi."
   },
   "publicIp": {
     "message": "Ommaviy IP"

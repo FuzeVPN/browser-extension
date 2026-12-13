@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Verbindung wird wiederhergestellt"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Verbindung wird getrennt…"
+  },
   "actionError": {
     "message": "FuzeVPN — Handlung erforderlich"
   },
@@ -144,7 +147,7 @@
     "message": "Geräte aktualisieren"
   },
   "deviceCount": {
-    "message": "$1 / $2 Geräte"
+    "message": "Geräte ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Geräte werden geladen…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Die Sprache konnte nicht gespeichert werden. Deine vorherige Auswahl bleibt erhalten. Versuche es erneut."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Es konnte nicht bestätigt werden, ob die Sprachauswahl gespeichert wurde."
+  },
+  "languageLoadError": {
+    "message": "Diese Sprache konnte nicht geladen werden."
   },
   "publicIp": {
     "message": "Öffentliche IP"

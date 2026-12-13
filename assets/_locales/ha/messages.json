@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Ana sake haɗawa"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Ana cire haɗi…"
+  },
   "actionError": {
     "message": "FuzeVPN — Ana buƙatar kulawa"
   },
@@ -144,7 +147,7 @@
     "message": "Sabunta na'urori"
   },
   "deviceCount": {
-    "message": "Na'urori $1 / $2"
+    "message": "Na'urori ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Ana loda na'urori…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Ba a iya ajiye harshen ba. An riƙe zaɓinka na baya. Sake gwadawa."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "An kasa tabbatar da ko an adana zaɓin harshe."
+  },
+  "languageLoadError": {
+    "message": "An kasa loda wannan harshe."
   },
   "publicIp": {
     "message": "IP na jama'a"

@@ -5,7 +5,11 @@ import { runInNewContext } from "node:vm";
 import { popupDom } from "./popup-dom";
 import ts from "typescript";
 import type { Device, Location } from "../../src/core/api/types";
-import type { ExtensionRequest } from "../../src/core/shared/messages";
+import {
+  requiresAccountContext,
+  type ExtensionRequest,
+  type ExtensionResponse,
+} from "../../src/core/shared/messages";
 import type { SiteExclusion, SiteExclusionsState } from "../../src/core/shared/site-exclusions";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
 import { deviceDisplayNames } from "../../src/ui/popup/device-accessible-name";
@@ -27,6 +31,7 @@ interface Subject {
   deviceRefusals: Map<string, { transport: boolean; code: string }>;
   exclusionRequestFailed: boolean;
   elements: { locationDialog: { open: boolean } };
+  request(message: ExtensionRequest): Promise<ExtensionResponse>;
   render(value: unknown, confirmed?: boolean): boolean;
   selectLocation(locationId: string): void;
   deleteDevice(deviceId: string, deletionKey: string, remove: object): Promise<void>;
@@ -104,6 +109,7 @@ function state(revision = 1, patch: Partial<AppSnapshot> = {}): AppSnapshot {
     locationsStatus: "ready",
     selectedLocationId: PARIS.id,
     devices: [CURRENT, REMOTE],
+    deviceLimit: 2,
     currentDeviceId: CURRENT.deviceId,
     effectiveLanguage: "fr",
     languagePreference: "fr",
@@ -154,6 +160,7 @@ function setup() {
     expandedLocationCities: new Set<string>(),
     snapshotOrder: order,
     popupSnapshot,
+    requiresAccountContext,
     EMPTY_SNAPSHOT,
     exclusionRetry,
     deviceDisplayNames,
@@ -324,4 +331,60 @@ describe("an exclusion change whose reply is lost", () => {
       flaggedAsFailed: false,
     });
   });
+});
+
+it("OK EX3 - un réglage simultané ne laisse pas d’alerte pour une liste confirmée", async () => {
+  function openView() {
+    const h = setup();
+    h.subject.snapshot.accountContext = "same-view";
+    return h;
+  }
+  const view = (revision: number) =>
+    state(revision, {
+      accountContext: "same-view",
+      siteExclusions: APPLIED,
+    });
+
+  // Témoin négatif. Un ajout refusé et absent de la liste reste signalé.
+  const refused = openView();
+  const denied = refused.subject.updateSiteExclusions(true, [ENTRY]);
+  refused.pending[0]!.resolve({
+    ok: false,
+    commandError: "storage_unavailable",
+    snapshot: state(2, { accountContext: "same-view" }),
+  });
+  expect(await denied).toBe(false);
+  expect(refused.subject.snapshot.siteExclusions.saved.entries).toEqual([]);
+  expect(refused.subject.exclusionRequestFailed).toBe(true);
+
+  // Témoin positif. Un ajout confirmé seul ne réclame jamais une seconde écriture.
+  const alone = openView();
+  const simple = alone.subject.updateSiteExclusions(true, [ENTRY]);
+  alone.pending[0]!.resolve({ ok: true, snapshot: view(2) });
+  expect(await simple).toBe(true);
+  expect(alone.subject.exclusionRequestFailed).toBe(false);
+  expect(alone.sent()).toEqual(["update_site_exclusions"]);
+
+  // Même compte, même worker. Le retour aux réglages permet une deuxième action.
+  const { subject, pending, sent } = openView();
+  const update = subject.updateSiteExclusions(true, [ENTRY]);
+  const preferences = {
+    ...subject.snapshot.securityPreferences,
+    killSwitchEnabled: !subject.snapshot.securityPreferences.killSwitchEnabled,
+  };
+  const setting = subject.request({ type: "update_security_preferences", ...preferences });
+  expect(sent()).toEqual(["update_site_exclusions", "update_security_preferences"]);
+  expect(subject.render(view(2), true)).toBe(true);
+  pending[0]!.resolve({ ok: true, snapshot: view(3) });
+  await update;
+  pending[1]!.resolve({ ok: true, snapshot: { ...view(4), securityPreferences: preferences } });
+  expect(await setting).toMatchObject({ ok: true });
+  expect(subject.render({ ...view(5), securityPreferences: preferences }, true)).toBe(true);
+  expect(subject.snapshot.siteExclusions).toEqual(APPLIED);
+  expect(subject.snapshot.securityPreferences).toEqual(preferences);
+  expect(subject.communicationFailed).toBe(false);
+  expect(sent().filter((type) => type === "update_site_exclusions")).toHaveLength(1);
+  // La décision interne peut être remplacée. L’utilisateur ne doit pas voir une
+  // erreur persistante ni devoir cliquer sur Réessayer pour faire disparaître celle-ci.
+  expect(subject.exclusionRequestFailed).toBe(false);
 });

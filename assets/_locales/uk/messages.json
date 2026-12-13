@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Повторне підключення"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Відключення…"
+  },
   "actionError": {
     "message": "FuzeVPN — Потрібна увага"
   },
@@ -144,7 +147,7 @@
     "message": "Оновити пристрої"
   },
   "deviceCount": {
-    "message": "$1 / $2 пристроїв"
+    "message": "Пристрої ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Завантаження пристроїв…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Не вдалося зберегти мову. Ваш попередній вибір зберігається. Спробуйте знову."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Не вдалося підтвердити, чи збережено вибір цієї мови."
+  },
+  "languageLoadError": {
+    "message": "Не вдалося завантажити цю мову."
   },
   "publicIp": {
     "message": "Публічний IP"

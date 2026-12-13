@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "./config";
+
 export type WaitForRead = <T>(read: Promise<T>) => Promise<T>;
+
+/** Bound one local read. Apply its result only after this promise fulfills. */
+export function boundedRead<T>(read: Promise<T>): Promise<T> {
+  return withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) => wait(read));
+}
 
 /**
  * All native reads in a decision share one timer. Race each read, so an answer which

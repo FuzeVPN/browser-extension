@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.7**.
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.8**.
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -17,6 +17,16 @@ Authentication opens the FuzeVPN client at **https://app.fuzevpn.com/extension/c
 Chrome and Edge use the same compiled files except `manifest.json`. Their public manifest keys are distinct. Firefox retains its native background, proxy, authentication and Mozilla consent integration.
 
 See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
+
+## What changed in 1.1.8
+
+- **Signing out.** Signing out from Settings stops the VPN locally even if an account refresh is in progress. Restarting the background service keeps the VPN off. Choosing Disconnect alone keeps the account signed in.
+- **Locations and retries.** If the browser cannot save a switch between automatic and manual selection, the current connection stays in place. Stopping the VPN cancels automatic reconnection. A server-imposed wait still applies to the next attempt on the same account.
+- **Devices and status.** The popup checks the latest state after a missing reply. An incomplete list cannot confirm a device removal. An expired IP reading disappears without disabling VPN controls.
+- **Diagnostics.** Collection uses the account shown on the page. If a deletion fails and the original draft cannot be identified, the page asks you to choose a report before retrying.
+- **Languages and keyboard navigation.** Locations with the same name have distinct labels. The popup distinguishes a rejected language change from one that has yet to be confirmed.
+
+See the [installation and recovery guide](docs/INSTALLATION.fr.md#utilisation-et-reprise) for instructions in French.
 
 ## What changed in 1.1.7
 
@@ -35,8 +45,12 @@ npm run validate
 ```
 
 Validation builds all three distributions under `dist/chrome`, `dist/edge` and
-`dist/firefox`. To build without running checks, use `npm run build`; individual
+`dist/firefox`. To build without running checks, use `npm run build`. Individual
 targets are available as `build:chrome`, `build:edge` and `build:firefox`.
+
+Run `npm run validate:tests` without a filter to check that each registered
+acceptance test passes exactly once. The [release checks](docs/TESTING.md#release-blockers)
+also require a clean candidate commit and a complete native run on all three browsers.
 
 Normal builds use the included graphics and a single lockfile. They do not need
 production credentials or a personal browser profile.

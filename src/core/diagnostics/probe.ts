@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { NetworkObserver } from "../background/network-observer";
+import { NetworkObserver, type NetworkCooldowns } from "../background/network-observer";
 import { EMPTY_NETWORK_OBSERVATION, type NetworkObservation } from "../shared/network";
 import type { AppSnapshot } from "../shared/state";
 
@@ -9,6 +9,7 @@ interface DiagnosticProbeOptions {
   verifyRoute(mode: "direct" | "vpn"): Promise<boolean>;
   fetch?: typeof fetch;
   now?: () => number;
+  cooldowns?: NetworkCooldowns;
 }
 
 /** A manual diagnostic gets its own observation, with no business-state publication.
@@ -34,5 +35,9 @@ export async function readDiagnosticProbe(
     onChanged: () => undefined,
   });
   await observer.refresh();
-  return result.routeUnverified ? { ...EMPTY_NETWORK_OBSERVATION } : observer.getState();
+  const observation = observer.getState();
+  // A probe deferred by the provider's cooldown is reported as skipped.
+  return result.routeUnverified || observation.checkedAt === null
+    ? { ...EMPTY_NETWORK_OBSERVATION }
+    : observation;
 }

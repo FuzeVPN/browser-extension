@@ -19,13 +19,17 @@ The publication checks inspect the public files, Git history and release invento
 
 `npm run validate` runs Prettier, TypeScript, ESLint and Vitest, builds all three
 targets, audits the distributions and checks Firefox with Mozilla's `addons-linter`.
+TypeScript checks both platform aliases, including the shared worker with each adapter.
 Chrome and Edge must match byte for byte outside `manifest.json`.
 `--verify-only` independently reconstructs all targets in memory and compares them
 with `dist/` without launching a browser.
 
 Use `npm run validate:tests` for a unit run with recorded inputs and results. Its
 `run.json` must show success, stable inputs, a zero exit code and no unhandled errors.
-A targeted run helps diagnose a failure. Repeat the unfiltered run after fixing it.
+The full run also matches every named acceptance test in the
+[stability register](../scripts/stability.json) to exactly one passing result. A
+missing, skipped or duplicate test fails the run. The nine tooling items have separate
+checks in the browser, packaging and TypeScript suites. A targeted run helps diagnose a failure. Repeat the unfiltered run after fixing it.
 On a busy machine, run unit and native suites separately to avoid contention.
 
 ## Native browser checks
@@ -52,6 +56,11 @@ The last two commands run selected suites. For each full Chromium run, check
 `summary.json` for `completeMatrix`, `success` and `inputFilesStable`. Each suite must
 complete with a readable report, at least one check and no failures or page errors.
 
+The blocked-state language check moves the fixture's automatic retry alarm beyond
+the screenshot window. It verifies the alarm stays unchanged while switching all
+70 languages and clears after an explicit retry. The API assertion still covers all
+requests except the existing ad blocking read when opening Settings.
+
 ## Firefox native prerequisites
 
 Qualification runs on Windows and requires Firefox 160.0.1, geckodriver 0.37.1,
@@ -76,7 +85,9 @@ The wrapper runs all four modes in order, clearing inherited `FIREFOX_*_ONLY` an
 report success, an unchanged distribution and at least the following number of
 distinct named checks, all passing.
 
-- `web-auth-only` requires 17 checks for sign-in and PKCE callbacks.
+- `web-auth-only` requires 18 checks, including sign-in, PKCE callbacks and a click
+  on Sign out in Settings. Verify that restarting the event page leaves protection
+  off without creating another session. Chromium exercises this in `logout-contracts`.
 - `consent-only` requires 12 checks for native diagnostic permission and consent.
 - `proxy-conflict-only` requires 8 checks for competing browser settings.
 - `full` requires 72 checks for network behavior, restoration and the UI.
@@ -84,14 +95,21 @@ distinct named checks, all passing.
 The full report must also include all eight [restoration checks](../tests/browser/firefox/qualification.mjs).
 They cover requests from an open page, a request that wakes the event page,
 three cached-location cases with delayed API responses, disconnected browsing,
-a missing selection and a location retry. Extra checks cannot replace a missing case.
+a missing selection and a location retry. The waking request case checks a fresh cache.
+In the delayed cases the fixture deliberately ages the cache and records when the
+request arrived, the popup observation during the hold and the release of the reply.
+A fast response or a missing request cannot satisfy these cases. Reads and their
+predicates share a 15-second deadline by default. Each Firefox mode has ten minutes.
 
 ## Release qualification
 
 From a clean checkout of the candidate commit with all three distributions built,
 run `npm run validate:browser -- --qualify`. The runner checks the release inventory,
 executes the complete browser sequence and requires exactly one fresh report per
-Firefox mode matching the candidate distribution. It verifies the commit and
+Firefox mode matching the candidate distribution. Each Chromium target requires one
+complete matrix. The verifier compares the source and build inventories, manifest
+and worker hashes, every suite execution and its own report. It counts checks from
+the reports. It verifies the commit and
 source and distribution hashes again before writing `qualification.json`. Match
 this evidence to the exact candidate before publication. A successful CI build
 alone does not qualify a commit.
@@ -100,6 +118,15 @@ For packaging, run `npm run package` followed by `npm run verify:sources`. The
 second command installs dependencies from the extracted source archive and compares
 the three rebuilt distributions byte for byte. The publication tests cover stale
 builds, incomplete archives, concurrent packagers and recovery after interruption.
+
+### Release blockers
+
+Keep one record per baseline and finding in `scripts/stability.json`. The status
+`corrected` refers to implementation. It does not replace passing evidence or a
+review. Reopen a finding when its acceptance test or an equivalent path fails.
+The qualification command rejects open or deferred P1 and P2 items before starting
+the browsers. Record optional follow-ups separately. Retain the full passing unit
+report, independent review and native evidence for the same candidate before release.
 
 ## Limits of the evidence
 
@@ -150,7 +177,8 @@ primary and an IPv6 response. Between Firefox fallback cases, wait for the direc
 measurement after each deliberate disconnect. Count all requests from before the
 next connection attempt. Each fallback case must show one primary request and one
 fallback request, both on the VPN route. If both providers fail, the VPN and its
-controls remain usable. Recovery must not create another VPN session.
+controls remain usable. Check session attempts and creations before, during and
+after the failure. Recovery must not create another VPN session.
 
 ## Connection progress and local failure journal
 
@@ -218,9 +246,11 @@ npm run validate:tests -- latent-popup-communication-retry.test.ts latent-diagno
 - Simulate delayed storage reads, unavailable consent and a refused history
   purge. History and drafts must stay with their owner. A stale page cannot clear
   another account's history. A failed purge remains visible and can be retried.
-- Refuse deletion with two drafts present. Check that the original draft returns
-  to the selection, that an automatic read preserves the failure message and that
-  retrying deletes only the intended draft. Reopen the page to verify persistence.
+- Refuse deletion with two drafts present. If the owner is confirmed and the
+  original draft is still listed, check that it is selected again. Otherwise
+  require an explicit choice, even if a later read restores the draft. Check
+  that an automatic read preserves the error and a retry deletes only the
+  intended draft. Reopen the page to verify persistence.
 - Block a translation request while switching accounts. The previous account must
   disappear immediately. If sign-in would disconnect the VPN, a click during
   translation must not authorize it. Require a fresh click after the requested
@@ -309,7 +339,12 @@ midway, a guard which no longer reads as open, an explicit disconnection, and a 
 restoration of the same worker. The Chromium adapter tests cover the attestation itself,
 which reads only and refuses any rule which differs.
 
-The native `capacity-integration` suite stops the worker over a live connection, lets
+The native `capacity-integration` suite exercises an HTTP 503 with a 120-second
+`Retry-After`. An explicit stop cancels the reconnect alarm. An early click must
+create no session. The fixture waits for the actual deadline without changing
+the clock, then checks that the next click creates exactly one session.
+
+The same suite stops the worker over a live connection, lets
 an ordinary page send a request every ten milliseconds for a second and a half, and
 requires that none fails. Firefox attests in the same way; its native suite stops the
 event page under an open page which keeps sending requests, and requires that every one
@@ -333,8 +368,10 @@ refresh and a connection, which read the API whatever the age, a restored protec
 connection, and the record itself: named by a digest, never returned to another account,
 removed at logout, ignored when unreadable or invalid.
 
-These tests use fakes of the browser and of the API. No native suite measures the
-requests a real worker makes when the browser restarts it.
+The unit tests use simulated browser services. The Chromium wake-up case also
+records all intercepted API routes from the restart through the observation window
+and the following 1.5 seconds. Firefox checks the disconnected case for 12 seconds.
+These observations cover the measured windows only.
 
 ## Development dependency audit
 

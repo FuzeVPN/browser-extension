@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ProxySession } from "../api/types";
+import { boundedRead } from "../shared/read-deadline";
 import type { PendingProxyRevocation, ProxyCleanupStorage } from "../storage/proxy-cleanup-storage";
 
 /** Survives worker/browser shutdown and explicit account logout without retaining secrets. */
@@ -20,7 +21,7 @@ export class ProxyCleanupLedger {
   initialize(): Promise<void> {
     this.clockAnchor ??= { wall: this.now(), elapsed: this.elapsed() };
     this.initialization ??= (async () => {
-      this.sessions = (await this.storage?.read()) ?? [];
+      this.sessions = this.storage ? await boundedRead(this.storage.read()) : [];
       this.readable = true;
     })().catch((error: unknown) => {
       this.initialization = null;

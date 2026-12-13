@@ -19,6 +19,8 @@ import { withReadDeadline } from "../../src/core/shared/read-deadline";
 
 interface Subject {
   busy: boolean;
+  selectedId: string | null;
+  selectReport(id: string): void;
   content: DiagnosticReport | null;
   exportingConnectionLog: boolean;
   localFailure: string | null;
@@ -221,6 +223,11 @@ describe("the diagnostics page while a command is refused", () => {
       f.refusal.resolve({ ...reply(), reportId: REPORT_ID });
       await running;
       await vi.advanceTimersByTimeAsync(0);
+      expect(f.send).toHaveBeenNthCalledWith(1, {
+        type: "diagnostics_run",
+        workerId: initial.workerId,
+        accountEpoch: initial.accountEpoch,
+      });
       expect(f.send.mock.calls.map(([r]) => r.type)).toEqual([
         "diagnostics_run",
         "diagnostics_report",
@@ -281,13 +288,26 @@ describe("the diagnostics page while a command is refused", () => {
       if (broadcastFirst) {
         f.client.receive({ type: "diagnostics_changed", state: after });
         await vi.advanceTimersByTimeAsync(0);
+        expect(f.subject.busy).toBe(true);
+        expect(f.subject.selectedId).toBe(second);
+        expect(f.subject.content?.report_id).toBe(second);
       }
       f.refusal.resolve({ ...reply("storage_unavailable"), state: after });
       await deletion;
+      expect(f.subject.busy).toBe(false);
+      expect(f.client.error).toBe("storage_unavailable");
+      expect(f.subject.selectedId).toBe("");
+      expect(f.subject.content).toBeNull();
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(f.subject.content?.report_id).toBe(second);
       expect(f.send).toHaveBeenLastCalledWith({ type: "diagnostics_state" });
       expect(f.client.error).toBe("storage_unavailable");
+      expect(f.subject.selectedId).toBe("");
+      expect(f.subject.content).toBeNull();
+      // The next report only becomes actionable after an explicit selection.
+      f.subject.selectReport(second);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.subject.selectedId).toBe(second);
+      expect(f.subject.content?.report_id).toBe(second);
     },
   );
 

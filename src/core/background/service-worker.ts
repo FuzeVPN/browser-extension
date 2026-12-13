@@ -19,7 +19,7 @@ import {
   STARTUP_PREFLIGHT_TIMEOUT_MS,
   SITE_URLS,
 } from "../shared/config";
-import { withReadDeadline } from "../shared/read-deadline";
+import { boundedRead, withReadDeadline } from "../shared/read-deadline";
 import { ExtensionStorageService } from "../storage/storage";
 import { ExtensionAccountSessionStorage } from "../storage/account-session-storage";
 import { AccountSessions, RenewingApi } from "./account-sessions";
@@ -33,7 +33,7 @@ import { ExtensionSecurityStorage } from "../storage/security-storage";
 
 import { LanguageController } from "./language-controller";
 import { ExtensionLanguageStorage } from "../storage/language-storage";
-import { NetworkObserver } from "./network-observer";
+import { NetworkCooldowns, NetworkObserver } from "./network-observer";
 import { PreferenceOwner, preferenceMark, preferenceOwnerDigest } from "./preference-owner";
 import { VpnAddressBook } from "./vpn-addresses";
 import { LocationPreferences } from "./location-preferences";
@@ -184,10 +184,10 @@ const controller = new AppController({
     if (diagnosticObserver.current) diagnosticObserver.current.syncAccount(true);
     else connectionJournal.clear();
   },
-  resolveAutomaticLocation: async (catalog) => {
+  resolveAutomaticLocation: async (catalog, requestedMode) => {
     await locations.initialize();
     const preferences = locations.getState(catalog);
-    return preferences.automatic ? preferences.recommendedLocationId : undefined;
+    return (requestedMode ?? preferences.automatic) ? preferences.recommendedLocationId : undefined;
   },
 });
 new PlatformRouteGuard({
@@ -207,14 +207,26 @@ const vpnAddresses = new VpnAddressBook({
     },
   },
 });
+const NETWORK_COOLDOWNS_KEY = "fuzevpnNetworkCooldowns";
+const networkCooldowns = new NetworkCooldowns({
+  async read() {
+    return (await extensionApi.storage.session.get(NETWORK_COOLDOWNS_KEY))[NETWORK_COOLDOWNS_KEY];
+  },
+  async write(value) {
+    await extensionApi.storage.session.set({ [NETWORK_COOLDOWNS_KEY]: value });
+  },
+});
 const network = new NetworkObserver({
   getSnapshot: () => controller.getSnapshot(),
   verifyRoute: verifyObservationRoute,
+  cooldowns: networkCooldowns,
   useFallback: true,
   recall: (locationId) => vpnAddresses.recall(locationId),
   onChanged: () => {
-    locations.recordObservation(network.getState());
-    vpnAddresses.record(network.getState());
+    const observation = network.getState();
+    locations.recordObservation(observation);
+    // A provider cooldown alone does not invalidate a remembered VPN address.
+    if (observation.checkedAt !== null) vpnAddresses.record(observation);
     queuePublication();
   },
 });
@@ -324,6 +336,7 @@ const diagnostics = new DiagnosticService({
     readDiagnosticProbe({
       getSnapshot: () => controller.getSnapshot(),
       verifyRoute: verifyDiagnosticRoute,
+      cooldowns: networkCooldowns,
     }),
   language: () => language.getState().effectiveLanguage,
   version: () => extensionApi.runtime.getManifest().version,
@@ -401,24 +414,26 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
         superseded: true,
         snapshot: localizedSnapshot(),
       } satisfies ExtensionResponse);
-    void controller.ready().then(reject, reject);
+    // A restart may first hear from an older popup. Resolve the new worker's
+    // selected location before returning the view for a fresh, explicit click.
+    void Promise.allSettled([controller.ready(), locations.initialize()]).then(reject);
     return true;
   }
   if (message.type === "logout") diagnostics.syncAccount(true);
   const recordConnection = connectionJournal.capture();
-  traceConnectionCommand(message, "start", recordConnection);
+  const finishTrace = beginConnectionCommand(message, recordConnection);
   const diagnosticStarted = Date.now();
   const recordDiagnostic = diagnostics.capture(message.type);
   void handleMessage(message, recordConnection)
     .then((result) => {
-      traceConnectionCommand(message, "end", recordConnection, result);
+      finishTrace?.(result);
       if (message.type !== "get_snapshot" && message.type !== "set_language_preference")
         recordDiagnostic(result, Date.now() - diagnosticStarted);
       sendResponse({ ...result, snapshot: localizedSnapshot() } satisfies ExtensionResponse);
     })
     .catch((error: unknown) => {
       const result = messageFailure(error);
-      traceConnectionCommand(message, "end", recordConnection, result);
+      finishTrace?.(result);
       if (message.type !== "get_snapshot" && message.type !== "set_language_preference")
         recordDiagnostic(result, Date.now() - diagnosticStarted);
       sendResponse({
@@ -545,6 +560,9 @@ function noteWorkerActivity(): void {
  * worker, and one which lasts is recorded once.
  */
 function recordStartup(result: CommandResult, elapsed: number): void {
+  // The result belongs to the account and history established by this start-up,
+  // even when a purge or account change overtakes the storage of its outcome.
+  const record = diagnostics.capture("initialize", { at: Date.now(), tick: performance.now() });
   let outcome: string;
   try {
     const snapshot = controller.getSnapshot();
@@ -564,8 +582,7 @@ function recordStartup(result: CommandResult, elapsed: number): void {
       if (!news) return;
       // History is kept from here on, starting from the state this start-up left.
       noteWorkerActivity();
-      // Recorded for the account which the start-up has just established.
-      diagnostics.record("initialize", result, elapsed);
+      record(result, elapsed);
     })
     .catch(() => undefined);
 }
@@ -673,6 +690,9 @@ async function handleMessage(
       break;
     case "refresh_network":
       loadVpnAddresses();
+      // The first popup read may have failed. Recover on its normal polling cycle
+      // without delaying a response or blocking the stop command.
+      if (!locations.available) void locations.initialize().then(queuePublication, () => undefined);
       await controller.ready();
       network.observe(controller.getSnapshot());
       network.remind();
@@ -724,12 +744,12 @@ async function handleMessage(
       await prepareLocationAction(intent, recordConnection);
       if (!isCurrentView(message)) return { ok: false, superseded: true };
       const snapshot = controller.getSnapshot();
-      if (snapshot.protected) {
-        await locations.setAutomatic(true, () => isCurrentView(message));
-        assertLocationIntent(intent);
-        if (!isCurrentView(message)) return { ok: false, superseded: true };
-        return controller.connect(null, recordConnection);
-      }
+      if (snapshot.protected)
+        return locations.withStagedMode(
+          true,
+          () => intent === locationIntent && isCurrentView(message),
+          () => controller.connect(null, recordConnection),
+        );
       const recommended = locations.getState(snapshot.locations).recommendedLocationId;
       if (!recommended) {
         recordConnection({
@@ -750,19 +770,31 @@ async function handleMessage(
       assertAvailableLocation(message.locationId, recordConnection);
       return controller.selectLocation(message.locationId, recordConnection, false);
     case "connect": {
+      const expectedMode =
+        message.automatic ?? locations.getState(controller.getSnapshot().locations).automatic;
       await prepareLocationAction(intent, recordConnection);
       if (!isCurrentView(message)) return { ok: false, superseded: true };
       const state = locations.getState(controller.getSnapshot().locations);
+      // Older popups supplied only the displayed ID. If it no longer agrees with
+      // Auto, refresh their view instead of substituting an unseen recommendation.
+      if (
+        state.automatic !== expectedMode ||
+        (message.automatic === undefined &&
+          state.automatic &&
+          message.locationId !== state.recommendedLocationId)
+      )
+        return { ok: false, superseded: true };
       return controller.connect(state.automatic ? null : message.locationId, recordConnection);
     }
     case "change_location":
       await prepareLocationAction(intent, recordConnection);
       if (!isCurrentView(message)) return { ok: false, superseded: true };
       assertAvailableLocation(message.locationId, recordConnection);
-      await locations.setAutomatic(false, () => isCurrentView(message));
-      assertLocationIntent(intent);
-      if (!isCurrentView(message)) return { ok: false, superseded: true };
-      return controller.changeLocation(message.locationId, recordConnection);
+      return locations.withStagedMode(
+        false,
+        () => intent === locationIntent && isCurrentView(message),
+        () => controller.changeLocation(message.locationId, recordConnection),
+      );
     case "disconnect":
       return controller.disconnect();
     case "retry_connection":
@@ -869,12 +901,15 @@ function recordConnectionEvent(event: ConnectionTrace): void {
   }
 }
 
-function traceConnectionCommand(
+function commandOutcome(result: CommandResult): NonNullable<ConnectionTrace["outcome"]> {
+  if (result.superseded) return "superseded";
+  return result.ok ? "success" : "failure";
+}
+
+function beginConnectionCommand(
   message: ExtensionRequest,
-  phase: "start" | "end",
   recordConnection: (event: ConnectionTrace) => void,
-  result?: CommandResult,
-): void {
+): ((result: CommandResult) => void) | undefined {
   const action = message.type;
   if (
     action !== "connect" &&
@@ -887,25 +922,36 @@ function traceConnectionCommand(
     action !== "refresh_locations"
   )
     return;
-  const snapshot = controller.getSnapshot();
-  recordConnection({
-    event: "command",
-    phase,
-    action,
-    status: snapshot.status,
-    error: result?.commandError ?? null,
-    count: snapshot.locations.length,
-    selectedPresent: snapshot.locations.some(
-      (location) => location.id === snapshot.selectedLocationId,
-    ),
-    ...("locationId" in message
-      ? {
-          requestedPresent: snapshot.locations.some(
-            (location) => location.id === message.locationId,
-          ),
-        }
-      : {}),
-  });
+  const commandId = connectionJournal.nextCommandId();
+  let finished = false;
+  const trace = (result?: CommandResult) => {
+    // A response failure after completion must not give this command a second outcome.
+    if (finished) return;
+    finished = result !== undefined;
+    const snapshot = controller.getSnapshot();
+    recordConnection({
+      event: "command",
+      commandId,
+      phase: result ? "end" : "start",
+      ...(result ? { outcome: commandOutcome(result) } : {}),
+      action,
+      status: snapshot.status,
+      error: result?.commandError ?? null,
+      count: snapshot.locations.length,
+      selectedPresent: snapshot.locations.some(
+        (location) => location.id === snapshot.selectedLocationId,
+      ),
+      ...("locationId" in message
+        ? {
+            requestedPresent: snapshot.locations.some(
+              (location) => location.id === message.locationId,
+            ),
+          }
+        : {}),
+    });
+  };
+  trace();
+  return trace;
 }
 
 function localizedSnapshot(): AppSnapshot {
@@ -928,9 +974,12 @@ function localizedSnapshot(): AppSnapshot {
               ? { recoveryNotice: snapshot.siteExclusions.recoveryNotice }
               : {}),
           },
-    locationPreferences: ready
-      ? locations.getState(snapshot.locations)
-      : EMPTY_SNAPSHOT.locationPreferences,
+    locationPreferences:
+      ready && locations.available
+        ? locations.getState(snapshot.locations)
+        : snapshot.profile
+          ? { ...EMPTY_SNAPSHOT.locationPreferences, unavailable: true }
+          : EMPTY_SNAPSHOT.locationPreferences,
   };
 }
 
@@ -1074,15 +1123,13 @@ function queuePublication(): void {
       while (publicationRequested) {
         publicationRequested = false;
         await initializeLanguageForPublication();
-        const localized = localizedSnapshot();
-        await updateAction(localized);
         const message: StateChangedMessage = {
           type: "state_changed",
-          // Action APIs may finish after a newer command response. Capture the
-          // current state here; the version also orders independently delivered messages.
           snapshot: localizedSnapshot(),
         };
-        await extensionApi.runtime.sendMessage(message).catch(() => undefined);
+        updateAction(message.snapshot);
+        // A page may never answer. Allow the next revision through even then.
+        await boundedRead(extensionApi.runtime.sendMessage(message)).catch(() => undefined);
         diagnostics.syncAccount();
       }
     } finally {
@@ -1153,40 +1200,60 @@ async function verifyObservationRoute(mode: "direct" | "vpn"): Promise<boolean> 
 }
 
 /**
- * What this worker last gave the toolbar button, which the browser keeps. Most
- * publications change neither its icon nor its title: the button is given only what
- * changes. An update which the browser refused is not remembered, and is made again.
+ * Each toolbar field advances independently of other fields and of page broadcasts.
+ * Skip duplicate writes, including pending ones. A late native write may have
+ * replaced a more recent one, so reapply the current value when that happens.
  */
-const shownAction: { icon?: string; title?: string; badgeCleared?: true } = {};
-
-async function updateAction(snapshot: AppSnapshot): Promise<void> {
-  const visual = statusVisual(snapshot.status);
-  const title = language.message(visual.titleKey);
-  const updates: Promise<unknown>[] = [];
-  if (shownAction.icon !== visual.icon)
-    updates.push(
-      updateActionIcon(visual.icon).then(() => {
-        shownAction.icon = visual.icon;
-      }),
+function toolbarField(write: (value: string, current: () => boolean) => Promise<boolean>) {
+  let latest: string;
+  let issued: { value: string } | undefined;
+  const update = (value: string): void => {
+    if (issued?.value === value) return;
+    latest = value;
+    const request = { value };
+    issued = request;
+    void write(value, () => issued === request).then(
+      (applied) => {
+        if (!applied || value === latest) return;
+        issued = undefined;
+        update(latest);
+      },
+      () => {
+        // A refused write can be retried on the next publication.
+        if (issued === request) issued = undefined;
+      },
     );
-  // The compact state indicator is part of the local icon. Clear Chrome's
-  // own badge because its fixed size obscures most of a 16 px brand mark.
-  if (!shownAction.badgeCleared)
-    updates.push(
-      extensionApi.action.setBadgeText({ text: "" }).then(() => {
-        shownAction.badgeCleared = true;
-      }),
-    );
-  if (shownAction.title !== title)
-    updates.push(
-      extensionApi.action.setTitle({ title }).then(() => {
-        shownAction.title = title;
-      }),
-    );
-  await Promise.allSettled(updates);
+  };
+  return update;
 }
 
-async function updateActionIcon(name: string): Promise<void> {
+const showIcon = toolbarField(updateActionIcon);
+const showTitle = toolbarField(async (title) => {
+  await extensionApi.action.setTitle({ title });
+  return true;
+});
+
+// The status indicator is built into the local icon. Chrome's own badge
+// obscures most of the 16 px mark, so only ever request its removal.
+let badgeClearRequested = false;
+async function clearBadge(): Promise<void> {
+  if (badgeClearRequested) return;
+  badgeClearRequested = true;
+  try {
+    await extensionApi.action.setBadgeText({ text: "" });
+  } catch {
+    badgeClearRequested = false;
+  }
+}
+
+function updateAction(snapshot: AppSnapshot): void {
+  const visual = statusVisual(snapshot.status);
+  showIcon(visual.icon);
+  void clearBadge();
+  showTitle(language.message(visual.titleKey));
+}
+
+async function updateActionIcon(name: string, current: () => boolean): Promise<boolean> {
   const imageData: Record<number, ImageData> = {};
   for (const size of [16, 32]) {
     const cacheKey = `${name}-${String(size)}`;
@@ -1194,10 +1261,12 @@ async function updateActionIcon(name: string): Promise<void> {
     if (!icon) {
       icon = await loadActionIcon(name, size);
       actionIconCache.set(cacheKey, icon);
+      if (!current()) return false;
     }
     imageData[size] = icon;
   }
   await extensionApi.action.setIcon({ imageData });
+  return true;
 }
 
 async function loadActionIcon(name: string, size: number): Promise<ImageData> {
@@ -1223,7 +1292,8 @@ function statusVisual(status: MachineState): {
   titleKey: string;
 } {
   if (status === "connected") return { icon: "connected", titleKey: "actionConnected" };
-  if (status === "connecting" || status === "refreshing" || status === "disconnecting")
+  if (status === "disconnecting") return { icon: "reconnecting", titleKey: "actionDisconnecting" };
+  if (status === "connecting" || status === "refreshing")
     return { icon: "reconnecting", titleKey: "actionReconnecting" };
   if (status === "error") return { icon: "error", titleKey: "actionError" };
   if (status === "blocked") return { icon: "error", titleKey: "actionBlocked" };

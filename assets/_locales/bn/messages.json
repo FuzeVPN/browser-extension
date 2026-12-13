@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — আবার কানেক্ট করা হচ্ছে"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — ডিসকানেক্ট করা হচ্ছে…"
+  },
   "actionError": {
     "message": "FuzeVPN — মনোযোগ প্রয়োজন"
   },
@@ -144,7 +147,7 @@
     "message": "ডিভাইস রিফ্রেশ করুন"
   },
   "deviceCount": {
-    "message": "$1 / $2টি ডিভাইস"
+    "message": "ডিভাইস ($1 / $2)"
   },
   "loadingDevices": {
     "message": "ডিভাইস লোড হচ্ছে…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ভাষা সেভ করা যায়নি। আপনার আগের পছন্দ রাখা হয়েছে। আবার চেষ্টা করুন।"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ভাষা নির্বাচন সংরক্ষিত হয়েছে কি না তা নিশ্চিত করা যায়নি।"
+  },
+  "languageLoadError": {
+    "message": "এই ভাষা লোড করা যায়নি।"
   },
   "publicIp": {
     "message": "পাবলিক IP"

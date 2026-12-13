@@ -113,11 +113,10 @@ async function fixture() {
   const service = new DiagnosticService(dependencies);
   await service.initialize();
   await service.delivery.pump();
-  const bind = (request: Record<string, unknown>) => ({
-    ...request,
-    workerId: service.state().workerId,
-    accountEpoch: service.state().accountEpoch,
-  });
+  const bind = (request: Record<string, unknown>) => {
+    const { workerId, accountEpoch } = service.state();
+    return { ...request, workerId, accountEpoch };
+  };
   const boundary = async (kind: "aba" | "clear-history") => {
     if (kind === "clear-history") {
       expect(await service.handle(bind({ type: "diagnostics_clear_history" }))).toMatchObject({
@@ -142,7 +141,7 @@ async function fixture() {
     await flush();
   };
   const prepareSend = async () => {
-    const prepared = await service.handle({ type: "diagnostics_run" });
+    const prepared = await service.handle(bind({ type: "diagnostics_run" }));
     expect(prepared.ok).toBe(true);
     return {
       ...bind({ type: "diagnostics_send" }),

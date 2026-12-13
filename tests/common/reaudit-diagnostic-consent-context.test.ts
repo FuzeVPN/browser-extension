@@ -130,8 +130,12 @@ describe("diagnostic consent is bound to its originating worker and account", ()
   ])("rejects an absent or malformed wire context %j", async (context) => {
     const f = await fixture();
     const request = { type: "diagnostics_set_auto", enabled: true, ...context };
+    const run = { type: "diagnostics_run", ...context };
     expect(isDiagnosticRequest(request)).toBe(false);
     expect(await f.service.handle(request)).toMatchObject({ ok: false, error: "invalid_report" });
+    expect(isDiagnosticRequest(run)).toBe(false);
+    expect(await f.service.handle(run)).toMatchObject({ ok: false, error: "invalid_report" });
+    expect(f.service.state().reports).toEqual([]);
     expect(f.service.state().autoReporting).toBe(false);
     expect(f.fetcher).not.toHaveBeenCalled();
   });
@@ -197,18 +201,40 @@ describe("diagnostic consent is bound to its originating worker and account", ()
   it("rejects an old worker context even when the restarted worker has the same account epoch", async () => {
     const f = await fixture();
     const request = f.bind({ type: "diagnostics_set_auto", enabled: true });
+    const run = f.bind({ type: "diagnostics_run" });
     const restarted = f.restart();
     await restarted.initialize();
     expect(restarted.state().accountEpoch).toBe(request.accountEpoch);
     expect(restarted.state().workerId).not.toBe(request.workerId);
     expect(await restarted.handle(request)).toMatchObject({ ok: false, error: "invalid_report" });
+    expect(await restarted.handle(run)).toMatchObject({ ok: false, error: "invalid_report" });
+    expect(restarted.state().reports).toEqual([]);
     expect(restarted.state().autoReporting).toBe(false);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("rejects a run from a stale page even after returning to the same account", async () => {
+    const f = await fixture();
+    const initial = f.client.state!;
+    f.switchAccount("owner-b");
+    f.switchAccount("owner-a", 3);
+    expect(f.service.state().accountEpoch).not.toBe(initial.accountEpoch);
+    expect(await f.client.request({ type: "diagnostics_run" })).toMatchObject({
+      ok: false,
+      error: "invalid_report",
+    });
+    expect(f.send).toHaveBeenCalledExactlyOnceWith({
+      type: "diagnostics_run",
+      workerId: initial.workerId,
+      accountEpoch: initial.accountEpoch,
+    });
+    expect(f.service.state().reports).toEqual([]);
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 
   it("rejects manual send with an old context even after returning to the report's owner", async () => {
     const f = await fixture();
-    const prepared = await f.service.handle({ type: "diagnostics_run" });
+    const prepared = await f.service.handle(f.bind({ type: "diagnostics_run" }));
     expect(prepared.ok).toBe(true);
     const request = f.bind({
       type: "diagnostics_send",
@@ -239,6 +265,8 @@ describe("diagnostic consent is bound to its originating worker and account", ()
       ),
     ).toBeNull();
     expect(prompt).not.toHaveBeenCalled();
+    expect(await f.client.request({ type: "diagnostics_run" })).toBeNull();
+    expect(f.client.error).toBe("invalid_report");
     expect(f.send).not.toHaveBeenCalled();
     expect(f.client.available).toBe(true);
     expect(await f.client.request({ type: "diagnostics_state" })).toMatchObject({ ok: true });

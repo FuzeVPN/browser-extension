@@ -131,6 +131,7 @@ class TextElement {
   dir = "";
   type = "";
   disabled = false;
+  isConnected = false;
   dataset: Record<string, string> = {};
   children: TextElement[] = [];
   attributes = new Map<string, string>();
@@ -154,6 +155,11 @@ class TextElement {
 
   append(...children: TextElement[]) {
     this.children.push(...children);
+  }
+
+  setConnected(connected: boolean) {
+    this.isConnected = connected;
+    for (const child of this.children) child.setConnected(connected);
   }
 
   setAttribute(name: string, value: string) {
@@ -206,6 +212,7 @@ async function popup(language: Language, devices: Device[], status: AppSnapshot[
     deviceList: new TextElement("section"),
     // The list is rendered for its dialog, which is open.
     devicesDialog: { open: true },
+    confirmationDialog: { open: false },
   };
   const context = {
     elements,
@@ -229,7 +236,9 @@ async function popup(language: Language, devices: Device[], status: AppSnapshot[
     request: vi.fn(async (_message: unknown) => ({ superseded: true })),
     document: { createElement: (tag: string) => new TextElement(tag) },
     replaceListChildren: (list: TextElement, children: TextElement[]) => {
+      for (const row of list.children) row.setConnected(false);
       list.children = children;
+      for (const row of children) row.setConnected(true);
     },
   };
   runInNewContext(executable, Object.assign(context, popupDom));

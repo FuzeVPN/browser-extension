@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — ხელახლა დაკავშირება"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — გათიშვა…"
+  },
   "actionError": {
     "message": "FuzeVPN — საჭიროა ყურადღება"
   },
@@ -144,7 +147,7 @@
     "message": "მოწყობილობების განახლება"
   },
   "deviceCount": {
-    "message": "მოწყობილობები: $1 / $2"
+    "message": "მოწყობილობები ($1 / $2)"
   },
   "loadingDevices": {
     "message": "მოწყობილობები იტვირთება…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ენის შენახვა ვერ მოხერხდა. თქვენი წინა არჩევანი შენარჩუნებულია. სცადეთ ხელახლა."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ვერ დადასტურდა, შეინახა თუ არა არჩეული ენა."
+  },
+  "languageLoadError": {
+    "message": "ამ ენის ჩატვირთვა ვერ მოხერხდა."
   },
   "publicIp": {
     "message": "საჯარო IP"

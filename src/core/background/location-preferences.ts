@@ -20,6 +20,8 @@ interface StoredLocationPreferences {
   favoriteIds: string[];
   recentIds: string[];
   automatic: boolean;
+  /** While changing a live connection, the previous mode remains authoritative. */
+  previousAutomatic?: boolean;
   /** Names the reset which last emptied these preferences: it is not done a second time. */
   reset?: string;
 }
@@ -36,6 +38,7 @@ interface LocationPreferencesOptions {
 interface LocationMeasurement {
   latencyMs: number;
   checkedAt: number;
+  expiresAt: number;
 }
 
 /** Profile-local preferences; network samples remain in memory and never include an IP. */
@@ -46,7 +49,9 @@ export class LocationPreferences {
     automatic: false,
   };
   private initialization: Promise<void> | null = null;
+  private loaded = false;
   private changes: Promise<void> = Promise.resolve();
+  private stagedMode: symbol | null = null;
   private readonly measurements = new Map<string, LocationMeasurement>();
   private readonly now: () => number;
 
@@ -54,11 +59,16 @@ export class LocationPreferences {
     this.now = options.now ?? Date.now;
   }
 
+  get available(): boolean {
+    return this.loaded;
+  }
+
   initialize(): Promise<void> {
     this.initialization ??= this.options.storage
       .read()
       .then((value) => {
         const next = sanitizePreferences(value);
+        this.loaded = true;
         if (samePreferences(next, this.state)) return;
         this.state = next;
         this.options.onChanged();
@@ -66,6 +76,7 @@ export class LocationPreferences {
       .catch((error: unknown) => {
         // A failed read must not replace existing preferences with empty defaults.
         this.initialization = null;
+        this.loaded = false;
         throw error;
       });
     return this.initialization;
@@ -76,17 +87,12 @@ export class LocationPreferences {
     const favoriteIds = this.state.favoriteIds.filter((id) => activeIds.has(id));
     const unavailableFavoriteIds = this.state.favoriteIds.filter((id) => !activeIds.has(id));
     const recentIds = this.state.recentIds.filter((id) => activeIds.has(id));
-    const now = this.now();
+    this.pruneMeasurements(this.now(), performance.now());
     let measuredLocationId: string | null = null;
     let bestLatency = Number.POSITIVE_INFINITY;
     for (const location of locations) {
       const sample = this.measurements.get(location.id);
-      if (
-        sample &&
-        sample.checkedAt <= now &&
-        now - sample.checkedAt < MEASUREMENT_TTL_MS &&
-        sample.latencyMs < bestLatency
-      ) {
+      if (sample && sample.latencyMs < bestLatency) {
         measuredLocationId = location.id;
         bestLatency = sample.latencyMs;
       }
@@ -126,7 +132,61 @@ export class LocationPreferences {
   }
 
   /**
-   * Serialize the disconnected selection with favourites, recents and account resets.
+   * Prepare a mode change before requesting another session. A rejected write leaves
+   * the live connection alone. A restart during the request reads the previous mode
+   * until select() commits the new mode and target together.
+   */
+  async withStagedMode<T>(
+    automatic: boolean,
+    current: () => boolean,
+    proceed: () => Promise<T>,
+  ): Promise<T> {
+    const marker = Symbol();
+    const stage = this.changes.then(async () => {
+      await this.initialize();
+      if (!current()) throw new Error("location_selection_superseded");
+      const previous = this.state;
+      if (previous.automatic === automatic) return;
+      try {
+        await this.options.storage.write({
+          ...previous,
+          automatic,
+          previousAutomatic: previous.automatic,
+        });
+      } catch {
+        throw new Error("storage_unavailable");
+      }
+      this.stagedMode = marker;
+      return previous;
+    });
+    this.changes = stage.then(
+      () => undefined,
+      () => undefined,
+    );
+    const previous = await stage;
+    try {
+      if (!current()) throw new Error("location_selection_superseded");
+      return await proceed();
+    } finally {
+      // Never hold the preference queue during a network operation or an explicit
+      // stop. A newer write, including a favourite or reset, owns its own record.
+      if (previous && this.stagedMode === marker && this.state !== previous) {
+        this.stagedMode = null;
+      } else if (previous && this.stagedMode === marker) {
+        this.changes = this.changes
+          .then(async () => {
+            if (this.stagedMode !== marker) return;
+            this.stagedMode = null;
+            if (this.state === previous) await this.options.storage.write(previous);
+          })
+          .catch(() => undefined);
+        await this.changes;
+      }
+    }
+  }
+
+  /**
+   * Serialize the selection with favourites, recents and account resets.
    * Even an unchanged mode can have a new target. The controller publishes the pair.
    */
   select(
@@ -175,6 +235,9 @@ export class LocationPreferences {
 
   recordObservation(observation: NetworkObservation): void {
     const { status, mode, locationId, latencyMs, checkedAt } = observation;
+    const now = this.now();
+    const elapsed = performance.now();
+    this.pruneMeasurements(now, elapsed);
     if (
       status !== "ready" ||
       mode !== "vpn" ||
@@ -185,14 +248,31 @@ export class LocationPreferences {
       checkedAt === null ||
       !Number.isSafeInteger(checkedAt) ||
       checkedAt <= 0 ||
-      checkedAt > this.now() ||
-      this.now() - checkedAt >= MEASUREMENT_TTL_MS
+      checkedAt > now ||
+      now - checkedAt >= MEASUREMENT_TTL_MS
     )
       return;
     const previous = this.measurements.get(locationId);
     if (previous && previous.checkedAt >= checkedAt) return;
-    this.measurements.set(locationId, { latencyMs, checkedAt });
+    this.measurements.set(locationId, {
+      latencyMs,
+      checkedAt,
+      expiresAt: elapsed + MEASUREMENT_TTL_MS - (now - checkedAt),
+    });
     this.options.onChanged();
+  }
+
+  // Drop future samples permanently, including their duplicate guard. A small clock
+  // correction which leaves a sample in the past cannot extend its elapsed lifetime.
+  private pruneMeasurements(now: number, elapsed: number): void {
+    for (const [id, sample] of this.measurements) {
+      if (
+        sample.checkedAt > now ||
+        now - sample.checkedAt >= MEASUREMENT_TTL_MS ||
+        elapsed >= sample.expiresAt
+      )
+        this.measurements.delete(id);
+    }
   }
 
   private update(
@@ -221,10 +301,11 @@ const RESET_TOKEN = /^[0-9a-f-]{36}$/;
 
 function sanitizePreferences(value: unknown): StoredLocationPreferences {
   const reset = ownValue(value, "reset");
+  const previous = ownValue(value, "previousAutomatic");
   return {
     favoriteIds: sanitizeIds(ownValue(value, "favoriteIds"), MAX_FAVORITES),
     recentIds: sanitizeIds(ownValue(value, "recentIds"), MAX_RECENT),
-    automatic: ownValue(value, "automatic") === true,
+    automatic: typeof previous === "boolean" ? previous : ownValue(value, "automatic") === true,
     ...(typeof reset === "string" && RESET_TOKEN.test(reset) ? { reset } : {}),
   };
 }

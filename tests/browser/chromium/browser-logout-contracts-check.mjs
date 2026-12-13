@@ -113,7 +113,11 @@ async function login(page) {
   await page.locator("#loginView").waitFor({ state: "visible" });
   await page.locator("#loginButton").click();
   await page.locator("#mainView").waitFor({ state: "visible" });
-  const current = await snapshot(page);
+  const current = await waitForRead(
+    () => snapshot(page),
+    (s) => s.profile && !s.webLoginPending && s.status === "disconnected",
+    { message: "Initial sign-in has not finished" },
+  );
   assert.notEqual(current.profile, null);
   assert.equal(current.logoutOutcome, null);
 }
@@ -200,6 +204,9 @@ try {
   });
   await context.route(/^https:\/\/api(?:64)?\.ipify\.org\//, (route) =>
     reply(route, 200, { ip: "203.0.113.8" }),
+  );
+  await context.route("https://ipv4.icanhazip.com/**", (route) =>
+    route.fulfill({ status: 200, contentType: "text/plain", body: "203.0.113.8" }),
   );
   await context.route("https://api.fuzevpn.com/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -336,7 +343,7 @@ try {
           }),
       );
       throw new Error(
-        `Connect completed before the held synthetic POST: ${result.commandError ?? result.snapshot.error ?? result.ok}`,
+        `Connect completed before the held synthetic POST: ${result.commandError ?? result.snapshot.error ?? result.ok}, superseded=${!!result.superseded}, status=${result.snapshot.status}`,
       );
     }),
   ]);
@@ -706,6 +713,39 @@ try {
   );
   await command(page, { type: "logout" });
   await waitLocalLogout(page);
+
+  // Exercise the real popup path. Sending logout directly keeps the panel closed
+  // and used to miss the automatic read of the outgoing account's settings.
+  await login(page);
+  await connect(page);
+  const creationsBeforeClick = order.filter((event) => event === "creation_requested").length;
+  await page.locator("#settingsButton").click();
+  await page.locator('#adBlockingEnabled[aria-busy="false"]').waitFor({ state: "attached" });
+  await page.locator("#logoutButton").click();
+  await waitLocalLogout(page);
+  const signedOut = await waitForRead(
+    () => snapshot(page),
+    (s) => s.logoutOutcome?.apiSession === "confirmed",
+    { message: "Settings logout did not complete" },
+  );
+  const assertStopped = (state) => {
+    assert.equal(state.profile, null);
+    assert.equal(state.status, "logged_out");
+    assert.equal(state.protectionRequested, false);
+    assert.equal(state.protected, false);
+    assert.equal(state.trafficBlocked, false);
+  };
+  assertStopped(signedOut);
+  await page.locator("#recoveryPanel").waitFor({ state: "hidden" });
+  await page.screenshot({ path: join(output, "settings-logout.png"), fullPage: true });
+  const restoredAfterClick = await restartWorker();
+  assert.notEqual(restoredAfterClick.snapshotVersion.workerId, signedOut.snapshotVersion.workerId);
+  assertStopped(restoredAfterClick);
+  assert.equal(
+    order.filter((event) => event === "creation_requested").length,
+    creationsBeforeClick,
+  );
+  record("Settings logout clears protection before and after worker restart");
 
   assert.equal(report.pageErrors.length, 0);
   report.result = "PASS";

@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { LocationPreferences } from "../../src/core/background/location-preferences";
 import type { Location } from "../../src/core/api/types";
 import type { NetworkObservation } from "../../src/core/shared/network";
+import { EMPTY_SNAPSHOT } from "../../src/core/shared/state";
+import { displayedLocation } from "../../src/ui/popup/location-state";
 
 const LOCATIONS: Location[] = ["fr", "de", "nl", "uk", "es", "it"].map((id) => ({
   id,
@@ -170,6 +172,26 @@ describe("location preferences", () => {
     await restored.setFavorite("de", false);
     expect(restored.getState(LOCATIONS).favoriteIds).toEqual([]);
   });
+
+  it.each([true, false])(
+    "retains the committed mode (%s) when a worker restarts during a live selection",
+    async (automatic) => {
+      const previous = { automatic, favoriteIds: ["fr"], recentIds: ["de"] };
+      const f = setup(previous);
+      await f.preferences.withStagedMode(
+        !automatic,
+        () => true,
+        async () => {
+          expect(f.stored()).toMatchObject({ automatic: !automatic, previousAutomatic: automatic });
+          const restarted = f.restart();
+          await restarted.initialize();
+          expect(restarted.getState(LOCATIONS)).toMatchObject(previous);
+          expect(f.preferences.getState(LOCATIONS)).toMatchObject(previous);
+        },
+      );
+      expect(f.stored()).toEqual(previous);
+    },
+  );
 
   it("serializes concurrent changes without overwriting favorites, automatic mode or recents", async () => {
     const f = setup();
@@ -362,4 +384,49 @@ describe("location preferences", () => {
       recentIds: ["de"],
     });
   });
+});
+
+it("OK IP1 la latence récente remplace celle datée dans le futur et expire après dix minutes", async () => {
+  const run = async (beforeCorrection: boolean) => {
+    const f = setup({ automatic: true, favoriteIds: [], recentIds: [] });
+    const p = f.preferences;
+    await p.initialize();
+    f.advance(8_000_000);
+    await p.recordConnected("de");
+    if (beforeCorrection) p.recordObservation(f.sample("de", 60));
+    f.advance(-7_200_000);
+    f.advance(35_000);
+    p.recordObservation(f.sample("de", 20));
+    f.advance(1_000);
+    await p.recordConnected("fr");
+    p.recordObservation(f.sample("fr", 200));
+    const show = () => {
+      const locationPreferences = p.getState(LOCATIONS);
+      expect(locationPreferences.automatic).toBe(true);
+      expect(locationPreferences.recentIds[0]).toBe("fr");
+      const shown = displayedLocation({
+        ...EMPTY_SNAPSHOT,
+        status: "disconnected",
+        locations: LOCATIONS,
+        locationPreferences,
+      })?.id;
+      expect(shown).toBe(locationPreferences.recommendedLocationId);
+      return shown;
+    };
+    const afterCorrection = show();
+    f.advance(600_000);
+    const afterExpiry = show();
+    f.advance(7_200_000 - 600_000 - 36_000 + 1);
+    p.recordObservation(f.sample("fr", 110));
+    const afterRecovery = show();
+    return [afterCorrection, afterExpiry, afterRecovery];
+  };
+  // DE gagne à 20 ms, puis le dernier lieu FR prend le relais à expiration.
+  // Lorsque l’heure rattrape le premier échantillon, seule la nouvelle mesure de FR est valide.
+  const reference = await run(false);
+  expect(reference).toEqual(["de", "fr", "fr"]);
+  expect(
+    await run(true),
+    "Une mesure devenue future ne doit plus influencer le classement",
+  ).toEqual(reference);
 });

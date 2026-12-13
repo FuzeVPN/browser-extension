@@ -69,6 +69,7 @@ describe("renewal deadlines across worker restarts", () => {
         securityStorage: h.securityStorage,
         alarms: new ExtensionAlarmService(),
         now: () => now,
+        monotonicNow: () => now - NOW,
         onStateChanged: () => {},
       });
     return { h, restart, session };

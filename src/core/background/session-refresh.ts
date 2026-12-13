@@ -59,13 +59,19 @@ export class ExtensionAlarmService implements AlarmService {
   }
 }
 
+export class AlarmNotScheduledError extends Error {
+  constructor(readonly alarmName: string) {
+    super("alarm_not_scheduled");
+  }
+}
+
 async function createVerifiedAlarm(name: string, when: number): Promise<void> {
   // Chrome 108–110 returns void from create(); get() already supports promises.
   // scheduledTime remains the requested deadline even when Chrome fires late.
   await extensionApi.alarms.create(name, { when });
   const alarm = await extensionApi.alarms.get(name);
   if (alarm?.name !== name || alarm.scheduledTime !== when) {
-    throw new Error("alarm_not_scheduled");
+    throw new AlarmNotScheduledError(name);
   }
 }
 

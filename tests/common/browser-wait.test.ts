@@ -2,6 +2,7 @@
 
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
+import { EventEmitter } from "node:events";
 
 interface BrowserWaitModule {
   waitForRead<T>(
@@ -9,12 +10,29 @@ interface BrowserWaitModule {
     matches: (value: T) => boolean | Promise<boolean>,
     options?: { timeoutMs?: number; intervalMs?: number; message?: string },
   ): Promise<T>;
+  waitForFirefox<T>(
+    read: () => Promise<T>,
+    matches: (value: T) => boolean | Promise<boolean>,
+    label: string,
+    timeout?: number,
+  ): Promise<T>;
 }
 
 const moduleUrl = pathToFileURL(
   resolve(import.meta.dirname, "../../scripts/browser-wait.mjs"),
 ).href;
-const { waitForRead } = (await import(moduleUrl)) as BrowserWaitModule;
+const { waitForRead, waitForFirefox } = (await import(moduleUrl)) as BrowserWaitModule;
+const qualificationUrl = pathToFileURL(
+  resolve(import.meta.dirname, "../browser/firefox/qualification.mjs"),
+).href;
+const { waitForFirefoxExit } = (await import(qualificationUrl)) as {
+  waitForFirefoxExit: (
+    child: EventEmitter,
+    mode: string,
+    terminate: (child: EventEmitter) => void,
+    timeout?: number,
+  ) => Promise<number | null>;
+};
 
 describe("asynchronous browser state polling", () => {
   beforeEach(() => vi.useFakeTimers());
@@ -63,5 +81,61 @@ describe("asynchronous browser state polling", () => {
     await failure;
     expect(read).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["read", "predicate"])("bounds an unresolved Firefox %s", async (step) => {
+    const pending = new Promise<boolean>(() => undefined);
+    const operation = waitForFirefox(
+      async () => (step === "read" ? pending : true),
+      () => (step === "predicate" ? pending : true),
+      "popup",
+      20,
+    );
+    const failure = expect(operation).rejects.toThrow("Firefox timed out after 20 ms: popup");
+    await vi.advanceTimersByTimeAsync(20);
+    await failure;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["read", "predicate"])("rejects a matching but late Firefox %s", async (step) => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const operation = waitForFirefox(
+        async () => {
+          if (step === "read") clock.mockReturnValue(19000);
+          return true;
+        },
+        () => {
+          if (step === "predicate") clock.mockReturnValue(19000);
+          return true;
+        },
+        "popup",
+      );
+      await expect(operation).rejects.toThrow("Firefox timed out after 15000 ms: popup");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("terminates a stalled Firefox suite and rejects even if termination reports success", async () => {
+    const child = new EventEmitter();
+    const terminate = vi.fn(() => child.emit("close", 0));
+    const operation = waitForFirefoxExit(child, "full", terminate, 100);
+    const failure = expect(operation).rejects.toThrow("Firefox full exceeded 100 ms");
+    await vi.advanceTimersByTimeAsync(100);
+    await failure;
+    expect(terminate).toHaveBeenCalledWith(child);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears the Firefox watchdog and preserves an early child exit status", async () => {
+    const child = new EventEmitter();
+    const terminate = vi.fn();
+    const operation = waitForFirefoxExit(child, "full", terminate, 100);
+    child.emit("close", 2);
+    await expect(operation).resolves.toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(terminate).not.toHaveBeenCalled();
   });
 });

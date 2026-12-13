@@ -1,0 +1,879 @@
+[
+  {
+    "baseline": "1.1.7",
+    "id": "DM3",
+    "group": 1,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DM3 une déconnexion VPN concurrente laisse la fermeture du compte retirer le profil de la vue"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DM4",
+    "group": 1,
+    "priority": "P1",
+    "status": "corrected",
+    "tests": [
+      "OK DM4 refreshAdBlocking pendant la fermeture du compte laisse le navigateur débloqué après redémarrage",
+      "OK DM4 refreshAccount pendant la fermeture du compte laisse le navigateur débloqué après redémarrage",
+      "OK DM4 refreshDevices pendant la fermeture du compte laisse le navigateur débloqué après redémarrage",
+      "OK DM4 refreshLocations pendant la fermeture du compte laisse le navigateur débloqué après redémarrage",
+      "OK DM4 un refus tardif du profil pendant l’arrêt retire le compte sans réarmer le blocage"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DM6",
+    "group": 1,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DM6 une panne temporaire de alarms laisse le nettoyage sans compte reprendre au démarrage suivant",
+      "OK DM6 une panne temporaire de transient laisse le nettoyage sans compte reprendre au démarrage suivant",
+      "OK DM6 une panne temporaire de proxy laisse le nettoyage sans compte reprendre au démarrage suivant"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DE1",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DE1 sans autre renouvellement possible le popup reste disponible avant et après redémarrage"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DE3",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DE3 une conversion récupérée à l’alarme donne lieu à une seule reconnexion automatique"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DE5",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK DE5 une lecture de réveil avant les alarmes ne confirme plus la session expirée"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DM1",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DM1 la reconnexion déjà due au réveil aboutit malgré un changement de permissions",
+      "OK DM1 la reconnexion déjà due au réveil aboutit malgré un changement de réglage",
+      "OK DM1 la reconnexion lancée par alarme aboutit malgré un changement de permissions",
+      "OK DM1 la reconnexion lancée par alarme aboutit malgré un changement de réglage"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DM2",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DM2 une expiration consommée pendant la vérification de son alarme donne lieu à une seule relève"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AP1",
+    "group": 3,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK AP1 - la lecture getDeviceId tardive laisse le worker répondre et enregistrer l'arrêt",
+      "OK AP1 - la lecture getRecovery tardive laisse le worker répondre et enregistrer l'arrêt"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DE2",
+    "group": 3,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DE2 la relecture du budget ne retient pas disconnect",
+      "OK DE2 la relecture du budget ne retient pas logout"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DM5",
+    "group": 3,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DM5 la lecture silencieuse readPersisted libère les commandes et son retour tardif respecte l’arrêt",
+      "OK DM5 la lecture silencieuse security libère les commandes et son retour tardif respecte l’arrêt",
+      "OK DM5 la lecture silencieuse cleanup libère les commandes et son retour tardif respecte l’arrêt",
+      "OK DM5 la lecture silencieuse exclusions libère les commandes et son retour tardif respecte l’arrêt",
+      "OK DM5 la lecture silencieuse readTransient libère les commandes et son retour tardif respecte l’arrêt",
+      "OK DM5 la lecture silencieuse verifyReleased libère les commandes et son retour tardif respecte l’arrêt",
+      "OK DM5 la lecture silencieuse getControlLevel libère les commandes et son retour tardif respecte l’arrêt"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "EX1",
+    "group": 3,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK EX1 - l’arrêt aboutit avant le retour de la lecture de contrôle n°1",
+      "OK EX1 - l’arrêt aboutit avant le retour de la lecture de contrôle n°2",
+      "OK EX1 - l’arrêt aboutit avant le retour de la lecture de contrôle n°3"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LI2",
+    "group": 3,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK LI2 le titre en attente laisse passer le changement d’icône et de notification"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "PU3",
+    "group": 3,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK PU3 Après douze états confirmés, la réponse manquante de refresh_account ne verrouille plus le contrôle",
+      "OK PU3 Après douze états confirmés, la réponse manquante de refresh_ad_blocking ne verrouille plus le contrôle",
+      "OK PU3 Après douze états confirmés, la réponse manquante de update_site_exclusions ne verrouille plus le contrôle",
+      "OK PU3 La réouverture du sélecteur permet de redemander le mode automatique"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AC1",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK AC1 La page ne déclare ni liste vide ni déconnexion avant la première réponse valide",
+      "OK AC1 Une lecture de diagnostic impossible ne vaut ni déconnexion ni choix désactivé dans le popup"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "PF1",
+    "group": 4,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK PF1 après un échec puis un succès de getProfile, la carte retrouve le statut déconnecté",
+      "OK PF1 après un échec puis un succès de getDevices, la carte retrouve le statut déconnecté"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "PF2",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK PF2 la reprise prévue du profil aboutit après un changement de réglage",
+      "OK PF2 un refus 429 au nouvel essai ne reste pas attribué au stockage"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "PF3",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK PF3 le premier profil revient sans nouvelle connexion après une panne ponctuelle (écriture)",
+      "OK PF3 le premier profil revient sans nouvelle connexion après une panne ponctuelle (réseau)"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "PU1",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK PU1 La première vue attend le compte puis actualise ses données une fois (favori)",
+      "OK PU1 La première vue attend le compte puis actualise ses données une fois (langue)"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "PU2",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK PU2 Le refus de fermeture reste visible dans les deux ordres de publication",
+      "OK PU2 Le refus de connexion du nouveau service appelle un nouveau clic"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "EX2",
+    "group": 5,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK EX2 - sur firefox avec private windows la désactivation reste accessible sans arrêt manuel",
+      "OK EX2 - sur chromium avec foreign proxy la désactivation reste accessible sans arrêt manuel"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "EX3",
+    "group": 5,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK EX3 - un réglage simultané ne laisse pas d’alerte pour une liste confirmée"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LO1",
+    "group": 5,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK LO1 le refus sur VPN actif conserve le lieu et le mode automatique initial true",
+      "OK LO1 le refus sur VPN actif conserve le lieu et le mode automatique initial false"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LO2",
+    "group": 5,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK LO2 après une lecture refusée aucune connexion ne remplace la cible affichée par une recommandation invisible"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LO3",
+    "group": 5,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK LO3 un changement de lieu refusé avec rate_limited diffère la nouvelle création jusqu’à l’échéance",
+      "OK LO3 un changement de lieu refusé avec capacity_unavailable diffère la nouvelle création jusqu’à l’échéance",
+      "OK LO3 le délai de 180 secondes reçu au changement de lieu suspend aussi le renouvellement dix secondes plus tard"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LO4",
+    "group": 5,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK LO4 la confirmation du mode manuel sur le lieu déjà actif clôt la sélection malgré la réponse perdue",
+      "OK LO4 une nouvelle recommandation automatique confirmée évite l’erreur de communication après perte de la réponse"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LO5",
+    "group": 5,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK LO5 confirmer le lieu de repli le conserve au retour du précédent et un refus garde le dialogue ouvert"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LO6",
+    "group": 5,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK LO6 libérer une place dans les favoris restitue le refus de sélection jusqu’à la réussite du changement"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AC2",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK AC2 Gérer les appareils indique son indisponibilité puis ouvre la liste après reprise"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AC5",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK AC5 Une lecture identique garde le bouton à l’origine de la confirmation et une vraie modification reste visible"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AP2",
+    "group": 6,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK AP2 - une ligne sans date ne fait pas annoncer un quota vide"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AP3",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK AP3 - la réinscription remplace le navigateur supprimé sans attendre une actualisation"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AP4",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK AP4 - le navigateur réinscrit garde son repère après deux suppressions simultanées"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AP5",
+    "group": 6,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK AP5 - une place libre permet de reprendre sans demander une autre suppression (interruption)",
+      "OK AP5 - une place libre permet de reprendre sans demander une autre suppression (suppression externe)",
+      "OK AP5 - une place libre permet de reprendre sans demander une autre suppression (profil corrigé)"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AP6",
+    "group": 6,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK AP6 - la réponse de liste reste utilisable malgré le renouvellement automatique",
+      "OK AP6 - la réponse de suppression reste utilisable malgré le renouvellement automatique"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AS1",
+    "group": 7,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK AS1 réveil — un refus reste visible et la reprise supprime seulement le brouillon voulu",
+      "OK AS1 historique — un refus reste visible et la reprise supprime seulement le brouillon voulu"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AS2",
+    "group": 7,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK AS2 réveil — le rapport unique redevient exportable sans nouvelle publication",
+      "OK AS2 historique — le rapport unique redevient exportable sans nouvelle publication"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AS3",
+    "group": 7,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK AS3 une nouvelle demande d’export acceptée efface son erreur et préserve tout refus indépendant"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AS4",
+    "group": 7,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK AS4 le quota est signalé au premier clic qui réveille le service puis la création reprend après suppression"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DG1",
+    "group": 7,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DG1 la page peut retirer le consentement malgré la lecture suspendue de fuzevpnDiagnosticHistory",
+      "OK DG1 la page peut retirer le consentement malgré la lecture suspendue de fuzevpnDiagnosticDrafts"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DG2",
+    "group": 7,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DG2 la page retrouve le brouillon après un refus transitoire sans nouvelle collecte",
+      "OK DG2 le nettoyage rattrape une lecture refusée à l’échéance sans intervention"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DG3",
+    "group": 7,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK DG3 la suppression durable est confirmée même si la reprogrammation échoue"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DG4",
+    "group": 7,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK DG4 une vue périmée ne lance aucune sonde et ne crée aucun brouillon chez B"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DG5",
+    "group": 7,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DG5 un rapport reçu ne bloque pas la vingtième place de brouillon après reprise",
+      "OK DG5 l’éviction du reçu ne ressuscite pas le rapport envoyé"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DG6",
+    "group": 7,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK DG6 un recul d’une seconde après la création conserve le rapport en session",
+      "OK DG6 un recul pendant la sonde laisse l’identifiant confirmé immédiatement consultable"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "FI1",
+    "group": 8,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK FI1 - une nouvelle demande explicite envoie le brouillon sans redémarrage"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "FI2",
+    "group": 8,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK FI2 - une purge refusée conserve la dernière occasion de remettre le second rapport"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "FI3",
+    "group": 8,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK FI3 - le retrait est sauvegardé avant toute réponse de la permission Firefox"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "FI4",
+    "group": 8,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK FI4 - une lecture initiale refusée préserve le réveil qui permet de livrer le rapport"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "FI5",
+    "group": 8,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK FI5 - les deux rapports progressent avant la confirmation tardive de l'alarme"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "FI6",
+    "group": 8,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK FI6 - un refus de sauvegarde ne raccourcit pas le délai HTTP 429",
+      "OK FI6 - le rapport déclaré expiré en HTTP 404 ne repart pas après un refus de sauvegarde"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DG7",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK DG7 le plafond des favoris préserve les tentatives et laisse passer une vraie panne"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR1",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK JR1 - l’historique accessible est purgé pendant l’attente du journal"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR2",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK JR2 - le compteur expiré ne raccourcit pas le délai de reprise de la purge"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR3",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK JR3 - une actualisation réussie interrompt la série malgré le refus de sa trace"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR4",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK JR4 - après un recul de l’heure et vingt minutes, une nouvelle série commence à un"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR5",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK JR5 - une nouvelle entrée donne une seule publication et conserve la bonne échéance"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR6",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK JR6 - le journal distingue la sélection acceptée de celle que la nouvelle demande a remplacée"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR7",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK JR7 - après un refus isolé de l’alarme, le stockage est purgé sans nouvelle commande"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR8",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK JR8 - le rapport retient l’heure des incidents malgré neuf secondes d’attente"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "JR9",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK JR9 - le bilan antérieur à l’effacement ne repeuple pas le nouvel historique"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "DE4",
+    "group": 10,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK DE4 le recul de l’heure ne prolonge pas les 45 secondes demandées"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "IP1",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IP1 la latence récente remplace celle datée dans le futur et expire après dix minutes"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "IP2",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IP2 un nouveau worker respecte le délai restant des deux fournisseurs et reprend à échéance",
+      "OK IP2 deux diagnostics pendant la pause génèrent leurs rapports sans redemander les fournisseurs"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "IP3",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IP3 le popup retire l’IPv4 préchargée après invalidation par expiration puis affiche la nouvelle mesure",
+      "OK IP3 le popup retire l’IPv4 préchargée après invalidation par recul puis affiche la nouvelle mesure"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "IP4",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IP4 le popup signale la mesure indisponible après les refus du canal (ready) et se rétablit",
+      "OK IP4 le popup signale la mesure indisponible après les refus du canal (checking) et se rétablit"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "PF4",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK PF4 une correction d’heure ne décale pas la reprise du profil après trente secondes écoulées"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "PU4",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK PU4 Le délai de renvoi s’écoule en une minute malgré un recul de l’horloge et la réouverture du popup"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AC3",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK AC3 Les commandes des deux London indiquent leur pays et exposent le nombre de serveurs dans les 70 langues"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AC4",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK AC4 La page rend le focus à la case après confirmation sauf si l’utilisateur l’a déplacé"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AC6",
+    "group": 11,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK AC6 Un serveur sans nom reste identifiable dans une ville à plusieurs serveurs",
+      "OK AC6 Les deux serveurs homonymes et leurs favoris restent identifiables après inversion du catalogue"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LO7",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK LO7 la recherche grecque reconnaît le sigma des préfixes minuscules et majuscules sans confondre les pays"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "TR1",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK TR1 Un choix confirmé ne déclenche pas d’alerte de sauvegarde malgré une panne de catalogue local",
+      "OK TR1 Un choix confirmé ne déclenche pas d’alerte de sauvegarde malgré une panne de réponse perdue"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "TR2",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK TR2 La notice en arabe est lisible avant le retour du stockage et le reste après"]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "TR3",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK TR3 Le décompte en ja indique le temps restant avant la prochaine demande",
+      "OK TR3 Le décompte en ko indique le temps restant avant la prochaine demande",
+      "OK TR3 Le décompte en zh-CN indique le temps restant avant la prochaine demande",
+      "OK TR3 Le décompte en zh-TW indique le temps restant avant la prochaine demande",
+      "OK TR3 Le décompte en th indique le temps restant avant la prochaine demande",
+      "OK TR3 Le décompte en tr indique le temps restant avant la prochaine demande"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "TR4",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK TR4 Le compteur en en conserve les deux nombres et emploie une forme adaptée au plafond de 1",
+      "OK TR4 Le compteur en fr conserve les deux nombres et emploie une forme adaptée au plafond de 1",
+      "OK TR4 Le compteur en ru conserve les deux nombres et emploie une forme adaptée au plafond de 5"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "TR5",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK TR5 Le titre annonce la déconnexion pendant disconnect puis confirme l’arrêt",
+      "OK TR5 Le titre annonce la déconnexion pendant logout puis confirme l’arrêt"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "TR6",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK TR6 L’aide de reprise en ru reste cohérente avec le bouton traduit",
+      "OK TR6 L’aide de reprise en fil reste cohérente avec le bouton traduit"
+    ]
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "AR1",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LI1",
+    "group": 12,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "LI3",
+    "group": 12,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "QU1",
+    "group": 12,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "QU2",
+    "group": 12,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "QU3",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "QU4",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "QU5",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.7",
+    "id": "TS1",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": []
+  }
+]

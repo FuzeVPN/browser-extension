@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Opnieuw verbinden"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Verbinding verbreken…"
+  },
   "actionError": {
     "message": "FuzeVPN — Actie vereist"
   },
@@ -144,7 +147,7 @@
     "message": "Apparaten vernieuwen"
   },
   "deviceCount": {
-    "message": "$1 / $2 apparaten"
+    "message": "Apparaten ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Apparaten laden…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "De taal kon niet worden opgeslagen. Je vorige keuze blijft behouden. Probeer opnieuw."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Het is niet gelukt om te bevestigen of deze taalkeuze is opgeslagen."
+  },
+  "languageLoadError": {
+    "message": "Deze taal kon niet worden geladen."
   },
   "publicIp": {
     "message": "Openbaar IP"

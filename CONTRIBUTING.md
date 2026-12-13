@@ -28,6 +28,7 @@ Before submitting:
 
 ```sh
 npm run validate
+npm run validate:tests
 npm run audit:publication
 node scripts/release-inputs.mjs --check
 npm run audit:dependencies
@@ -39,6 +40,13 @@ or removals, run `node scripts/release-inputs.mjs --write`, review the diff and
 stage `scripts/release-inputs.json` with the change. Editing existing files
 leaves the list of paths unchanged. The dependency audit requires online npm
 access. The last command checks the three distributions built by `validate`.
+
+The unfiltered `validate:tests` run records the inputs and checks each named
+scenario in the [stability register](scripts/stability.json) for exactly one
+passing result. Keep the existing scenario names when adding regression tests.
+When changing a contract, update its assertions and explain the change in the
+pull request. Follow the [release checks](docs/TESTING.md#release-blockers)
+before qualifying a candidate.
 
 Run the relevant native browser suites for changes to routing, authentication,
 permissions or platform adapters. The native runners require the tools described

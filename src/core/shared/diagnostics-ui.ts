@@ -59,6 +59,8 @@ export interface DiagnosticUiState {
   signedIn: boolean;
   autoReporting: boolean;
   autoReportingUnavailable?: boolean;
+  /** The session has not yet returned its drafts. Local exports can still be present. */
+  draftsUnavailable?: boolean;
   preparing: boolean;
   historyCount: number;
   historyClearPending?: boolean;
@@ -76,14 +78,15 @@ export type DiagnosticRequest =
   | { type: "diagnostics_delete"; reportId: string }
   | { type: "diagnostics_clear_history" };
 
-/** Origin of an account-sensitive consent action, checked by the worker at commit. */
+/** Origin of an account-sensitive action, including a signed-out collection. */
 export interface DiagnosticConsentContext {
   workerId: string;
   accountEpoch: number;
 }
 
 interface ContextBoundAction {
-  type: "diagnostics_set_auto" | "diagnostics_send" | "diagnostics_clear_history";
+  type:
+    "diagnostics_set_auto" | "diagnostics_run" | "diagnostics_send" | "diagnostics_clear_history";
 }
 export type DiagnosticWorkerRequest =
   | Exclude<DiagnosticRequest, ContextBoundAction>
@@ -116,8 +119,8 @@ export function isDiagnosticRequest(value: unknown): value is DiagnosticWorkerRe
     candidate.accountEpoch >= 0;
   switch (candidate.type) {
     case "diagnostics_state":
-    case "diagnostics_run":
       return noExtra("type");
+    case "diagnostics_run":
     case "diagnostics_clear_history":
       return noExtra("type", "workerId", "accountEpoch") && hasConsentContext();
     case "diagnostics_set_auto":

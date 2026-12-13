@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — ફરી કનેક્ટ થઈ રહ્યું છે"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — ડિસ્કનેક્ટ થઈ રહ્યું છે…"
+  },
   "actionError": {
     "message": "FuzeVPN — ધ્યાન આપવું જરૂરી"
   },
@@ -144,7 +147,7 @@
     "message": "ડિવાઇસ રિફ્રેશ કરો"
   },
   "deviceCount": {
-    "message": "$1 / $2 ડિવાઇસ"
+    "message": "ડિવાઇસ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "ડિવાઇસ લોડ થઈ રહ્યાં છે…"
@@ -207,7 +210,7 @@
     "message": "સુરક્ષા ચાલુ કરતાં પહેલાં તમારું ઇમેઇલ સરનામું ચકાસો."
   },
   "errorVerificationCooldown": {
-    "message": "$1 સેકન્ડમાં નવા ઇમેઇલની વિનંતી કરી શકાશે."
+    "message": "$1 સેકન્ડ પછી નવા ઇમેઇલની વિનંતી કરી શકાશે."
   },
   "error_verification_email_cooldown": {
     "message": "બીજા ઇમેઇલની વિનંતી કરતાં પહેલાં કૃપા કરીને રાહ જુઓ."
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ભાષા સાચવી શકાઈ નથી. તમારી અગાઉની પસંદગી જાળવી રાખવામાં આવી છે. ફરી પ્રયાસ કરો."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ભાષાની પસંદગી સાચવવામાં આવી છે કે નહીં તેની પુષ્ટિ થઈ શકી નથી."
+  },
+  "languageLoadError": {
+    "message": "આ ભાષા લોડ થઈ શકી નથી."
   },
   "publicIp": {
     "message": "સાર્વજનિક IP"
