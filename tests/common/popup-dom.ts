@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { requiresAccountContext } from "../../src/core/shared/messages";
 import { setContent, setText } from "../../src/ui/popup/dom";
+import { awaitPopupReply, PopupReplyTimeout } from "../../src/ui/popup/reply";
 
 /**
  * The writers of the popup, for the tests which run its functions against stand-ins of
@@ -12,6 +14,13 @@ export const popupDom = {
   initialAccountRefreshDue: false,
   initialReadPending: false,
   logoutSuperseded: false,
+  connectSuperseded: false,
+  timedOutCommand: null,
+  awaitPopupReply,
+  PopupReplyTimeout,
+  requiresAccountContext,
+  locationFavoriteFailure: null,
+  performance: { now: () => globalThis.performance.now() },
   locationDialogEpoch: 0,
   queueMicrotask,
   setText,

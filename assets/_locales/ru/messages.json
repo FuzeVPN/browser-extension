@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Повторное подключение"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Отключение…"
+  },
   "actionError": {
     "message": "FuzeVPN — Требуется внимание"
   },
@@ -144,7 +147,7 @@
     "message": "Обновить устройства"
   },
   "deviceCount": {
-    "message": "$1 / $2 устройства"
+    "message": "Устройства ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Загрузка устройств…"
@@ -291,7 +294,7 @@
     "message": "Защита недоступна — просмотр не заблокирован"
   },
   "recoveryHelp": {
-    "message": "Повторите попытку возобновить защиту. Disconnect позволяет просматривать страницы без FuzeVPN."
+    "message": "Повторите попытку, чтобы возобновить защиту. Нажмите «Отключить», чтобы просматривать страницы без FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Соединением браузера уже управляет другое расширение"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Не удалось сохранить язык. Ваш предыдущий выбор сохраняется. Попробуйте еще раз."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Не удалось подтвердить, сохранён ли выбор этого языка."
+  },
+  "languageLoadError": {
+    "message": "Не удалось загрузить этот язык."
   },
   "publicIp": {
     "message": "Публичный IP"

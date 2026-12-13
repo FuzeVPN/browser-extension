@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Đang kết nối lại"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Đang ngắt kết nối…"
+  },
   "actionError": {
     "message": "FuzeVPN — Cần chú ý"
   },
@@ -144,7 +147,7 @@
     "message": "Làm mới thiết bị"
   },
   "deviceCount": {
-    "message": "thiết bị $1 / $2"
+    "message": "Thiết bị ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Đang tải thiết bị…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Không thể lưu ngôn ngữ. Lựa chọn trước đó của bạn được giữ lại. Hãy thử lại."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Không thể xác nhận lựa chọn ngôn ngữ này đã được lưu hay chưa."
+  },
+  "languageLoadError": {
+    "message": "Không thể tải ngôn ngữ này."
   },
   "publicIp": {
     "message": "IP công cộng"

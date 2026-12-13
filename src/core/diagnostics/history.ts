@@ -20,6 +20,11 @@ interface HistoryData {
 
 const HISTORY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+// Whole-second window boundaries keep loss counts exact with at most 601 buckets.
+function cutoff(now: number): number {
+  return Math.ceil((now - 600_000) / 1000) * 1000;
+}
+
 export class DiagnosticHistory {
   private data: HistoryData = { owner: null, id: crypto.randomUUID(), items: [], losses: [] };
   private writes: Promise<void> = Promise.resolve();
@@ -84,11 +89,13 @@ export class DiagnosticHistory {
     return this.data.id;
   }
 
-  record(event: DiagnosticEvent): Promise<void> {
+  record(event: DiagnosticEvent, at = this.dependencies.now()): Promise<void> {
     const safe = safeEvent(event);
     if (!safe) return Promise.resolve();
-    this.prune();
-    this.data.items.push({ at: this.dependencies.now(), event: safe });
+    const now = this.dependencies.now();
+    if (!Number.isFinite(at) || at < cutoff(now) || at > now) return this.pruneExpired();
+    this.prune(now);
+    this.data.items.push({ at, event: safe });
     this.revision++;
     if (this.data.items.length > 200) {
       const removed = this.data.items.shift();
@@ -130,12 +137,10 @@ export class DiagnosticHistory {
     return deadlines.length ? Math.min(...deadlines) : null;
   }
 
-  private prune(): boolean {
-    const now = this.dependencies.now();
-    // Whole-second window boundaries keep loss counts exact with at most 601 buckets.
-    const cutoff = Math.ceil((now - 600_000) / 1000) * 1000;
-    const items = this.data.items.filter((item) => item.at >= cutoff && item.at <= now);
-    const losses = this.data.losses.filter((loss) => loss.at >= cutoff && loss.at <= now);
+  private prune(now = this.dependencies.now()): boolean {
+    const earliest = cutoff(now);
+    const items = this.data.items.filter((item) => item.at >= earliest && item.at <= now);
+    const losses = this.data.losses.filter((loss) => loss.at >= earliest && loss.at <= now);
     if (items.length === this.data.items.length && losses.length === this.data.losses.length)
       return false;
     this.data.items = items;

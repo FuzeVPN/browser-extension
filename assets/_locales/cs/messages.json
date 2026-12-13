@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Opětovné připojení"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Odpojování…"
+  },
   "actionError": {
     "message": "FuzeVPN — Vyžaduje se pozornost"
   },
@@ -144,7 +147,7 @@
     "message": "Obnovit zařízení"
   },
   "deviceCount": {
-    "message": "$1 / $2 zařízení"
+    "message": "Zařízení ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Načítání zařízení…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Jazyk se nepodařilo uložit. Vaše předchozí volba zůstane zachována. Zkuste to znovu."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Nepodařilo se ověřit, zda se volba jazyka uložila."
+  },
+  "languageLoadError": {
+    "message": "Tento jazyk se nepodařilo načíst."
   },
   "publicIp": {
     "message": "Veřejná IP"

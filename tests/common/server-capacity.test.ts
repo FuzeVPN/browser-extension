@@ -462,3 +462,206 @@ describe("server capacity refusals", () => {
     expect(h.storage.transient.activeLocation).toEqual(LOCATIONS[0]);
   });
 });
+
+it.each([
+  ["rate_limited", 429],
+  ["capacity_unavailable", 503],
+] as const)(
+  "OK LO3 un changement de lieu refusé avec %s diffère la nouvelle création jusqu’à l’échéance",
+  async (code, http) => {
+    const h = await ready(true);
+    const current = LOCATIONS[0]!.id;
+    const target = LOCATIONS[1]!.id;
+    const post = vi
+      .spyOn(h.api, "createProxySession")
+      .mockRejectedValueOnce(new ApiError(code, http, 90));
+    const requested = () => post.mock.calls.map((args) => args[1]);
+    const move = () => h.controller.changeLocation(target);
+    expect(await move()).toMatchObject({ ok: false, commandError: code });
+    expect(requested()).toEqual([target]);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protected: true,
+      activeLocationId: current,
+    });
+
+    h.setNow(NOW + 1_000);
+    // Un refus local ou une reprise programmée peuvent tous deux préserver le délai.
+    await move();
+    expect(requested()).toEqual([target]);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protected: true,
+      activeLocationId: current,
+    });
+
+    h.setNow(NOW + 90_000);
+    if (h.controller.getSnapshot().activeLocationId !== target) await move();
+    expect(requested()).toEqual([target, target]);
+    expect(h.controller.getSnapshot()).toMatchObject({ protected: true, activeLocationId: target });
+  },
+);
+
+it("OK LO3 le délai de 180 secondes reçu au changement de lieu suspend aussi le renouvellement dix secondes plus tard", async () => {
+  const h = await ready(true);
+  const current = LOCATIONS[0]!.id;
+  const target = LOCATIONS[1]!.id;
+  h.setNow(NOW + 500_000);
+  const post = vi
+    .spyOn(h.api, "createProxySession")
+    .mockRejectedValueOnce(new ApiError("rate_limited", 429, 180));
+  expect(await h.controller.changeLocation(target)).toMatchObject({
+    ok: false,
+    commandError: "rate_limited",
+  });
+  expect(post.mock.calls.map((args) => args[1])).toEqual([target]);
+  expect(h.controller.getSnapshot()).toMatchObject({ protected: true, activeLocationId: current });
+
+  h.setNow(NOW + 510_000);
+  await h.controller.handleAlarm(ALARM_REFRESH);
+  expect(post.mock.calls.map((args) => args[1])).toEqual([target]);
+  expect(h.controller.getSnapshot()).toMatchObject({ protected: true, activeLocationId: current });
+});
+
+describe.each([
+  ["rate_limited", 429],
+  ["capacity_unavailable", 503],
+] as const)("Délai de création après un refus %s", (code, status) => {
+  const target = LOCATIONS[1]!.id;
+  const afterRefusal = async () => {
+    const h = await ready(true);
+    const post = vi
+      .spyOn(h.api, "createProxySession")
+      .mockRejectedValueOnce(new ApiError(code, status, 90));
+    const requested = () => post.mock.calls.map((args) => args[1]);
+    expect(await h.controller.changeLocation(target)).toMatchObject({
+      ok: false,
+      commandError: code,
+    });
+    expect(requested()).toEqual([target]);
+    expect(h.securityStorage.state?.retryNotBefore).toBe(NOW + 90_000);
+    return { h, requested };
+  };
+
+  it("maintient le délai après un arrêt explicite puis une demande manuelle du même compte", async () => {
+    const { h, requested } = await afterRefusal();
+    expect(await h.controller.disconnect()).toMatchObject({ ok: true });
+    expect(h.alarms.reconnectAt).toBeNull();
+    h.setNow(NOW + 1_000);
+    await h.controller.connect(target);
+    expect(requested()).toEqual([target]);
+    h.setNow(NOW + 90_000);
+    await h.controller.connect(target);
+    expect(requested()).toEqual([target, target]);
+    expect(h.controller.getSnapshot()).toMatchObject({ protected: true, activeLocationId: target });
+  });
+
+  const stoppedDuringChange = async () => {
+    const h = await ready(true);
+    const refusal = deferred<ApiError>();
+    const post = vi.spyOn(h.api, "createProxySession").mockImplementationOnce(async () => {
+      throw await refusal.promise;
+    });
+    const requested = () => post.mock.calls.map((args) => args[1]);
+    const changing = h.controller.changeLocation(target);
+    await vi.waitFor(() => expect(requested()).toEqual([target]));
+    expect(await h.controller.disconnect()).toMatchObject({ ok: true });
+    const rejectChange = async () => {
+      refusal.resolve(new ApiError(code, status, 90));
+      await changing;
+    };
+    return { h, requested, rejectChange };
+  };
+
+  it("applique le délai reçu après l’arrêt sans réactiver la protection", async () => {
+    const { h, requested, rejectChange } = await stoppedDuringChange();
+    const received = NOW + 2_000;
+    h.setNow(received);
+    await rejectChange();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "disconnected",
+      protected: false,
+      protectionRequested: false,
+    });
+    expect(h.alarms.reconnectAt).toBeNull();
+    expect(h.alarms.retryAt).toBeNull();
+    h.setNow(received + 1_000);
+    await h.controller.connect(target);
+    expect(requested()).toEqual([target]);
+    h.setNow(received + 89_999);
+    await h.controller.connect(target);
+    expect(requested()).toEqual([target]);
+    h.setNow(received + 90_000);
+    await h.controller.connect(target);
+    expect(requested()).toEqual([target, target]);
+    expect(h.controller.getSnapshot()).toMatchObject({ protected: true, activeLocationId: target });
+  });
+
+  it("écarte le refus tardif de l’ancien profil après un changement de compte", async () => {
+    const { h, requested, rejectChange } = await stoppedDuringChange();
+    h.api.profile = { ...PROFILE, userId: "other-account" };
+    expect(await h.controller.login("other@example.test", "test-password")).toMatchObject({
+      ok: true,
+    });
+    h.setNow(NOW + 2_000);
+    await rejectChange();
+    expect(h.controller.getSnapshot().profile?.userId).toBe("other-account");
+    expect(h.alarms.reconnectAt).toBeNull();
+    expect(await h.controller.connect(target)).toMatchObject({ ok: true });
+    expect(requested()).toEqual([target, target]);
+  });
+
+  it("respecte le délai au redémarrage du worker pendant une connexion active", async () => {
+    const { h, requested } = await afterRefusal();
+    const next = restart(h, NOW + 1_000);
+    await next.initialize();
+    await next.changeLocation(target);
+    expect(requested()).toEqual([target]);
+    expect(next.getSnapshot()).toMatchObject({
+      protected: true,
+      activeLocationId: LOCATIONS[0]!.id,
+    });
+  });
+
+  it("retrouve le délai au redémarrage après un arrêt explicite sans réactiver la protection", async () => {
+    const { h, requested } = await afterRefusal();
+    expect(await h.controller.disconnect()).toMatchObject({ ok: true });
+    const next = restart(h, NOW + 1_000);
+    await next.initialize();
+    expect(next.getSnapshot()).toMatchObject({ protected: false, protectionRequested: false });
+    expect(h.alarms.reconnectAt).toBeNull();
+    await next.connect(target);
+    expect(requested()).toEqual([target]);
+  });
+
+  it.each(["logout", "login", "refreshAccount"])(
+    "permet une création immédiate au compte suivant après %s",
+    async (action) => {
+      const { h, requested } = await afterRefusal();
+      const stop = action === "logout" ? h.controller.logout() : h.controller.disconnect();
+      expect(await stop).toMatchObject({ ok: true });
+      h.setNow(NOW + 1_000);
+      h.api.profile = { ...PROFILE, userId: "other-account" };
+      const change =
+        action === "refreshAccount"
+          ? h.controller.refreshAccount()
+          : h.controller.login("other@example.test", "test-password");
+      expect(await change).toMatchObject({ ok: true });
+      expect(h.controller.getSnapshot().profile?.userId).toBe("other-account");
+      expect(await h.controller.connect(target)).toMatchObject({ ok: true });
+      expect(requested()).toEqual([target, target]);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        protected: true,
+        activeLocationId: target,
+      });
+    },
+  );
+
+  it("maintient le délai si le même profil se réauthentifie après l’arrêt", async () => {
+    const { h, requested } = await afterRefusal();
+    expect(await h.controller.disconnect()).toMatchObject({ ok: true });
+    h.setNow(NOW + 1_000);
+    expect(await h.controller.login(PROFILE.email, "test-password")).toMatchObject({ ok: true });
+    expect(h.controller.getSnapshot().profile?.userId).toBe(PROFILE.userId);
+    await h.controller.connect(target);
+    expect(requested()).toEqual([target]);
+  });
+});

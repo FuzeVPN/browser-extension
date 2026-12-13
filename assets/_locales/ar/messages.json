@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — إعادة الاتصال"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — جارٍ قطع الاتصال…"
+  },
   "actionError": {
     "message": "FuzeVPN — الاهتمام مطلوب"
   },
@@ -144,7 +147,7 @@
     "message": "تحديث الأجهزة"
   },
   "deviceCount": {
-    "message": "$1 / $2 الأجهزة"
+    "message": "الأجهزة ($1/$2)"
   },
   "loadingDevices": {
     "message": "جارٍ تحميل الأجهزة…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "لا يمكن حفظ اللغة. يتم الاحتفاظ باختيارك السابق. حاول ثانية."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "تعذّر التأكد من حفظ اختيار اللغة."
+  },
+  "languageLoadError": {
+    "message": "تعذّر تحميل هذه اللغة."
   },
   "publicIp": {
     "message": "الملكية الفكرية العامة"

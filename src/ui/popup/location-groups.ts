@@ -8,6 +8,7 @@ import { countryLabel } from "./country-label";
 export interface LocationCityGroup {
   key: string;
   city: string;
+  sharedName: boolean;
   locations: Location[];
 }
 
@@ -26,10 +27,12 @@ export function buildLocationGroups(
   const collator = new Intl.Collator(locale, { sensitivity: "base", numeric: true });
   const compare = (left: string, right: string): number => collator.compare(left, right);
   const countries = new Map<string, Map<string, LocationCityGroup>>();
+  const firstCityByName = new Map<string, LocationCityGroup>();
   for (const location of locations) {
     const countryCode = location.countryCode.trim().toUpperCase();
     const city = location.city.trim().normalize("NFC").replace(/\s+/g, " ");
-    const cityKey = JSON.stringify([countryCode, city.toLowerCase()]);
+    const name = city.toLowerCase();
+    const cityKey = JSON.stringify([countryCode, name]);
     let cities = countries.get(countryCode);
     if (!cities) {
       cities = new Map();
@@ -37,7 +40,10 @@ export function buildLocationGroups(
     }
     let group = cities.get(cityKey);
     if (!group) {
-      group = { key: cityKey, city, locations: [] };
+      const first = firstCityByName.get(name);
+      group = { key: cityKey, city, sharedName: Boolean(first), locations: [] };
+      if (first) first.sharedName = true;
+      else firstCityByName.set(name, group);
       cities.set(cityKey, group);
     }
     group.locations.push(location);

@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Mifandray indray"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Manapaka ny fifandraisana…"
+  },
   "actionError": {
     "message": "FuzeVPN — Mila fiheverana"
   },
@@ -144,7 +147,7 @@
     "message": "Hanavao ny fitaovana"
   },
   "deviceCount": {
-    "message": "Fitaovana $1 / $2"
+    "message": "Fitaovana ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Maka ny fitaovana…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Tsy voatahiry ny fiteny. Voatazona ny safidinao teo aloha. Andramo indray."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Tsy azo hamarinina raha voatahiry ny safidy momba ity fiteny ity."
+  },
+  "languageLoadError": {
+    "message": "Tsy afaka naka ity fiteny ity."
   },
   "publicIp": {
     "message": "IP ampahibemaso"

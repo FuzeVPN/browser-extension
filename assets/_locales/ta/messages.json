@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — மீண்டும் இணைக்கிறது"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — துண்டிக்கிறது…"
+  },
   "actionError": {
     "message": "FuzeVPN — கவனம் தேவை"
   },
@@ -144,7 +147,7 @@
     "message": "சாதனங்களைப் புதுப்பி"
   },
   "deviceCount": {
-    "message": "சாதனங்கள்: $1 / $2"
+    "message": "சாதனங்கள் ($1 / $2)"
   },
   "loadingDevices": {
     "message": "சாதனங்களை ஏற்றுகிறது…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "மொழியைச் சேமிக்க முடியவில்லை. உங்கள் முந்தைய தேர்வு தக்கவைக்கப்பட்டது. மீண்டும் முயலவும்."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "இந்த மொழித் தேர்வு சேமிக்கப்பட்டதா என்பதை உறுதிப்படுத்த முடியவில்லை."
+  },
+  "languageLoadError": {
+    "message": "இந்த மொழியை ஏற்ற முடியவில்லை."
   },
   "publicIp": {
     "message": "பொது IP"

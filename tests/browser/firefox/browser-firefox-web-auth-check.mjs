@@ -162,6 +162,7 @@ export async function firefoxWebAuthCheck({
   send,
   snapshot,
   openPopup,
+  terminateBackground,
   permissions,
   click,
   waitFor,
@@ -315,7 +316,12 @@ export async function firefoxWebAuthCheck({
     "Web sign-in retains authenticated Firefox proxy routing, protected IP observation and WebRTC policy",
   );
 
-  const report = await send({ type: "diagnostics_run" });
+  const view = (await send({ type: "diagnostics_state" })).state;
+  const report = await send({
+    type: "diagnostics_run",
+    workerId: view.workerId,
+    accountEpoch: view.accountEpoch,
+  });
   assert.equal(report.ok, true, JSON.stringify(report));
   await waitFor(
     () => send({ type: "diagnostics_state" }),
@@ -415,6 +421,39 @@ export async function firefoxWebAuthCheck({
   await start("success");
   assert.equal((await settled()).profile?.userId, "firefox-audit");
   await flowSecretsAbsent();
-  assert.equal((await send({ type: "logout" })).ok, true);
   record("A new native sign-in succeeds after the invalidated flow has settled");
+
+  const beforeLogout = await send({ type: "connect", locationId: "local-audit" });
+  assert(beforeLogout.ok && beforeLogout.snapshot.protected);
+  const attempts = received.sessionAttempts.length;
+  await click("#settingsButton");
+  await waitFor(
+    () =>
+      driver.executeScript(
+        "return document.querySelector('#adBlockingEnabled').getAttribute('aria-busy')",
+      ),
+    (busy) => busy === "false",
+    "The settings read has finished",
+  );
+  await click("#logoutButton");
+  const signedOut = await waitFor(
+    snapshot,
+    (s) => !s.profile && s.logoutOutcome?.apiSession === "confirmed",
+    "Account logout from the open settings completes",
+  );
+  const assertStopped = (state) => {
+    assert.equal(state.profile, null);
+    assert.equal(state.status, "logged_out");
+    assert.equal(state.trafficBlocked, false);
+    assert.equal(state.protectionRequested, false);
+    assert.equal(state.protected, false);
+  };
+  assertStopped(signedOut);
+  await terminateBackground();
+  await openPopup();
+  const restored = await snapshot();
+  assert.notEqual(restored.snapshotVersion.workerId, signedOut.snapshotVersion.workerId);
+  assertStopped(restored);
+  assert.equal(received.sessionAttempts.length, attempts);
+  record("Settings logout clears protection before and after the Firefox event page restarts");
 }

@@ -3,7 +3,11 @@
 import { ApiError, NetworkError } from "../../src/core/api/client";
 import { AccountSessions, RenewingApi } from "../../src/core/background/account-sessions";
 import { AppController } from "../../src/core/background/state-machine";
-import { API_TIMEOUT_MS, STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../src/core/shared/config";
+import {
+  ALARM_RECONNECT,
+  API_TIMEOUT_MS,
+  STARTUP_PREFLIGHT_TIMEOUT_MS,
+} from "../../src/core/shared/config";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import type { StorageService } from "../../src/core/storage/storage";
 import {
@@ -750,3 +754,92 @@ describe("an account on a server without renewable sessions", () => {
     expect(next.controller.getSnapshot()).toMatchObject({ status: "logged_out", profile: null });
   });
 });
+
+async function pendingConversionAtReconnect() {
+  const f = setup();
+  const w = f.worker(true, true);
+  await w.controller.initialize();
+  f.clock.now = Date.parse(AUTH.expiresAt) - 1_000;
+  f.server.faults.push("lost");
+  f.issue("before");
+  const attempt = await w.controller.connect("frankfurt-01");
+  expect(attempt.ok).toBe(false);
+  expect(w.sessions.status(AUTH).kind).toBe("pending");
+  const retryAt = f.alarms.reconnectAt!;
+  expect(retryAt).toBeGreaterThan(Date.parse(AUTH.expiresAt));
+  const deliver = async () => {
+    const when = f.alarms.reconnectAt!;
+    expect(when).toBeGreaterThan(f.clock.now);
+    f.clock.now = when;
+    await f.alarms.clearReconnect();
+    f.issue("resumed");
+    await w.controller.handleAlarm(ALARM_RECONNECT);
+  };
+  return { f, w, deliver };
+}
+
+it("OK DE3 une conversion récupérée à l’alarme donne lieu à une seule reconnexion automatique", async () => {
+  const { f, w, deliver } = await pendingConversionAtReconnect();
+  await deliver();
+  await vi.waitFor(() => expect(w.sessions.status(AUTH).kind).toBe("renewable"));
+  f.clock.now += 60_000;
+  await w.controller.ready({ retryProfile: true });
+  await w.controller.startupConnectionSettled();
+  // Une nouvelle alarme effectivement armée est également une reprise automatique.
+  const rearmed = f.alarms.reconnectAt;
+  if (rearmed !== null) {
+    f.clock.now = Math.max(f.clock.now, rearmed);
+    f.issue("resumed-on-alarm");
+    await f.alarms.clearReconnect();
+    await w.controller.handleAlarm(ALARM_RECONNECT);
+    await w.controller.startupConnectionSettled();
+  }
+  expect(f.fake.proofs).toHaveLength(1);
+  expect(w.controller.getSnapshot()).toMatchObject({
+    protectionRequested: true,
+    protected: true,
+    nextRetryAt: null,
+  });
+  expect(f.alarms.reconnectAt).toBeNull();
+});
+
+it.each(["alarme transitoire", "alarme durable", "stockage transitoire", "stockage durable"])(
+  "DE3 reprise après l’échec du réarmement pendant la conversion (%s)",
+  async (mode) => {
+    const { f, w, deliver } = await pendingConversionAtReconnect();
+    f.server.faults.push(new NetworkError("network"));
+    const durable = mode.endsWith("durable");
+    const failure = mode.startsWith("alarme")
+      ? vi.spyOn(f.alarms, "scheduleReconnect")
+      : vi.spyOn(f.securityStorage, "write");
+    if (durable) failure.mockRejectedValue(new Error("unavailable"));
+    else failure.mockRejectedValueOnce(new Error("unavailable"));
+    await deliver();
+    expect(failure).toHaveBeenCalled();
+    expect(f.fake.proofs).toHaveLength(0);
+    failure.mockRestore();
+    if (durable) {
+      expect(f.alarms.reconnectAt).toBeNull();
+      f.clock.now += 120_000;
+      await w.controller.ready({ retryProfile: true });
+      expect(w.controller.getSnapshot()).toMatchObject({
+        protectionRequested: true,
+        nextRetryAt: null,
+        error: "traffic_guard_failed",
+      });
+      f.issue("manual");
+      expect(await w.controller.retryConnection()).toMatchObject({ ok: true });
+    } else {
+      expect(w.controller.getSnapshot().nextRetryAt).toBe(f.alarms.reconnectAt);
+      await deliver();
+    }
+    await w.controller.startupConnectionSettled();
+    expect(f.fake.proofs).toHaveLength(1);
+    expect(w.controller.getSnapshot()).toMatchObject({
+      protected: true,
+      protectionRequested: true,
+      nextRetryAt: null,
+    });
+    expect(f.alarms.reconnectAt).toBeNull();
+  },
+);

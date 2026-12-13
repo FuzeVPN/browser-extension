@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Atkārtota savienošana"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Notiek atvienošana…"
+  },
   "actionError": {
     "message": "FuzeVPN — Nepieciešama uzmanība"
   },
@@ -144,7 +147,7 @@
     "message": "Atsvaidzināt ierīces"
   },
   "deviceCount": {
-    "message": "Ierīces: $1 / $2"
+    "message": "Ierīces ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Notiek ierīču ielāde…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Neizdevās saglabāt valodu. Iepriekšējā izvēle ir saglabāta. Mēģiniet vēlreiz."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Neizdevās apstiprināt, vai valodas izvēle tika saglabāta."
+  },
+  "languageLoadError": {
+    "message": "Neizdevās ielādēt šo valodu."
   },
   "publicIp": {
     "message": "Publiskā IP"

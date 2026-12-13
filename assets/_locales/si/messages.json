@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — නැවත සම්බන්ධ වෙමින්"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — විසන්ධි කරමින්…"
+  },
   "actionError": {
     "message": "FuzeVPN — අවධානය අවශ්‍යයි"
   },
@@ -144,7 +147,7 @@
     "message": "උපාංග නැවුම් කරන්න"
   },
   "deviceCount": {
-    "message": "උපාංග $1 / $2"
+    "message": "උපාංග ($1 / $2)"
   },
   "loadingDevices": {
     "message": "උපාංග පූරණය වෙමින්…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "භාෂාව සුරැකිය නොහැකි විය. ඔබේ පෙර තේරීම රඳවා ඇත. නැවත උත්සාහ කරන්න."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "මෙම භාෂා තේරීම සුරැකී ඇත්දැයි තහවුරු කළ නොහැකි විය."
+  },
+  "languageLoadError": {
+    "message": "මෙම භාෂාව පූරණය කළ නොහැකි විය."
   },
   "publicIp": {
     "message": "පොදු IP"

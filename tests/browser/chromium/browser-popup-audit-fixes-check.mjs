@@ -34,6 +34,7 @@ const policy = { revision: 0, enabled: false, entries: [] };
 const connected = {
   webLoginPending: false,
   snapshotVersion: { workerId: "fixture-worker", revision: 1 },
+  accountContext: "fixture-worker:1",
   network: {
     status: "ready",
     mode: "vpn",
@@ -134,6 +135,7 @@ await context.addInitScript(
     const listeners = [];
     window.fixture = {
       snapshot: structuredClone(connected),
+      accountEpoch: 1,
       commands: [],
       requests: [],
       failTypes: [],
@@ -143,9 +145,34 @@ await context.addInitScript(
       applyFavorites: false,
       heldType: null,
       held: null,
-      publish(patch) {
+      diagnosticState() {
+        return {
+          version: 1,
+          workerId: this.snapshot.snapshotVersion.workerId,
+          revision: this.snapshot.snapshotVersion.revision,
+          accountEpoch: this.accountEpoch,
+          language: this.snapshot.effectiveLanguage,
+          signedIn: this.snapshot.profile !== null,
+          autoReporting: false,
+          preparing: false,
+          historyCount: 0,
+          reports: [],
+        };
+      },
+      apply(patch) {
+        const owner = this.snapshot.profile?.userId;
         Object.assign(this.snapshot, patch);
         this.snapshot.snapshotVersion.revision += 1;
+        const accountChanged = owner !== this.snapshot.profile?.userId;
+        if (accountChanged) this.accountEpoch += 1;
+        this.snapshot.accountContext = `${this.snapshot.snapshotVersion.workerId}:${this.accountEpoch}`;
+        if (accountChanged) {
+          for (const listener of listeners)
+            listener({ type: "diagnostics_changed", state: this.diagnosticState() });
+        }
+      },
+      publish(patch) {
+        this.apply(patch);
         this.emit(this.snapshot);
       },
       emit(value) {
@@ -167,13 +194,14 @@ await context.addInitScript(
           f.commands.push(request.type);
           f.requests.push(structuredClone(request));
           if (f.failTypes.includes(request.type)) throw new Error("Synthetic messaging failure");
+          if (request.type === "diagnostics_state")
+            return { diagnosticsVersion: 1, ok: true, state: f.diagnosticState() };
           if (
             typeof window.favoriteBackend === "function" &&
             ["get_snapshot", "set_location_favorite"].includes(request.type)
           ) {
             const { locationPreferences, ...result } = await window.favoriteBackend(request);
-            f.snapshot.locationPreferences = locationPreferences;
-            f.snapshot.snapshotVersion.revision += 1;
+            f.apply({ locationPreferences });
             return { ...result, snapshot: structuredClone(f.snapshot) };
           }
           if (f.applyExclusions && request.type === "update_site_exclusions") {
@@ -200,8 +228,7 @@ await context.addInitScript(
             if (request.favorite) preferences.favoriteIds.push(request.locationId);
           }
           if (request.type === "web_login") f.publish({ webLoginPending: true });
-          Object.assign(f.snapshot, f.responsePatches[request.type] ?? {});
-          f.snapshot.snapshotVersion.revision += 1;
+          f.apply(f.responsePatches[request.type] ?? {});
           const response = {
             ok: true,
             ...f.commandResults[request.type],
@@ -1281,7 +1308,14 @@ try {
       ["connect", "retry_connection", "select_location", "change_location"].includes(type),
     ),
   );
-  assert.deepEqual(connectionRequests, [{ type: "connect", locationId: "fr" }]);
+  assert.deepEqual(connectionRequests, [
+    {
+      type: "connect",
+      locationId: "fr",
+      automatic: false,
+      accountContext: connected.accountContext,
+    },
+  ]);
   await page.screenshot({
     animations: "disabled",
     path: join(output, "POP-connecting-blocked-progress.png"),
@@ -1514,7 +1548,10 @@ try {
   await page.locator("#settingsButton").click();
   await page.locator("#killSwitchEnabled").click();
   await rendered(page);
-  assert.equal(await page.locator("#recoveryStatus").textContent(), "Blocage non vérifié");
+  assert.equal(
+    await page.locator("#recoveryStatus").textContent(),
+    catalog.securityBlockUnverified.message,
+  );
   await page.locator("#closeSettingsButton").click();
   await page.locator("#refreshSubscriptionButton").click();
   await page.waitForFunction(
@@ -1522,8 +1559,14 @@ try {
       document.getElementById("refreshSubscriptionButton").getAttribute("aria-busy") === "false",
   );
   await rendered(page);
-  assert.equal(await page.locator("#publicIp").textContent(), "IP publique · Indisponible");
-  assert.equal(await page.locator("#recoveryStatus").textContent(), "Blocage non vérifié");
+  assert.equal(
+    await page.locator("#publicIp").textContent(),
+    `${catalog.publicIp.message} · ${catalog.ipUnavailable.message}`,
+  );
+  assert.equal(
+    await page.locator("#recoveryStatus").textContent(),
+    catalog.securityBlockUnverified.message,
+  );
   assert.equal((await status(page)).errorVisible, true);
   report.checks.push({
     passed: true,
@@ -1701,11 +1744,14 @@ try {
     await page.locator("#settingsButton").click();
     await page.locator("#manageDevicesButton").click();
     await page.waitForFunction(() => Boolean(window.fixture.held));
-    assert.equal(await page.locator("#deviceCount").textContent(), "Chargement du quota…");
+    assert.equal(
+      await page.locator("#deviceCount").textContent(),
+      catalog.deviceQuotaLoading.message,
+    );
     await page.evaluate(() => window.fixture.held());
     await page.waitForFunction(
-      (limit) => document.getElementById("deviceCount").textContent === `0 / ${limit} appareils`,
-      limit,
+      (expected) => document.getElementById("deviceCount").textContent === expected,
+      catalog.deviceCount.message.replace("$1", "0").replace("$2", String(limit)),
     );
     report.checks.push({
       passed: true,
@@ -2173,7 +2219,13 @@ try {
     f.publish({
       locations: [
         ...f.snapshot.locations,
-        { ...f.snapshot.locations[0], id: "de", displayName: "Berlin", countryCode: "DE" },
+        {
+          ...f.snapshot.locations[0],
+          id: "de",
+          displayName: "Berlin",
+          city: "Berlin",
+          countryCode: "DE",
+        },
       ],
     });
     f.commandResults.change_location = { ok: false, commandError: "proxy_unavailable" };
@@ -2212,23 +2264,53 @@ try {
   });
   await page.close();
 
-  for (const automatic of [true, false]) {
+  // An ordinary refusal preserves the previous choice. A full server records
+  // the requested target and mode while leaving the previous session active.
+  for (const [automatic, failure] of [
+    [true, "proxy_unavailable"],
+    [false, "proxy_unavailable"],
+    [true, "server_full"],
+    [false, "server_full"],
+  ]) {
     page = await open();
-    await page.evaluate((automatic) => {
-      const f = window.fixture;
-      f.publish({
-        locations: [
-          ...f.snapshot.locations,
-          { ...f.snapshot.locations[0], id: "de", displayName: "Berlin", countryCode: "DE" },
-        ],
-        locationPreferences: { ...f.snapshot.locationPreferences, automatic: !automatic },
-      });
-      const command = automatic ? "select_automatic_location" : "change_location";
-      f.responsePatches[command] = {
-        locationPreferences: { ...f.snapshot.locationPreferences, automatic },
-      };
-      f.commandResults[command] = { ok: false, commandError: "proxy_unavailable" };
-    }, automatic);
+    const confirmedMode = failure === "server_full" ? automatic : !automatic;
+    const selectedLocationId = failure === "server_full" ? "de" : "fr";
+    await page.evaluate(
+      ({ automatic, failure }) => {
+        const f = window.fixture;
+        f.publish({
+          locations: [
+            ...f.snapshot.locations,
+            {
+              ...f.snapshot.locations[0],
+              id: "de",
+              displayName: "Berlin",
+              city: "Berlin",
+              countryCode: "DE",
+            },
+          ],
+          locationPreferences: {
+            ...f.snapshot.locationPreferences,
+            automatic: !automatic,
+            recommendedLocationId: "de",
+          },
+        });
+        const command = automatic ? "select_automatic_location" : "change_location";
+        f.responsePatches[command] = { error: failure };
+        if (failure === "server_full")
+          Object.assign(f.responsePatches[command], {
+            locations: f.snapshot.locations.filter(({ id }) => id !== "de"),
+            locationPreferences: {
+              ...f.snapshot.locationPreferences,
+              automatic,
+              recommendedLocationId: "fr",
+            },
+            selectedLocationId: "de",
+          });
+        f.commandResults[command] = { ok: false, commandError: failure };
+      },
+      { automatic, failure },
+    );
     await page.locator("#changeLocationButton").click();
     if (!automatic) await page.locator("#locationSearch").fill("Berlin");
     await page
@@ -2239,18 +2321,34 @@ try {
     await page.locator("#locationPreferenceError").waitFor({ state: "visible" });
     assert.equal(
       await page.locator("#locationPreferenceError").textContent(),
-      catalog.error_proxy_unavailable.message,
+      catalog[`error_${failure}`].message,
+    );
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.fixture.requests.filter(({ type }) =>
+          ["select_automatic_location", "change_location", "select_location"].includes(type),
+        ),
+      ),
+      [
+        automatic
+          ? { type: "select_automatic_location", accountContext: connected.accountContext }
+          : { type: "change_location", locationId: "de", accountContext: connected.accountContext },
+      ],
     );
     assert.equal(await page.locator("#locationDialog").isVisible(), true);
     assert.equal(
       await page.locator("#automaticLocationButton").getAttribute("aria-pressed"),
-      String(automatic),
+      String(confirmedMode),
     );
     assert.match(await page.locator("#locationName").textContent(), /Paris/);
     assert.equal(await page.evaluate(() => window.fixture.snapshot.activeLocationId), "fr");
+    assert.equal(
+      await page.evaluate(() => window.fixture.snapshot.selectedLocationId),
+      selectedLocationId,
+    );
     report.checks.push({
       passed: true,
-      name: `An incomplete location change reports its exact refusal and preserves the confirmed automatic=${automatic} mode and active route`,
+      name: `A request for automatic=${automatic} reports ${failure}, shows confirmed automatic=${confirmedMode} and keeps Paris active`,
     });
     await page.close();
   }
@@ -2561,11 +2659,13 @@ try {
     window.fixture.responsePatches.resend_verification = {
       error: "verification_email_cooldown",
       retryAfterSeconds: 1,
+      verificationCooldownId: 1,
     };
   });
   await page.locator("#resendButton").click();
   await page.waitForFunction(
-    () => !document.getElementById("verificationStatus").textContent.includes("Envoi"),
+    (expected) => document.getElementById("verificationStatus").textContent === expected,
+    catalog.errorVerificationCooldown.message.replace("$1", "1"),
   );
   assert.equal(await page.locator("#resendButton").isDisabled(), true);
   await page.waitForFunction(() => !document.getElementById("resendButton").disabled, null, {
@@ -2723,7 +2823,11 @@ try {
   );
   await page.waitForFunction(() => document.documentElement.lang === "en");
   await rendered(page);
-  assert.equal(await page.locator("#allLocationsFilter").textContent(), "All");
+  const english = JSON.parse(await readFile(join(extension, "_locales/en/messages.json"), "utf8"));
+  assert.equal(
+    await page.locator("#allLocationsFilter").textContent(),
+    english.allLocations.message,
+  );
   assert.equal(await page.locator("button.location-option").count(), 1);
   report.checks.push({
     passed: true,
@@ -2823,6 +2927,9 @@ try {
   ]);
   assert.deepEqual(layout.account, ["manageDevicesButton", "dashboardLink", "logoutButton"]);
   assert.equal(layout.email, connected.profile.email);
+  assert.equal(await page.locator("#diagnosticsAuto").isEnabled(), true);
+  assert.equal(await page.locator("#diagnosticsAccountRequired").isVisible(), false);
+  assert.equal(await page.locator("#diagnosticsError").isVisible(), false);
   assert.deepEqual(layout.assistance, [
     "diagnosticsLink",
     "legalContactLink",
@@ -2955,6 +3062,9 @@ try {
   assert.deepEqual(layout.account, []);
   assert.equal(layout.email, "");
   assert.equal(await page.locator("#accountSettings").isHidden(), true);
+  assert.equal(await page.locator("#diagnosticsAuto").isDisabled(), true);
+  assert.equal(await page.locator("#diagnosticsAccountRequired").isVisible(), true);
+  assert.equal(await page.locator("#diagnosticsError").isVisible(), false);
   assert.equal(await page.locator("#manageExclusionsButton").isEnabled(), true);
   assert.equal(await page.locator("#killSwitchEnabled").isEnabled(), true);
   report.checks.push({

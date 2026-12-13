@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.7 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.8 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -20,6 +20,18 @@ avec l’état actualisé. Le popup ne rejoue pas le clic sur le compte suivant.
 Si le worker a redémarré et refuse la fermeture de session du même titulaire,
 les réglages restent ouverts pour permettre une nouvelle tentative. L’arrêt
 explicite du VPN reste disponible sans contexte.
+
+Pendant la déconnexion du compte, le premier état de fermeture peut encore porter
+le profil sortant. Le popup évite alors de relire son réglage de blocage publicitaire.
+Un simple arrêt du VPN conserve le compte et permet cette lecture. Les arrêts
+simultanés partagent le résultat du nettoyage local. Un refus de profil tardif
+ne peut plus remplacer cet arrêt par une reprise de la protection.
+
+La page Diagnostic envoie `workerId` et `accountEpoch` de la vue confirmée pour
+`diagnostics_run`. Un changement de service ou de titulaire impose de relire
+l’état avant une nouvelle collecte. Si les brouillons sont momentanément
+indisponibles, la page conserve la cible de l’action. Une suppression refusée
+ne doit jamais sélectionner le brouillon voisin à la place du rapport concerné.
 
 ## Frontière entre le cœur et les navigateurs
 
@@ -182,7 +194,11 @@ fin du démarrage, sous réserve d’une demande d’arrêt plus récente.
 
 Le statut `blocked` est déduit à la lecture de l’état publié. Le statut enregistré
 reste intact. L’indication disparaît dès que la garde du trafic est relâchée.
-`retryAfterSeconds` indique le délai restant depuis sa réception.
+`retryAfterSeconds` indique le délai restant depuis la réception de la réponse.
+Pendant la vie du worker, une horloge monotone mesure le temps écoulé.
+Un arrêt explicite retire l’alarme de reconnexion. L’échéance imposée par le
+serveur reste applicable à une nouvelle demande du même titulaire, y compris
+après redémarrage. Un changement de titulaire libère cette attente.
 
 ## Emplacements et appareils
 
@@ -190,20 +206,29 @@ reste intact. L’indication disparaît dès que la garde du trafic est relâch�
 un chargement ou une erreur d'un catalogue chargé réellement vide. La suppression d'un
 appareil ne peut pas publier une réponse obsolète dans un compte remplacé.
 
-Pour une sélection manuelle ou automatique, `commitLocationSelection` regroupe le
-mode, la destination et l’état de protection dans une seule écriture locale.
-Si la vérification échoue après l’écriture, le contrôleur tente de rétablir les
-valeurs précédentes avant de traiter le choix suivant. La fin d’une ancienne
-sélection ne peut pas restaurer un compte déconnecté entre-temps.
+Sur une connexion active, `withStagedMode` prépare le passage entre les modes
+manuel et automatique avant de demander une nouvelle session. Un refus de cette
+écriture laisse la session en place. Tant que la sélection reste en cours,
+`previousAutomatic` permet au worker qui redémarre de retrouver le mode précédent.
+
+Pour valider le choix, `commitLocationSelection` enregistre ensemble le mode,
+la destination et l’état de protection. Un refus `server_full` permet de retenir
+la cible demandée tout en gardant la session précédente. Le lieu sélectionné
+et le lieu actif peuvent alors différer. Si la vérification échoue après
+l’écriture, le contrôleur tente de rétablir les valeurs précédentes. La fin
+d’une ancienne sélection ne peut pas restaurer un compte déconnecté entre-temps.
 
 Chaque ouverture du sélecteur possède sa propre génération (`locationDialogEpoch`).
 Une publication qui confirme le choix automatique peut fermer le dialogue initial
 si la réponse directe s’est perdue. Une réponse de l’ouverture précédente ne
 ferme pas un dialogue rouvert et ne change ni sa recherche ni son erreur.
 
-La cause de suspension pour limite d’appareils survit au redémarrage. Libérer
-une place permet la reprise si la protection reste demandée, même après un premier
-échec de suppression.
+La cause de suspension pour limite d’appareils survit au redémarrage. Lorsque
+la réponse à une suppression se perd, l’absence de l’appareil dans une liste
+incomplète ou de quota inconnu ne confirme pas sa suppression. Une liste
+complète indiquant une place libre permet de proposer une nouvelle tentative.
+Après une suppression confirmée, la connexion peut reprendre automatiquement si
+la protection reste demandée.
 
 ## Compatibilité des données
 
@@ -420,14 +445,19 @@ leur expiration ou l’arrêt du worker.
 L’effacement explicite de l’historique attend jusqu’à cinq secondes la confirmation
 des écritures des deux journaux. Faute de confirmation, `historyClearPending`
 signale qu’il faut pouvoir réessayer même si les compteurs affichent zéro.
-Une lecture automatique ne masque pas un refus de suppression. Si un brouillon
-réapparaît après un refus, la page le sélectionne à nouveau. L’export du journal
-expire au bout de quinze secondes et ignore une éventuelle réponse tardive.
+Une lecture automatique ne masque pas un refus de suppression. À réception du
+refus, la page resélectionne le brouillon uniquement si le titulaire est confirmé
+et si la liste contient encore ce rapport. Sinon, elle laisse la sélection vide
+jusqu’au prochain choix explicite, même si le rapport réapparaît entre-temps.
+L’export du journal expire au bout de quinze secondes et ignore une éventuelle
+réponse tardive.
 
 Le délai imposé par une réponse `429` à une mesure IP s’applique au fournisseur
 et à la route concernés (connexion directe ou emplacement VPN). Il est plafonné
 à dix minutes et mesuré avec une horloge monotone pour résister aux changements
-d’heure.
+d’heure. Le popup et les diagnostics partagent ce délai. La clé
+`fuzevpnNetworkCooldowns` du stockage de session permet de le retrouver au
+redémarrage du worker. Elle ne contient pas les résultats des mesures.
 
 ## Interface du popup
 

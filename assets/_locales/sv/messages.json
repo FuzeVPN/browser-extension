@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Återansluter"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Kopplar från…"
+  },
   "actionError": {
     "message": "FuzeVPN — Åtgärd krävs"
   },
@@ -144,7 +147,7 @@
     "message": "Uppdatera enheter"
   },
   "deviceCount": {
-    "message": "$1 / $2 enheter"
+    "message": "Enheter ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Läser in enheter…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Språket kunde inte sparas. Ditt tidigare val behålls. Försök igen."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Det gick inte att bekräfta om språkvalet sparades."
+  },
+  "languageLoadError": {
+    "message": "Det gick inte att läsa in det här språket."
   },
   "publicIp": {
     "message": "Offentlig IP"

@@ -16,9 +16,9 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { SOURCE_DIRECTORIES, SOURCE_ROOT_FILES } from "../../scripts/public-inputs.mjs";
-import { readZip } from "../../scripts/zip.mjs";
+import { createZip, readZip } from "../../scripts/zip.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const cache = join(root, "audit/local/fixes-2026-10-19/build_supply_chain/pipeline-tests");
@@ -49,6 +49,33 @@ async function archives() {
   );
 }
 const hash = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
+
+async function ensureBatch() {
+  if ((await archives()).length === 0) {
+    const result = run("scripts/package.mjs", ["--all"]);
+    expect(result.status, result.output).toBe(0);
+  }
+  expect(await archives()).toHaveLength(5);
+}
+
+// Keep only one existing ZIP and checksum in the synthetic release directory.
+async function withSingleArchive(suffix: string, check: (archive: string) => Promise<void>) {
+  await ensureBatch();
+  const name = (await archives()).find((file) => file.endsWith(suffix));
+  if (!name) throw new Error(`Missing fixture archive: ${suffix}`);
+  const directory = join(project, "releases");
+  const saved = join(fixture, "saved-releases");
+  await rename(directory, saved);
+  await mkdir(directory);
+  try {
+    for (const file of [name, name.replace(/\.zip$/, ".sha256")])
+      await cp(join(saved, file), join(directory, file));
+    await check(join(directory, name));
+  } finally {
+    await rename(directory, join(fixture, `tested-${name}`));
+    await rename(saved, directory);
+  }
+}
 
 beforeAll(async () => {
   await mkdir(cache, { recursive: true });
@@ -273,9 +300,9 @@ describe("exact publication pipeline rejects unsafe inputs before writing artifa
     PIPELINE_TIMEOUT,
   );
 
-  it(
-    "checks existing source artifacts before publishing any installable in the complete batch",
-    async () => {
+  it.each(["--all", "chrome"])(
+    "checks incomplete source artifacts before publishing %s",
+    async (selection) => {
       const directory = join(project, "releases");
       await mkdir(directory, { recursive: true });
       const { version } = JSON.parse(await readFile(join(project, "package.json"), "utf8")) as {
@@ -285,7 +312,7 @@ describe("exact publication pipeline rejects unsafe inputs before writing artifa
       await writeFile(incomplete, "preserve", { flag: "wx" });
       try {
         const previous = await readdir(directory);
-        const result = run("scripts/package.mjs", ["--all"]);
+        const result = run("scripts/package.mjs", [selection]);
         expect(result.status).toBe(1);
         expect(result.output).toContain("Incomplete existing release");
         expect(await readdir(directory)).toEqual(previous);
@@ -404,5 +431,109 @@ describe("exact publication pipeline rejects unsafe inputs before writing artifa
         expect(hash(await readFile(join(project, "releases", name)))).toBe(checksum);
     },
     PIPELINE_TIMEOUT,
+  );
+
+  it(
+    "checks a same-version Edge store archive before adding sources or another browser",
+    async () => {
+      await withSingleArchive("-store.zip", async (archive) => {
+        const name = basename(archive);
+        const checksum = archive.replace(/\.zip$/, ".sha256");
+        const original = await readFile(archive);
+        const files = readZip(original);
+        files.set("background/service-worker.js", Buffer.from('console.log("Previous worker");\n'));
+        const previous = createZip(files);
+        const replacePair = async (bytes: Buffer) => {
+          await writeFile(archive, bytes);
+          await writeFile(checksum, `${hash(bytes).toUpperCase()}  ${name}\n`);
+        };
+        await replacePair(previous);
+        for (const result of [
+          run("scripts/package-source.mjs"),
+          run("scripts/package.mjs", ["chrome"]),
+        ]) {
+          expect(result.status, result.output).toBe(1);
+          expect(result.output).toContain("ZIP inventory differs from distribution");
+        }
+        expect(await archives()).toEqual([name]);
+        expect(hash(await readFile(archive))).toBe(hash(previous));
+        await replacePair(original);
+        const added = run("scripts/package-source.mjs");
+        expect(added.status, added.output).toBe(0);
+        expect((await archives()).sort()).toEqual([name, expect.stringMatching(/-sources\.zip$/)]);
+      });
+    },
+    PIPELINE_TIMEOUT * 4,
+  );
+
+  it(
+    "detects a changed guide before reconstruction or adding an installable to existing sources",
+    async () => {
+      await withSingleArchive("-sources.zip", async (archive) => {
+        const original = hash(await readFile(archive));
+        const guide = join(project, "docs/README.md");
+        const text = await readFile(guide);
+        try {
+          await writeFile(guide, "Revised instructions.\n");
+          const rebuild = run("tests/reconstruction/verify-source-rebuild.mjs");
+          expect(rebuild.status, rebuild.output).toBe(1);
+          expect(rebuild.output).toContain("Source archive differs at docs/README.md");
+          const refused = run("scripts/package.mjs", ["chrome"]);
+          expect(refused.status, refused.output).toBe(1);
+          expect(refused.output).toContain("ZIP inventory differs from distribution");
+          expect(await archives()).toHaveLength(1);
+          expect(hash(await readFile(archive))).toBe(original);
+        } finally {
+          await writeFile(guide, text);
+        }
+        const added = run("scripts/package.mjs", ["chrome"]);
+        expect(added.status, added.output).toBe(0);
+        expect((await archives()).sort()).toEqual([
+          expect.stringMatching(/-chrome-/),
+          expect.stringMatching(/-sources\.zip$/),
+        ]);
+      });
+    },
+    PIPELINE_TIMEOUT * 3,
+  );
+
+  it.each([
+    ["omitted", "Missing local development dependency"],
+    ["outdated", "Lockfile version mismatch"],
+  ])(
+    "refuses a successful npm ci with %s development dependencies before building",
+    async (mode, message) => {
+      await ensureBatch();
+      const npm = join(fixture, "simulate-install.cjs");
+      await writeFile(
+        npm,
+        `
+        const assert = require("node:assert/strict");
+        const fs = require("node:fs");
+        assert.equal(process.argv[2], "ci");
+        assert(process.argv.includes("--include=dev"));
+        if (process.env.INSTALL_MODE === "outdated") {
+          const name = Object.keys(JSON.parse(fs.readFileSync("package.json")).devDependencies)[0];
+          const directory = "node_modules/" + name;
+          fs.mkdirSync(directory, { recursive: true });
+          fs.writeFileSync(directory + "/package.json", JSON.stringify({ name, version: "0.0.0" }));
+        }
+      `,
+      );
+      const result = run("tests/reconstruction/verify-source-rebuild.mjs", [], {
+        npm_execpath: npm,
+        npm_config_omit: "dev",
+        npm_config_offline: "true",
+        INSTALL_MODE: mode,
+        EXTENSIONS_VALIDATION_OUTPUT: `audit/local/empty-cache-${mode}`,
+      });
+      expect(result.status, result.output).toBe(1);
+      expect(result.output).toContain(message);
+      expect(result.output).not.toContain("Building the three targets");
+      const output = join(project, "audit/local/source-rebuild");
+      for (const attempt of await readdir(output))
+        expect(await readdir(join(output, attempt))).not.toContain("report.json");
+    },
+    PIPELINE_TIMEOUT * 2,
   );
 });

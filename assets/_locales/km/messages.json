@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — កំពុងភ្ជាប់ឡើងវិញ"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — កំពុងផ្ដាច់…"
+  },
   "actionError": {
     "message": "FuzeVPN — ត្រូវការការយកចិត្តទុកដាក់"
   },
@@ -144,7 +147,7 @@
     "message": "ធ្វើបច្ចុប្បន្នភាពឧបករណ៍"
   },
   "deviceCount": {
-    "message": "ឧបករណ៍ $1 / $2"
+    "message": "ឧបករណ៍ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "កំពុងផ្ទុកឧបករណ៍…"
@@ -207,7 +210,7 @@
     "message": "ផ្ទៀងផ្ទាត់អាសយដ្ឋានអ៊ីមែលរបស់អ្នក មុនពេលបើកការការពារ។"
   },
   "errorVerificationCooldown": {
-    "message": "អាចស្នើសុំអ៊ីមែលថ្មីបានក្នុងរយៈពេល $1 វិនាទីទៀត។"
+    "message": "បន្ទាប់ពី $1 វិនាទី អ្នកអាចស្នើសុំអ៊ីមែលថ្មីបាន។"
   },
   "error_verification_email_cooldown": {
     "message": "សូមរង់ចាំ មុនពេលស្នើសុំអ៊ីមែលមួយទៀត។"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "មិនអាចរក្សាទុកភាសាបានទេ។ ជម្រើសមុនរបស់អ្នកត្រូវបានរក្សាទុក។ សូមព្យាយាមម្ដងទៀត។"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "មិនអាចបញ្ជាក់ថាតើជម្រើសភាសាត្រូវបានរក្សាទុកឬអត់ទេ។"
+  },
+  "languageLoadError": {
+    "message": "មិនអាចផ្ទុកភាសានេះបានទេ។"
   },
   "publicIp": {
     "message": "IP សាធារណៈ"

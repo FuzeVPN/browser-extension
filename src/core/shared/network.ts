@@ -4,6 +4,8 @@ import type { AppSnapshot } from "./state";
 
 // Successful observations stay cached for 30 seconds; failed ones can recover sooner.
 export const NETWORK_OBSERVATION_POLL_MS = 5_000;
+export const NETWORK_OBSERVATION_CACHE_MS = 30_000;
+export const NETWORK_OBSERVATION_TIMEOUT_MS = 8_000;
 
 export interface NetworkObservation {
   status: "idle" | "checking" | "ready" | "unavailable";

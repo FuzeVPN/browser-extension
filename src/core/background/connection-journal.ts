@@ -14,6 +14,7 @@ const ACTIONS = [
   "refresh_locations",
   "get_snapshot",
 ] as const;
+const COMMAND_OUTCOMES = ["success", "failure", "superseded"] as const;
 const STATES = [
   "logged_out",
   "disconnected",
@@ -73,6 +74,9 @@ export interface ConnectionTrace {
   event: "command" | "state" | "catalog" | "target" | "failure";
   phase?: "start" | "end";
   action?: (typeof ACTIONS)[number];
+  /** Worker-local pair of command events, independent of controller operations. */
+  commandId?: number;
+  outcome?: (typeof COMMAND_OUTCOMES)[number];
   operation?: number;
   source?: "automatic" | "requested" | "security" | "persisted" | "local" | "api";
   reason?: "no_target" | "catalog_missing" | "select_missing" | "automatic_empty";
@@ -102,6 +106,7 @@ export class ConnectionJournal {
   private events: ConnectionEvent[] = [];
   private pending: Omit<ConnectionEvent, "sequence">[] = [];
   private sequence = 0;
+  private commandSequence = 0;
   private initialized = false;
   private cleared = false;
   private writes: Promise<void> = Promise.resolve();
@@ -128,6 +133,11 @@ export class ConnectionJournal {
 
   initialize(): Promise<void> {
     return this.ready;
+  }
+
+  nextCommandId(): number {
+    this.commandSequence = (this.commandSequence % MAX_SEQUENCE) + 1;
+    return this.commandSequence;
   }
 
   /** Bind asynchronous work to the history that existed before it started. */
@@ -332,6 +342,11 @@ function sanitize(value: unknown): ConnectionTrace | null {
   for (const [key, allowed] of Object.entries(vocabulary))
     if (typeof input[key] === "string" && allowed.some((item) => item === input[key]))
       output[key] = input[key];
+  if (input.event === "command") {
+    if (integer(input.commandId, 1, MAX_SEQUENCE)) output.commandId = input.commandId;
+    if (input.phase === "end" && COMMAND_OUTCOMES.some((item) => item === input.outcome))
+      output.outcome = input.outcome;
+  }
   if (input.error === null) output.error = null;
   if (input.httpStatus === null || integer(input.httpStatus, 100, 599))
     output.httpStatus = input.httpStatus;

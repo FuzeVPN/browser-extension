@@ -365,3 +365,47 @@ describe("renewal ownership across concurrent commands", () => {
     expect(h.proxy.active).toBeNull();
   });
 });
+
+it.each(["disconnect", "logout"] as const)(
+  "OK DE2 la relecture du budget ne retient pas %s",
+  async (stop) => {
+    const h = liveHarness();
+    await h.controller.initialize();
+    await h.controller.startupConnectionSettled();
+    const stored = structuredClone(h.storage.transient);
+    const reading = deferred<typeof stored>();
+    vi.spyOn(h.storage, "readTransient").mockReturnValueOnce(reading.promise);
+    vi.useFakeTimers();
+    try {
+      const settings = h.controller.updateSecurityPreferences(true, false);
+      await vi.advanceTimersByTimeAsync(1);
+      const done = vi.fn();
+      const stopping = h.controller[stop]().then((outcome) => {
+        done(outcome);
+        return outcome;
+      });
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect.soft(done).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+      expect.soft(h.controller.getSnapshot().status).not.toBe("disconnecting");
+      expect.soft(h.storage.persisted.autoConnect).toBe(false);
+      expect.soft(h.securityStorage.state?.protectionRequested).toBe(false);
+      reading.resolve(stored);
+      await vi.advanceTimersByTimeAsync(1);
+      await settings;
+      expect(await stopping).toMatchObject({ ok: true });
+      expect(h.controller.getSnapshot()).toMatchObject({
+        protected: false,
+        protectionRequested: false,
+      });
+      expect(h.storage.transient.proxySession).toBeNull();
+      expect(h.alarms.session).toBeNull();
+      expect(h.alarms.retryAt).toBeNull();
+      expect(h.alarms.reconnectAt).toBeNull();
+      if (stop === "logout") expect(h.storage.persisted.profile).toBeNull();
+    } finally {
+      reading.resolve(stored);
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  },
+);

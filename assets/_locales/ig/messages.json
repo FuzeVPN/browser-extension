@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Na-ejikọ ọzọ"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Na-akwụsị njikọ…"
+  },
   "actionError": {
     "message": "FuzeVPN — Achọrọ nlebara anya"
   },
@@ -144,7 +147,7 @@
     "message": "Melite ngwaọrụ"
   },
   "deviceCount": {
-    "message": "Ngwaọrụ $1 / $2"
+    "message": "Ngwaọrụ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Na-ebugo ngwaọrụ…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Enweghị ike ịchekwa asụsụ ahụ. Edobere nhọrọ gị gara aga. Nwaa ọzọ."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Enweghị ike ikwenye ma echekwara asụsụ ị họọrọ."
+  },
+  "languageLoadError": {
+    "message": "Enweghị ike ibunye asụsụ a."
   },
   "publicIp": {
     "message": "IP ọha"

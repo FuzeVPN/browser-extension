@@ -1,13 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import { DiagnosticService, DIAGNOSTIC_DELIVERY_KEY } from "../../src/core/diagnostics/service";
 import type { DiagnosticAccount } from "../../src/core/diagnostics/delivery";
 import type { DiagnosticReadModel } from "../../src/core/diagnostics/collector";
 import {
   isDiagnosticRequest,
+  type DiagnosticResponse,
   type DiagnosticUiState,
   type DiagnosticWorkerRequest,
 } from "../../src/core/shared/diagnostics-ui";
+import {
+  parseDiagnosticReport,
+  serializeDiagnosticReport,
+  type DiagnosticReport,
+} from "../../src/core/shared/diagnostic-report";
+import { withReadDeadline } from "../../src/core/shared/read-deadline";
 import { EMPTY_SNAPSHOT } from "../../src/core/shared/state";
 import { EMPTY_NETWORK_OBSERVATION } from "../../src/core/shared/network";
 import { DiagnosticConnection, diagnosticErrorKey } from "../../src/ui/diagnostics-page/client";
@@ -48,6 +58,7 @@ async function fixture() {
   const local: Record<string, unknown> = {};
   const session: Record<string, unknown> = {};
   const broadcasts: DiagnosticUiState[] = [];
+  let pageListener: ((state: DiagnosticUiState) => void) | undefined;
   const model: DiagnosticReadModel = {
     snapshot: {
       ...structuredClone(EMPTY_SNAPSHOT),
@@ -116,12 +127,17 @@ async function fixture() {
     language: () => "fr" as const,
     version: () => "0.9.2",
     environment: async () => ({ browser_name: "chrome" as const }),
-    onChanged: (state: DiagnosticUiState) => broadcasts.push(structuredClone(state)),
+    onChanged(state: DiagnosticUiState) {
+      broadcasts.push(structuredClone(state));
+      pageListener?.(state);
+    },
   };
   let service = new DiagnosticService(dependencies);
   await service.initialize();
   await service.delivery.pump();
-  const send = vi.fn(async (request: DiagnosticWorkerRequest) => service.handle(request));
+  const send = vi.fn<(request: DiagnosticWorkerRequest) => Promise<DiagnosticResponse | undefined>>(
+    async (request) => service.handle(request),
+  );
   const client = new DiagnosticConnection(() => {}, send);
   const receiveCurrent = () =>
     client.receive({ type: "diagnostics_changed", state: service.state() });
@@ -148,6 +164,17 @@ async function fixture() {
     requestPermission,
     get service() {
       return service;
+    },
+    subscribe(listener: (state: DiagnosticUiState) => void) {
+      pageListener = listener;
+      listener(service.state());
+    },
+    async prepareDraft() {
+      const { workerId, accountEpoch } = service.state();
+      if (accountEpoch === undefined) throw new Error("missing_diagnostic_context");
+      const result = await service.handle({ type: "diagnostics_run", workerId, accountEpoch });
+      if (!result.ok || !result.reportId) throw new Error(result.error ?? "missing_report_id");
+      return { ...result, reportId: result.reportId };
     },
     receiveCurrent,
     switchAccount,
@@ -176,13 +203,13 @@ async function fixture() {
 
 async function consentIntent(f: Awaited<ReturnType<typeof fixture>>, kind: "automatic" | "manual") {
   if (kind === "automatic") return { type: "diagnostics_set_auto", enabled: true } as const;
-  const prepared = await f.service.handle({ type: "diagnostics_run" });
+  const prepared = await f.prepareDraft();
   expect(prepared.ok).toBe(true);
   expect(prepared.reportId).toBeDefined();
   f.receiveCurrent();
   return {
     type: "diagnostics_send",
-    reportId: prepared.reportId!,
+    reportId: prepared.reportId,
     consent: true,
     noticeVersion: 1,
   } as const;
@@ -535,6 +562,7 @@ describe("diagnostics consent context across the real UI client and service", ()
       for (const intent of [
         { type: "diagnostics_set_auto", enabled: true },
         manual,
+        { type: "diagnostics_run" },
         { type: "diagnostics_clear_history" },
       ]) {
         const wire = { ...intent, ...context };
@@ -639,6 +667,644 @@ describe("diagnostics consent context across the real UI client and service", ()
     f.receiveCurrent();
     const disabled = await f.client.request({ type: "diagnostics_set_auto", enabled: false });
     expect(disabled?.ok).toBe(true);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+});
+
+// Exercise the real event handlers and rendering, without starting the browser page.
+const pageSource = readFileSync(
+  new URL("../../src/ui/diagnostics-page/diagnostics.ts", import.meta.url),
+  "utf8",
+);
+const pageAst = ts.createSourceFile("diagnostics.ts", pageSource, ts.ScriptTarget.Latest, true);
+const pageFunctions = new Set([
+  "changed",
+  "selected",
+  "resetSelection",
+  "selectReport",
+  "command",
+  "schedulePoll",
+  "render",
+  "date",
+  "exportConnectionLog",
+  "downloadJson",
+]);
+const declarations = pageAst.statements
+  .filter(ts.isFunctionDeclaration)
+  .filter((node) => pageFunctions.has(node.name?.text ?? ""));
+if (declarations.length !== pageFunctions.size) throw new Error("missing_page_function");
+const handlers = pageAst.statements.filter((node) => {
+  const text = node.getText(pageAst);
+  return (
+    (text.startsWith("elements.") || text.startsWith("element(")) &&
+    text.includes("addEventListener")
+  );
+});
+const pageScript = ts.transpileModule(
+  [...declarations, ...handlers].map((node) => node.getText(pageAst)).join("\n"),
+  {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  },
+).outputText;
+
+class PageOption {
+  constructor(
+    public textContent: string,
+    public value: string,
+  ) {}
+}
+
+class PageNode {
+  private readonly events = new Map<string, () => void>();
+  private readonly attributes = new Map<string, string>();
+  checked = false;
+  disabled = false;
+  hidden = false;
+  textContent = "";
+  options: PageOption[] = [];
+  dataset: Record<string, string> = {};
+  value = "";
+  replaceChildren(...values: PageOption[]) {
+    this.options = values;
+  }
+  getAttribute(name: string) {
+    return this.attributes.get(name) ?? null;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+  addEventListener(event: string, fn: () => void) {
+    this.events.set(event, fn);
+  }
+  private dispatch(event: string) {
+    expect(this.disabled).toBe(false);
+    expect(this.hidden).toBe(false);
+    const handler = this.events.get(event);
+    if (!handler) throw new Error("missing_page_handler");
+    handler();
+  }
+  click() {
+    this.dispatch("click");
+  }
+  choose(value: string) {
+    expect(this.options.map((option) => option.value)).toContain(value);
+    this.value = value;
+    this.dispatch("change");
+  }
+}
+
+function openPage(f: Awaited<ReturnType<typeof fixture>>) {
+  const registry = new Map<string, PageNode>();
+  function element(id: string) {
+    const existing = registry.get(id);
+    if (existing) return existing;
+    const node = new PageNode();
+    registry.set(id, node);
+    return node;
+  }
+  const elements = {
+    auto: element("autoReporting"),
+    run: element("runButton"),
+    clear: element("clearHistoryButton"),
+    connectionLog: element("connectionLogButton"),
+    reload: element("reloadButton"),
+    select: element("reportSelect"),
+    consent: element("sendConsent"),
+    send: element("sendButton"),
+    cancel: element("cancelButton"),
+    delete: element("deleteButton"),
+    export: element("exportButton"),
+  };
+  const download = vi.fn<(filename: string, href: string) => void>();
+  const document = {
+    visibilityState: "visible",
+    documentElement: {},
+    querySelectorAll: () => [],
+    body: { append: vi.fn() },
+    createElement(name: string) {
+      if (name !== "a") return new PageNode();
+      return {
+        download: "",
+        href: "",
+        click() {
+          download(this.download, this.href);
+        },
+        remove: vi.fn(),
+      };
+    },
+  };
+  const client = new DiagnosticConnection(() => page.changed(), f.send);
+  const page = {
+    client,
+    elements,
+    element,
+    document,
+    changed(): void {
+      throw new Error("missing_page_changed");
+    },
+    get state() {
+      const state = client.state;
+      if (state?.accountEpoch === undefined) throw new Error("missing_diagnostic_context");
+      return { ...state, accountEpoch: state.accountEpoch };
+    },
+    selectedId: null as string | null,
+    selectionRevision: 0,
+    busy: false,
+    content: null as DiagnosticReport | null,
+    contentFailure: false,
+    contentUnanswered: false,
+    localFailure: null,
+    exportingConnectionLog: false,
+    poll: undefined,
+    language: "fr",
+    languageCatalogFailed: false,
+    message: (key: string) => key,
+    diagnosticErrorKey,
+    parseDiagnosticReport,
+    serializeDiagnosticReport,
+    requestDiagnosticsConsent,
+    withReadDeadline,
+    configureLegalLinks: () => {},
+    languageDirection: () => "ltr",
+    languageLoader: { request: () => {} },
+    Option: PageOption,
+    download,
+    Blob,
+    URL: {
+      createObjectURL: vi.fn((_blob: Blob) => "blob:synthetic"),
+      revokeObjectURL: vi.fn<(url: string) => void>(),
+    },
+    urls: new Set<string>(),
+    setTimeout: (fn: () => void, delay: number) => setTimeout(fn, delay),
+    clearTimeout: (timer: ReturnType<typeof setTimeout> | undefined) => clearTimeout(timer),
+  };
+  runInNewContext(pageScript, page);
+  f.subscribe((state) => client.receive({ type: "diagnostics_changed", state }));
+  return page;
+}
+
+function sentRequest(f: Awaited<ReturnType<typeof fixture>>, index: number) {
+  const result = f.send.mock.results[index];
+  if (result?.type !== "return") throw new Error("missing_diagnostic_request");
+  return result.value;
+}
+
+describe("Assistance — critères de fermeture", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each(["réveil", "historique"])(
+    "OK AS1 %s — un refus reste visible et la reprise supprime seulement le brouillon voulu",
+    async (mode) => {
+      const f = await fixture();
+      if (mode === "historique") {
+        f.service.record("connect", { ok: true });
+        await f.settle();
+      }
+      const first = await f.prepareDraft();
+      const second = await f.prepareDraft();
+      const p = openPage(f);
+      await f.settle();
+      const target = p.selectedId;
+      if (!target) throw new Error("missing_delete_target");
+      expect([first.reportId, second.reportId]).toContain(target);
+      const neighbour = first.reportId === target ? second.reportId : first.reportId;
+      expect(p.content?.report_id).toBe(target);
+      expect(p.elements.select.value).toBe(target);
+      const previous = p.state;
+      const originalWrite = f.storage.session.set.getMockImplementation()!;
+      const refused = vi.fn();
+      f.storage.session.set.mockImplementation(async (value) => {
+        const drafts = value.fuzevpnDiagnosticDrafts;
+        if (
+          drafts &&
+          typeof drafts === "object" &&
+          "drafts" in drafts &&
+          Array.isArray(drafts.drafts) &&
+          drafts.drafts.length === 1 &&
+          !refused.mock.calls.length
+        ) {
+          refused();
+          throw new Error("storage_unavailable");
+        }
+        return originalWrite(value);
+      });
+      let wake = true;
+      f.send.mockImplementation(async (request) => {
+        if (wake && request.type === "diagnostics_delete") {
+          wake = false;
+          if (mode === "réveil") await f.restart();
+          else {
+            expect(previous.historyCount).toBe(1);
+            await expect(
+              f.service.handle({
+                type: "diagnostics_clear_history",
+                workerId: previous.workerId,
+                accountEpoch: previous.accountEpoch,
+              }),
+            ).resolves.toMatchObject({ ok: true, state: { historyCount: 0 } });
+          }
+        }
+        return f.service.handle(request);
+      });
+      const deletions = () =>
+        f.send.mock.calls.flatMap(([r], i) =>
+          r.type === "diagnostics_delete" ? [{ index: i, reportId: r.reportId }] : [],
+        );
+      p.elements.delete.click();
+      expect(p.busy).toBe(true);
+      await expect(sentRequest(f, deletions()[0]!.index)).resolves.toMatchObject({
+        ok: false,
+        error: "storage_unavailable",
+      });
+      await f.settle();
+      expect(refused).toHaveBeenCalledOnce();
+      if (mode === "réveil") expect(p.state.workerId).not.toBe(previous.workerId);
+      else {
+        expect(p.state.workerId).toBe(previous.workerId);
+        expect(p.state.ownerEpoch).toBe(previous.ownerEpoch);
+        expect(p.state.accountEpoch).toBe(previous.accountEpoch + 1);
+      }
+      expect(
+        f.service
+          .state()
+          .reports.map((r) => r.id)
+          .sort(),
+      ).toEqual([target, neighbour].sort());
+      expect(p.busy).toBe(false);
+      // En contexte incertain, un voisin ne peut jamais devenir une cible active par défaut.
+      const deleteBlocked = p.elements.delete.disabled || p.elements.delete.hidden;
+      expect(
+        deleteBlocked || p.elements.select.value === target,
+        "Le bouton Supprimer est actif sur un autre brouillon après le refus",
+      ).toBe(true);
+      expect(p.element("pageError").hidden, "Le refus doit rester signalé").toBe(false);
+      expect(p.element("pageError").textContent).not.toBe("");
+      expect(deletions()).toHaveLength(1);
+      if (deleteBlocked) {
+        expect(p.elements.select.value).not.toBe(target);
+        p.elements.select.choose(target);
+        await f.settle();
+      }
+      expect(p.elements.select.value).toBe(target);
+      expect(p.content?.report_id).toBe(target);
+      p.elements.delete.click();
+      expect(deletions().map((item) => item.reportId)).toEqual([target, target]);
+      await expect(sentRequest(f, deletions()[1]!.index)).resolves.toMatchObject({ ok: true });
+      await f.settle();
+      expect(p.element("pageError").hidden).toBe(true);
+      expect(p.elements.select.value).toBe(neighbour);
+      expect(p.content?.report_id).toBe(neighbour);
+      await f.restart();
+      expect(f.service.state().reports.map((r) => r.id)).toEqual([neighbour]);
+      expect(f.fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a concurrent deletion refusal visible and requires a new selection after rollback", async () => {
+    const f = await fixture();
+    await f.prepareDraft();
+    await f.prepareDraft();
+    const p = openPage(f);
+    await f.settle();
+    const target = p.selectedId;
+    if (!target) throw new Error("missing_delete_target");
+    const ids = p.state.reports.map((report) => report.id).sort();
+    expect(ids).toHaveLength(2);
+    expect(p.content?.report_id).toBe(target);
+
+    // The other page reaches storage first. Hold the write until this page gets its refusal.
+    const writing = deferred<undefined>();
+    const release = deferred<undefined>();
+    let otherPage: Promise<DiagnosticResponse> | undefined;
+    f.storage.session.set.mockImplementationOnce(async () => {
+      writing.resolve(undefined);
+      await release.promise;
+      throw new Error("quota");
+    });
+    f.send.mockImplementationOnce(async (request) => {
+      otherPage = f.service.handle(request);
+      await writing.promise;
+      return f.service.handle(request);
+    });
+    const index = f.send.mock.calls.length;
+    p.elements.delete.click();
+    expect(f.send.mock.calls[index]?.[0]).toEqual({ type: "diagnostics_delete", reportId: target });
+    const refusal = await sentRequest(f, index);
+    await f.settle();
+    const errorDuringDelete = !p.element("pageError").hidden;
+    const disabledDuringDelete = p.elements.delete.disabled;
+    release.resolve(undefined);
+    await expect(otherPage).resolves.toMatchObject({ ok: false, error: "storage_unavailable" });
+    await f.settle();
+
+    expect(refusal).toMatchObject({ ok: false, error: "unavailable" });
+    expect(refusal?.state.reports.map((report) => report.id)).toEqual(
+      ids.filter((id) => id !== target),
+    );
+    expect(errorDuringDelete).toBe(true);
+    expect(disabledDuringDelete).toBe(true);
+    expect(
+      f.service
+        .state()
+        .reports.map((report) => report.id)
+        .sort(),
+    ).toEqual(ids);
+    expect(p.state.reports.map((report) => report.id).sort()).toEqual(ids);
+    expect(p.client.available).toBe(true);
+    expect(p.element("pageError").hidden).toBe(false);
+    expect(p.element("pageError").textContent).not.toBe("");
+    expect(p.selectedId).toBe("");
+    expect(p.elements.select.value).toBe("");
+    expect(p.content).toBeNull();
+    expect(p.elements.delete.disabled).toBe(true);
+    expect(p.elements.export.disabled).toBe(true);
+
+    p.elements.select.choose(target);
+    await f.settle();
+    expect(p.content?.report_id).toBe(target);
+    expect(p.elements.delete.disabled).toBe(false);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("preserves the second report chosen while the restarting worker restores its draft list", async () => {
+    const f = await fixture();
+    await f.prepareDraft();
+    await f.prepareDraft();
+    const p = openPage(f);
+    await f.settle();
+    const previousWorker = p.state.workerId;
+    const target = p.state.reports.find((report) => report.id !== p.selectedId)?.id;
+    if (!target) throw new Error("missing_second_report");
+    expect(p.content?.report_id).toBe(p.selectedId);
+    const start = f.send.mock.calls.length;
+    f.send.mockImplementationOnce(async (request) => {
+      await f.restart();
+      return f.service.handle(request);
+    });
+    p.elements.select.choose(target);
+    await f.settle();
+    expect(f.send.mock.calls[start]?.[0]).toEqual({ type: "diagnostics_report", reportId: target });
+    expect(p.state.workerId).not.toBe(previousWorker);
+    expect(p.state.reports).toHaveLength(2);
+    expect(p.selectedId).toBe(target);
+    expect(p.elements.select.value).toBe(target);
+    expect(p.content?.report_id).toBe(target);
+    expect(p.elements.delete.disabled).toBe(false);
+    expect(p.elements.export.disabled).toBe(false);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each(["réveil", "historique"])(
+    "OK AS2 %s — le rapport unique redevient exportable sans nouvelle publication",
+    async (mode) => {
+      const f = await fixture();
+      if (mode === "historique") {
+        f.service.record("connect", { ok: true });
+        await f.settle();
+      }
+      const made = await f.prepareDraft();
+      expect(made.ok).toBe(true);
+      const held = deferred<undefined>();
+      f.send.mockImplementationOnce(() => held.promise);
+      vi.useFakeTimers();
+      const p = openPage(f);
+      const before = p.state;
+      expect(f.send).toHaveBeenCalledExactlyOnceWith({
+        type: "diagnostics_report",
+        reportId: made.reportId,
+      });
+      if (mode === "réveil") {
+        await f.restart();
+        expect(p.state.workerId).not.toBe(before.workerId);
+      } else {
+        expect(before.historyCount).toBe(1);
+        await expect(
+          f.service.handle({
+            type: "diagnostics_clear_history",
+            workerId: before.workerId,
+            accountEpoch: before.accountEpoch,
+          }),
+        ).resolves.toMatchObject({ ok: true, state: { historyCount: 0 } });
+        expect(p.state.workerId).toBe(before.workerId);
+        expect(p.state.accountEpoch).toBe(before.accountEpoch + 1);
+        expect(p.state.ownerEpoch).toBe(before.ownerEpoch);
+      }
+      expect(p.state.reports.map((r) => r.id)).toEqual([made.reportId]);
+      expect(p.state.reports[0]?.canSend).toBe(true);
+      expect(p.client.available).toBe(true);
+      held.resolve(undefined);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(
+        p.elements.export.disabled,
+        "Le seul rapport reste impossible à exporter après la reprise",
+      ).toBe(false);
+      expect(p.contentFailure).toBe(false);
+      expect(p.element("reportContentError").hidden).toBe(true);
+      expect(p.elements.select.value).toBe(made.reportId);
+      expect(p.elements.select.options).toHaveLength(1);
+      expect(p.elements.consent.disabled).toBe(false);
+      expect(p.elements.consent.checked).toBe(false);
+      expect(p.elements.send.disabled).toBe(true);
+      expect(p.content?.report_id).toBe(made.reportId);
+      const reads = () =>
+        f.send.mock.calls.flatMap(([r]) => (r.type === "diagnostics_report" ? [r.reportId] : []));
+      expect(reads()).toEqual([made.reportId, made.reportId]);
+      p.elements.export.click();
+      expect(p.download).toHaveBeenCalledExactlyOnceWith(
+        "fuzevpn-diagnostic-" + made.reportId + ".json",
+        "blob:synthetic",
+      );
+      const body = await p.URL.createObjectURL.mock.calls[0]![0].text();
+      expect(JSON.parse(body)).toMatchObject({ report_id: made.reportId });
+      await expect(
+        f.service.handle({ type: "diagnostics_report", reportId: made.reportId }),
+      ).resolves.toMatchObject({ ok: true, report: { report_id: made.reportId } });
+      const revision = p.state.revision;
+      f.service.record("connect", { ok: true });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(p.state.revision).toBeGreaterThan(revision);
+      expect(reads()).toHaveLength(2);
+      expect(p.content?.report_id).toBe(made.reportId);
+      expect(p.elements.export.disabled).toBe(false);
+      expect(f.fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it("limits the automatic recovery to one read and lets the user retry the same report", async () => {
+    const f = await fixture();
+    const { reportId } = await f.prepareDraft();
+    const first = deferred<undefined>();
+    f.send
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(async () => ({
+        diagnosticsVersion: 1,
+        ok: false,
+        error: "content_unavailable",
+        state: f.service.state(),
+      }));
+    const reads = () =>
+      f.send.mock.calls.flatMap(([r]) => (r.type === "diagnostics_report" ? [r.reportId] : []));
+    const p = openPage(f);
+    const retry = p.element("retryReportButton");
+    const previousWorker = p.state.workerId;
+    expect(reads()).toEqual([reportId]);
+    expect(retry.hidden).toBe(true);
+
+    await f.restart();
+    expect(p.state.workerId).not.toBe(previousWorker);
+    first.resolve(undefined);
+    await f.settle();
+    expect(reads()).toEqual([reportId, reportId]);
+    expect(p.client.available).toBe(true);
+    expect(p.element("reportContentError").hidden).toBe(false);
+    expect(p.elements.export.disabled).toBe(true);
+    expect(p.content).toBeNull();
+    expect(retry.hidden).toBe(false);
+
+    for (const action of ["connect", "disconnect"]) {
+      const revision = p.state.revision;
+      f.service.record(action, { ok: true });
+      await f.settle();
+      expect(p.state.revision).toBeGreaterThan(revision);
+      expect(reads()).toEqual([reportId, reportId]);
+    }
+    retry.click();
+    await f.settle();
+    expect(reads()).toEqual([reportId, reportId, reportId]);
+    expect(p.content?.report_id).toBe(reportId);
+    expect(p.elements.select.value).toBe(reportId);
+    expect(p.element("reportContentError").hidden).toBe(true);
+    expect(retry.hidden).toBe(true);
+    expect(p.elements.export.disabled).toBe(false);
+    expect(p.elements.send.disabled).toBe(true);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("Assistance — export et quota", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("OK AS3 une nouvelle demande d’export acceptée efface son erreur et préserve tout refus indépendant", async () => {
+    const f = await fixture();
+    const made = await f.prepareDraft();
+    const p = openPage(f);
+    await f.settle();
+    expect(p.content?.report_id).toBe(made.reportId);
+    const banner = p.element("pageError");
+    expect(banner.hidden).toBe(true);
+    vi.useFakeTimers();
+    const failNext = () =>
+      p.URL.createObjectURL.mockImplementationOnce(() => {
+        throw new Error("local_download_unavailable");
+      });
+    failNext();
+    p.elements.export.click();
+    expect(p.download).not.toHaveBeenCalled();
+    expect(banner.textContent).toBe("diagnosticsFailure");
+    expect(banner.hidden).toBe(false);
+    p.elements.export.click();
+    expect(p.URL.createObjectURL).toHaveBeenCalledTimes(2);
+    expect(p.URL.createObjectURL.mock.results.map((r) => r.type)).toEqual(["throw", "return"]);
+    expect(p.download).toHaveBeenCalledExactlyOnceWith(
+      "fuzevpn-diagnostic-" + made.reportId + ".json",
+      "blob:synthetic",
+    );
+    const body = await p.URL.createObjectURL.mock.calls[1]![0].text();
+    expect(JSON.parse(body)).toMatchObject({ report_id: made.reportId });
+    expect(
+      banner.hidden,
+      "La page conserve le message d’échec après avoir déclenché le bon téléchargement",
+    ).toBe(true);
+    const revision = p.state.revision;
+    f.service.record("connect", { ok: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(p.state.revision).toBeGreaterThan(revision);
+    expect(p.URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:synthetic");
+    expect(banner.hidden).toBe(true);
+    expect(p.elements.export.disabled).toBe(false);
+    expect(p.download).toHaveBeenCalledTimes(1);
+    // Un refus provenant du service reste distinct du message relatif au téléchargement.
+    p.client.error = "queue_full";
+    p.changed();
+    expect(banner.textContent).toBe("diagnosticsQueueFull");
+    failNext();
+    p.elements.export.click();
+    expect(p.download).toHaveBeenCalledTimes(1);
+    p.elements.export.click();
+    expect(p.download).toHaveBeenCalledTimes(2);
+    expect(p.client.error).toBe("queue_full");
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toBe("diagnosticsQueueFull");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(p.URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK AS4 le quota est signalé au premier clic qui réveille le service puis la création reprend après suppression", async () => {
+    const f = await fixture();
+    for (let i = 0; i < 20; i++) expect((await f.prepareDraft()).ok).toBe(true);
+    const p = openPage(f);
+    await f.settle();
+    const before = p.state.workerId;
+    const ids = () => p.state.reports.map((r) => r.id).sort();
+    const original = ids();
+    expect(original).toHaveLength(20);
+    const selected = p.selectedId;
+    const banner = p.element("pageError");
+    expect(banner.hidden).toBe(true);
+    let sleeping = true;
+    f.send.mockImplementation(async (request) => {
+      if (sleeping && request.type === "diagnostics_run") {
+        sleeping = false;
+        await f.restart();
+      }
+      return f.service.handle(request);
+    });
+    const click = async (button: PageNode, type: "diagnostics_run" | "diagnostics_delete") => {
+      const start = f.send.mock.calls.length;
+      button.click();
+      const index = f.send.mock.calls.findIndex(([r], i) => i >= start && r.type === type);
+      expect(index).toBeGreaterThanOrEqual(start);
+      const result = await sentRequest(f, index);
+      if (!result) throw new Error("missing_diagnostic_response");
+      await f.settle();
+      expect(f.send.mock.calls.slice(start).filter(([r]) => r.type === type)).toHaveLength(1);
+      expect(p.busy).toBe(false);
+      expect(p.client.available).toBe(true);
+      return result;
+    };
+    const full = async () => {
+      const result = await click(p.elements.run, "diagnostics_run");
+      expect(result).toMatchObject({ ok: false, error: "queue_full" });
+      expect(ids()).toEqual(original);
+      expect(p.selectedId).toBe(selected);
+      expect(p.state.workerId).not.toBe(before);
+      expect(
+        banner.hidden,
+        "Le refus de quota ne doit pas attendre un deuxième clic pour être signalé",
+      ).toBe(false);
+      expect(banner.textContent).toBe("diagnosticsQueueFull");
+    };
+    await full();
+    const awake = p.state.workerId;
+    await full();
+    expect(p.state.workerId).toBe(awake);
+    expect(await click(p.elements.delete, "diagnostics_delete")).toMatchObject({ ok: true });
+    const remaining = original.filter((id) => id !== selected);
+    expect(ids()).toEqual(remaining);
+    const made = await click(p.elements.run, "diagnostics_run");
+    expect(made.ok).toBe(true);
+    expect(made.reportId).toBeDefined();
+    expect(original).not.toContain(made.reportId);
+    expect(ids()).toEqual([...remaining, made.reportId].sort());
+    expect(p.content?.report_id).toBe(made.reportId);
+    expect(banner.hidden).toBe(true);
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 });

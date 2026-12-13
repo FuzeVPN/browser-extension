@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Menyambungkan kembali"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Memutuskan sambungan…"
+  },
   "actionError": {
     "message": "FuzeVPN — Diperlukan perhatian"
   },
@@ -144,7 +147,7 @@
     "message": "Segarkan perangkat"
   },
   "deviceCount": {
-    "message": "$1 / $2 perangkat"
+    "message": "Perangkat ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Memuat perangkat…"
@@ -207,7 +210,7 @@
     "message": "Verifikasi alamat email Anda sebelum mengaktifkan perlindungan."
   },
   "errorVerificationCooldown": {
-    "message": "Email baru dapat diminta dalam $1 detik."
+    "message": "Email baru dapat diminta setelah $1 detik."
   },
   "error_verification_email_cooldown": {
     "message": "Harap tunggu sebelum meminta email lain."
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Tidak dapat menyimpan bahasa. Pilihan Anda sebelumnya disimpan. Coba lagi."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Tidak dapat memastikan apakah pilihan bahasa telah disimpan."
+  },
+  "languageLoadError": {
+    "message": "Bahasa ini tidak dapat dimuat."
   },
   "publicIp": {
     "message": "IP Publik"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ControllerDependencies } from "../../src/core/background/state-machine";
+import type { DiagnosticsChangedMessage } from "../../src/core/shared/diagnostics-ui";
 import { requiresAccountContext } from "../../src/core/shared/messages";
 import type {
   CommandResult,
@@ -205,7 +206,14 @@ async function fixture(
     }),
   });
   const sendMessage = vi.fn<(message: StateChangedMessage) => Promise<void>>(async () => undefined);
+  const sendDiagnostics = vi.fn<(message: DiagnosticsChangedMessage) => Promise<void>>(
+    async () => undefined,
+  );
   const setTitle = vi.fn<(details: { title: string }) => Promise<void>>(async () => undefined);
+  const setBadgeText = vi.fn<(details: { text: string }) => Promise<void>>(async () => undefined);
+  const setIcon = vi.fn<
+    (details: { imageData: Record<number, { name: string }> }) => Promise<void>
+  >(async () => undefined);
   const storageWrite = vi.fn(async (value: Record<string, unknown>) => {
     Object.assign(stored, structuredClone(value));
   });
@@ -225,7 +233,9 @@ async function fixture(
       },
       onStartup: event("runtime.onStartup"),
       onInstalled: event("runtime.onInstalled"),
-      sendMessage,
+      // Route deferred responses to the intended channel even when diagnostics also change.
+      sendMessage: (message: StateChangedMessage | DiagnosticsChangedMessage) =>
+        message.type === "diagnostics_changed" ? sendDiagnostics(message) : sendMessage(message),
     },
     i18n: { getUILanguage: () => "fr", getMessage: (key: string) => `native:${key}` },
     alarms: {
@@ -281,7 +291,7 @@ async function fixture(
         set: storageWrite,
       },
     },
-    action: { setBadgeText: vi.fn(async () => undefined), setTitle },
+    action: { setBadgeText, setTitle, setIcon },
   });
   const fetcher = vi.fn(async (input: string | URL | Request) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -334,7 +344,10 @@ async function fixture(
     dispatch,
     sender,
     sendMessage,
+    sendDiagnostics,
     setTitle,
+    setBadgeText,
+    setIcon,
     storageWrite,
     initialize,
     getSnapshot,
@@ -1162,6 +1175,7 @@ describe("worker command responses and fallback publication", () => {
 
     await published({ status: "connected", trafficBlocked: false, error: null }, 4);
     await published({ status: "blocked", trafficBlocked: true, error: "network_error" }, 5);
+    expect(f.setBadgeText).toHaveBeenCalledExactlyOnceWith({ text: "" });
     expect(f.setTitle.mock.calls.map(([details]) => details.title)).toEqual([
       "actionBlocked",
       "actionConnected",
@@ -1173,6 +1187,7 @@ describe("worker command responses and fallback publication", () => {
     const f = await fixture();
     await f.send({ type: "get_snapshot" });
     f.setTitle.mockRejectedValueOnce(new Error("action_unavailable"));
+    f.setBadgeText.mockRejectedValueOnce(new Error("action_unavailable"));
     f.snapshot.status = "blocked";
     worker.publish?.(f.snapshot);
     await vi.waitFor(() => expect(f.sendMessage).toHaveBeenCalledTimes(1));
@@ -1181,6 +1196,7 @@ describe("worker command responses and fallback publication", () => {
     worker.publish?.(f.snapshot);
     await vi.waitFor(() => expect(f.sendMessage).toHaveBeenCalledTimes(2));
     // Nothing says that the button shows this status: it is given again.
+    expect(f.setBadgeText.mock.calls).toEqual([[{ text: "" }], [{ text: "" }]]);
     expect(f.setTitle.mock.calls).toEqual([
       [{ title: "actionBlocked" }],
       [{ title: "actionBlocked" }],
@@ -1193,31 +1209,36 @@ describe("worker command responses and fallback publication", () => {
     const action = deferred();
     f.setTitle.mockImplementationOnce(() => action.promise);
     worker.publish?.(f.snapshot);
-    await vi.waitFor(() => expect(f.setTitle).toHaveBeenCalledOnce());
-    expect(f.sendMessage).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(f.sendMessage).toHaveBeenCalledOnce());
+    expect(f.setTitle).toHaveBeenCalledExactlyOnceWith({ title: "actionDisconnected" });
+    const first = f.sendMessage.mock.calls[0]![0].snapshot;
+    expect(first.status).toBe("disconnected");
+    const command = await f.send({ type: "get_snapshot" });
     for (let index = 0; index < 50; index += 1) {
       f.snapshot.status = "blocked";
       f.snapshot.trafficBlocked = true;
       f.snapshot.error = index === 49 ? "network_error" : "proxy_unavailable";
       worker.publish?.(f.snapshot);
     }
-    const command = await f.send({ type: "get_snapshot" });
-    action.resolve();
     await vi.waitFor(() => expect(f.sendMessage).toHaveBeenCalledTimes(2));
-    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(f.setTitle).toHaveBeenCalledTimes(2);
-    expect(f.sendMessage).toHaveBeenCalledTimes(2);
-    const first = f.sendMessage.mock.calls[0]![0].snapshot;
-    const second = f.sendMessage.mock.calls[1]![0].snapshot;
-    for (const snapshot of [first, second]) {
-      expect(snapshot).toMatchObject({ status: "blocked", error: "network_error" });
-      expect(snapshot.snapshotVersion?.workerId).toBe(command.snapshot.snapshotVersion?.workerId);
-    }
-    expect(first.snapshotVersion!.revision).toBeGreaterThan(
-      command.snapshot.snapshotVersion!.revision,
-    );
-    expect(second.snapshotVersion!.revision).toBeGreaterThan(first.snapshotVersion!.revision);
     expect(f.setTitle.mock.calls[1]).toEqual([{ title: "actionBlocked" }]);
+    const second = f.sendMessage.mock.calls[1]![0].snapshot;
+    expect(second).toMatchObject({
+      status: "blocked",
+      error: "network_error",
+      trafficBlocked: true,
+    });
+    const version = command.snapshot.snapshotVersion!;
+    expect(first.snapshotVersion!.workerId).toBe(version.workerId);
+    expect(second.snapshotVersion!.workerId).toBe(version.workerId);
+    expect(first.snapshotVersion!.revision).toBeLessThan(version.revision);
+    expect(second.snapshotVersion!.revision).toBeGreaterThan(version.revision);
+    action.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(f.setTitle).toHaveBeenCalledTimes(3);
+    expect(f.setTitle).toHaveBeenLastCalledWith({ title: "actionBlocked" });
+    expect(f.sendMessage).toHaveBeenCalledTimes(2);
   });
 
   it("publishes the latest change after a previous broadcast settles", async () => {
@@ -1657,5 +1678,170 @@ describe("preferences kept in the profile when the signed-in account changes", (
       expect(f.stored[OWNER_KEY]).toEqual({ owner: await preferenceOwnerDigest("test-account") }),
     );
     expect(f.stored[LOCATION_KEY]).toMatchObject({ favoriteIds: [LOCATION_ID], reset: RESET });
+  });
+});
+
+describe("Publication et indicateur de barre d’outils", () => {
+  afterEach(async () => {
+    vi.useRealTimers();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function toolbarFixture(connectedImage?: Promise<void>) {
+    const f = await fixture();
+    await f.send({ type: "get_snapshot" });
+    // Les PNG simulés conservent leur nom de ressource dans l'objet image.
+    const icons = () => f.setIcon.mock.calls.map(([details]) => details.imageData[16]?.name);
+    vi.stubGlobal("createImageBitmap", async (blob: Blob) => ({
+      name: await blob.text(),
+      close() {},
+    }));
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext() {
+          let name = "";
+          return {
+            drawImage(image: { name: string }) {
+              name = image.name;
+            },
+            getImageData() {
+              return { name };
+            },
+          };
+        }
+      },
+    );
+    const native = f.fetcher.getMockImplementation()!;
+    f.fetcher.mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const icon = url.split(`moz-extension://${EXTENSION_HOST}/icons/`)[1];
+      if (!icon) return native(input);
+      if (icon === "connected-16.png") await connectedImage;
+      return new Response(icon);
+    });
+    const connect = () => {
+      Object.assign(f.snapshot, {
+        status: "connected",
+        protected: true,
+        protectionRequested: true,
+        activeLocationId: LOCATION_ID,
+      });
+      worker.publish!(f.snapshot);
+    };
+    const block = () => {
+      Object.assign(f.snapshot, {
+        status: "blocked",
+        protected: false,
+        trafficBlocked: true,
+        activeLocationId: null,
+        error: "network_error",
+      });
+      worker.publish!(f.snapshot);
+    };
+    const expectBlocked = () => {
+      expect(icons().at(-1)).toEqual("error-16.png");
+      expect(f.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+        type: "state_changed",
+        snapshot: { status: "blocked", protected: false, trafficBlocked: true },
+      });
+    };
+    return { ...f, icons, connect, block, expectBlocked };
+  }
+
+  it("OK LI2 le titre en attente laisse passer le changement d’icône et de notification", async () => {
+    const f = await toolbarFixture();
+    const action = deferred();
+    f.setTitle.mockImplementationOnce(() => action.promise);
+    try {
+      f.connect();
+      await vi.waitFor(() => {
+        expect(f.icons()).toEqual(["connected-16.png"]);
+        expect(f.setTitle).toHaveBeenCalledWith({ title: "actionConnected" });
+      });
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      f.block();
+      await vi.advanceTimersByTimeAsync(30_000);
+      const current = (await f.send({ type: "get_snapshot" })).snapshot;
+      expect(current).toMatchObject({ status: "blocked", protected: false, trafficBlocked: true });
+      f.expectBlocked();
+      expect(f.setTitle).toHaveBeenLastCalledWith({ title: "actionBlocked" });
+    } finally {
+      vi.useRealTimers();
+      action.resolve();
+    }
+    await vi.waitFor(() => {
+      expect(f.setTitle).toHaveBeenCalledTimes(3);
+      expect(f.setTitle).toHaveBeenLastCalledWith({ title: "actionBlocked" });
+      f.expectBlocked();
+    });
+  });
+
+  it("diffuse l’état pendant une lecture d’image lente et écarte l’ancienne image", async () => {
+    const image = deferred();
+    const f = await toolbarFixture(image.promise);
+    try {
+      f.connect();
+      await vi.waitFor(() =>
+        expect(f.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+          type: "state_changed",
+          snapshot: { status: "connected", protected: true },
+        }),
+      );
+      expect(f.fetcher).toHaveBeenCalledWith(
+        expect.stringContaining("/icons/connected-16.png"),
+        expect.anything(),
+      );
+      expect(f.setIcon).not.toHaveBeenCalled();
+      f.block();
+      await vi.waitFor(f.expectBlocked);
+    } finally {
+      image.resolve();
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(f.icons()).toEqual(["error-16.png"]);
+    f.expectBlocked();
+  });
+
+  it("réapplique l’icône de blocage si le navigateur termine une écriture périmée", async () => {
+    const f = await toolbarFixture();
+    const icon = deferred();
+    f.setIcon.mockImplementationOnce(() => icon.promise);
+    let broadcasts: number;
+    try {
+      f.connect();
+      await vi.waitFor(() => expect(f.icons()).toEqual(["connected-16.png"]));
+      expect(f.sendMessage.mock.calls.at(-1)?.[0].snapshot.status).toBe("connected");
+      f.block();
+      await vi.waitFor(f.expectBlocked);
+      // Recording the connected location can also publish the updated recent list.
+      broadcasts = f.sendMessage.mock.calls.length;
+    } finally {
+      icon.resolve();
+    }
+    await vi.waitFor(() =>
+      expect(f.icons()).toEqual(["connected-16.png", "error-16.png", "error-16.png"]),
+    );
+    f.expectBlocked();
+    expect(f.sendMessage).toHaveBeenCalledTimes(broadcasts);
+  });
+
+  it("reprend les publications quand une page ne répond jamais", async () => {
+    const f = await toolbarFixture();
+    const broadcast = deferred();
+    f.sendMessage.mockImplementationOnce(() => broadcast.promise);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      f.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.sendMessage).toHaveBeenCalledOnce();
+      f.block();
+      await vi.advanceTimersByTimeAsync(30_000);
+      f.expectBlocked();
+    } finally {
+      broadcast.resolve();
+    }
   });
 });

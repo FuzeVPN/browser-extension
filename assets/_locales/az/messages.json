@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Yenidən qoşulur"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Bağlantı kəsilir…"
+  },
   "actionError": {
     "message": "FuzeVPN — Diqqət tələb olunur"
   },
@@ -144,7 +147,7 @@
     "message": "Cihazları yenilə"
   },
   "deviceCount": {
-    "message": "Cihazlar: $1 / $2"
+    "message": "Cihazlar ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Cihazlar yüklənir…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Dili yadda saxlamaq mümkün olmadı. Əvvəlki seçiminiz saxlanılır. Yenidən cəhd edin."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Dil seçiminin yadda saxlanıldığını təsdiqləmək mümkün olmadı."
+  },
+  "languageLoadError": {
+    "message": "Bu dili yükləmək mümkün olmadı."
   },
   "publicIp": {
     "message": "İctimai IP"

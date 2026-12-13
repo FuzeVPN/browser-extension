@@ -77,12 +77,16 @@ export interface LogoutOutcome {
 }
 
 export interface AppSnapshot extends LanguageState {
+  /** The first profile is missing. The duration is relative to the snapshot, in milliseconds. */
+  profileRetry?: { reason: AppErrorCode; remainingMs: number; automatic: boolean };
   /** One due read by a visible popup can finish loading the signed-in profile. */
   profileRetryAt?: number;
   webLoginPending?: boolean;
   /** The window has returned. The pending sign-in can no longer be cancelled. */
   webLoginFinalizing?: boolean;
   snapshotVersion?: { workerId: string; revision: number };
+  /** Preferences can publish before the worker has restored the account view. */
+  accountRestoring?: boolean;
   /** Opaque account-view identifier. Stable across ordinary publications and renewals. */
   accountContext?: string;
   logoutOutcome?: LogoutOutcome | null;
@@ -100,13 +104,19 @@ export interface AppSnapshot extends LanguageState {
   locationsError?: AppErrorCode | null;
   devices: Device[];
   deviceLimit: number | null;
+  /** One or more rows could not be displayed, so the visible count is not the quota used. */
+  deviceListIncomplete: boolean;
   currentDeviceId: string | null;
   selectedLocationId: string | null;
+  /** The idle catalogue suggests a location which the user has not saved. */
+  selectedLocationProvisional?: boolean;
   activeLocationId: string | null;
   activeLocation?: Location | null;
   autoConnect: boolean;
   error: AppErrorCode | null;
   retryAfterSeconds: number | null;
+  /** Distinguish two verification refusals with the same advertised duration. */
+  verificationCooldownId?: number;
   securityPreferences: { killSwitchEnabled: boolean; webRtcProtectionEnabled: boolean };
   protectionRequested: boolean;
   trafficBlocked: boolean;
@@ -134,6 +144,7 @@ export const EMPTY_SNAPSHOT: AppSnapshot = {
   locationsError: null,
   devices: [],
   deviceLimit: null,
+  deviceListIncomplete: false,
   currentDeviceId: null,
   selectedLocationId: null,
   activeLocationId: null,

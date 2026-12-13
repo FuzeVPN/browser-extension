@@ -1275,3 +1275,289 @@ describe("isolated diagnostic delivery", () => {
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 });
+
+describe("Continuité de la livraison des diagnostics", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function queueAtFirstExpiry() {
+    const f = fixture();
+    const limit = NOW + 24 * HOUR;
+    const due = limit + 35_000;
+    f.fetcher
+      .mockResolvedValueOnce(Response.json(receipt(id(1)), { status: 201 }))
+      .mockResolvedValueOnce(
+        new Response("{}", { status: 429, headers: { "Retry-After": "86380" } }),
+      )
+      .mockResolvedValueOnce(Response.json(receipt(id(2)), { status: 201 }));
+    await f.delivery.enqueue(report(1), OWNER);
+    await f.flush();
+    f.state.now += 55_000;
+    await f.delivery.enqueue(
+      { ...report(2), created_at: new Date(f.state.now).toISOString() },
+      OWNER,
+    );
+    await f.flush();
+    expect(f.delivery.list(OWNER)).toMatchObject([
+      { status: "received" },
+      { id: id(2), status: "pending", nextAttemptAt: due },
+    ]);
+    expect(f.schedule).toHaveBeenLastCalledWith(limit);
+    f.state.now = limit;
+    return { f, limit, due };
+  }
+
+  it("OK FI2 - une purge refusée conserve la dernière occasion de remettre le second rapport", async () => {
+    const { f, due } = await queueAtFirstExpiry();
+    let failed = false;
+    f.write.mockImplementationOnce(async () => {
+      failed = true;
+      throw new Error("storage");
+    });
+    await f
+      .flush()
+      .catch((error: unknown) => expect(error).toMatchObject({ code: "storage_unavailable" }));
+    expect(failed).toBe(true);
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+    // Ne réveiller la file qu'aux échéances qu'elle a réellement demandées.
+    // Un réveil intermédiaire est possible, sans boucle immédiate ni POST prématuré.
+    for (let turn = 0; turn < 35 && f.state.now < due; ++turn) {
+      const wake = f.schedule.mock.calls.at(-1)![0]!;
+      expect(wake).toBeGreaterThan(f.state.now);
+      expect(wake).toBeLessThanOrEqual(due);
+      f.state.now = wake;
+      await f.flush();
+      if (wake < due) expect(f.fetcher).toHaveBeenCalledTimes(2);
+    }
+    expect(f.fetcher).toHaveBeenCalledTimes(3);
+    expect(f.fetcher.mock.calls[2]![1]?.body).toBe(f.fetcher.mock.calls[1]![1]?.body);
+    expect(f.delivery.list(OWNER)).toMatchObject([{ id: id(2), status: "received" }]);
+  });
+
+  it("FI2 purge refusée lors du premier réveil après redémarrage", async () => {
+    const { f, limit, due } = await queueAtFirstExpiry();
+    f.schedule.mockClear();
+    f.write.mockRejectedValueOnce(new Error("storage"));
+    const restarted = new DiagnosticDelivery(f.options);
+    await expect(restarted.pump()).rejects.toMatchObject({ code: "storage_unavailable" });
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+    const wake = f.schedule.mock.calls.at(-1)![0]!;
+    expect.soft(wake).toBeLessThanOrEqual(due);
+    expect(wake).toBeGreaterThan(limit);
+    f.state.now = wake;
+    await restarted.pump();
+    expect(f.fetcher).toHaveBeenCalledTimes(3);
+    expect(f.fetcher.mock.calls[2]![1]?.body).toBe(f.fetcher.mock.calls[1]![1]?.body);
+    expect(restarted.list(OWNER)).toMatchObject([{ id: id(2), status: "received" }]);
+  });
+
+  it("OK FI3 - le retrait est sauvegardé avant toute réponse de la permission Firefox", async () => {
+    const f = fixture();
+    await f.delivery.setAuto(OWNER, true);
+    await f.flush();
+    const release = deferred<boolean>();
+    const getAll = vi.fn(async () => {
+      await release.promise;
+      return { data_collection: ["technicalAndInteraction"] };
+    });
+    vi.stubGlobal("browser", { permissions: { getAll } });
+    const queue = new DiagnosticDelivery({ ...f.options, canSendDiagnostics: undefined });
+    await queue.initialize();
+    const work = queue.pump();
+    // Une file vide peut aussi éviter complètement la lecture.
+    await f.advance(0);
+    let done = false;
+    const off = queue.setAuto(OWNER, false).then(() => {
+      done = true;
+    });
+    try {
+      await f.advance(60_000);
+      expect(queue.list(OWNER)).toEqual([]);
+      expect(queue.allowsAutomatic(OWNER)).toBe(false);
+      expect(f.fetcher).not.toHaveBeenCalled();
+      expect(done).toBe(true);
+      expect(queue.getAuto(OWNER)).toBe(false);
+      expect(
+        persisted(f.state.stored).accounts.some((a) => a.ownerId === OWNER && a.automatic),
+      ).toBe(false);
+    } finally {
+      release.resolve(true);
+      await Promise.all([work, off]);
+    }
+    const restored = new DiagnosticDelivery(f.options);
+    await restored.initialize();
+    expect(restored.getAuto(OWNER)).toBe(false);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("OK FI5 - les deux rapports progressent avant la confirmation tardive de l'alarme", async () => {
+    const f = fixture();
+    const release = deferred<undefined>();
+    let held = false;
+    f.schedule.mockImplementation(async (when) => {
+      if (!held && when === NOW + 66_000) {
+        held = true;
+        await release.promise;
+      }
+    });
+    const first = f.delivery.enqueue(report(1), OWNER);
+    await f.advance(0);
+    expect(held).toBe(true);
+    let done = false;
+    const second = f.delivery.enqueue(report(2), OWNER).then(() => {
+      done = true;
+    });
+    await f.advance(0);
+    expect(persisted(f.state.stored).reports.map((row) => row.id)).toEqual([id(1), id(2)]);
+    await f.advance(120_000);
+    const wake = f.flush();
+    try {
+      await f.advance(30_000);
+      const list = f.delivery.list(OWNER);
+      expect(list.find((row) => row.id === id(2))?.attempts).toBeGreaterThanOrEqual(1);
+      expect(list.find((row) => row.id === id(1))?.attempts).toBeGreaterThanOrEqual(2);
+      expect(done).toBe(true);
+      expect(
+        f.fetcher.mock.calls.filter(
+          (call) => call[1]?.body === serializeDiagnosticReport(report(1)),
+        ).length,
+      ).toBeGreaterThanOrEqual(2);
+      expect(
+        f.fetcher.mock.calls.some((call) => call[1]?.body === serializeDiagnosticReport(report(2))),
+      ).toBe(true);
+    } finally {
+      release.resolve(undefined);
+      await Promise.all([first, second, wake]);
+    }
+    await f.flush();
+    const pending = f.delivery.list(OWNER).map((row) => row.nextAttemptAt!);
+    expect(f.schedule).toHaveBeenLastCalledWith(Math.min(...pending));
+  });
+
+  it("FI5 une ancienne confirmation ne doit pas écraser le réveil corrigé après la suppression", async () => {
+    const f = fixture();
+    const release = deferred<undefined>();
+    let alarm: number | null = null;
+    let held = false;
+    f.schedule.mockImplementation(async (when) => {
+      if (!held && when === NOW + 66_000) {
+        held = true;
+        await release.promise;
+      }
+      alarm = when;
+    });
+    await f.delivery.enqueue(report(1), OWNER);
+    await f.advance(0);
+    await f.advance(4_000);
+    expect(held).toBe(true);
+    await f.delivery.remove(id(1), OWNER);
+    await f.advance(0);
+    const due = alarm;
+    expect(due).not.toBe(NOW + 66_000);
+    release.resolve(undefined);
+    await f.advance(0);
+    expect(alarm).toBe(due);
+  });
+
+  function slowSchedule() {
+    return new Promise<void>((resolve) => setTimeout(resolve, 4_000));
+  }
+
+  it("FI5 une confirmation lente ne relance pas en boucle la programmation d’une file vide", async () => {
+    const f = fixture();
+    f.schedule.mockImplementation(slowSchedule);
+    const work = f.delivery.initialize();
+    await f.advance(0);
+    await f.advance(3_000);
+    await work;
+    expect(f.delivery.list(OWNER)).toEqual([]);
+    await f.advance(30_000);
+    expect(f.schedule.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("FI5 une confirmation lente ne relance pas en boucle la programmation pour un rapport reçu", async () => {
+    const f = fixture();
+    f.fetcher.mockResolvedValueOnce(Response.json(receipt(id(1)), { status: 201 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    expect(f.delivery.list(OWNER)).toMatchObject([{ status: "received" }]);
+    f.schedule.mockClear().mockImplementation(slowSchedule);
+    const work = f.flush();
+    await f.advance(0);
+    await f.advance(3_000);
+    await work;
+    await f.advance(30_000);
+    expect(f.schedule.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(f.fetcher).toHaveBeenCalledOnce();
+  });
+
+  it("OK FI6 - un refus de sauvegarde ne raccourcit pas le délai HTTP 429", async () => {
+    const f = fixture();
+    let failure = false;
+    f.write.mockImplementation(async (value) => {
+      const saved = persisted(value);
+      if (
+        !failure &&
+        saved.reports.some((r) => r.status === "pending" && r.nextAttemptAt === NOW + HOUR)
+      ) {
+        failure = true;
+        throw new Error("storage");
+      }
+      f.state.stored = saved;
+    });
+    f.fetcher
+      .mockResolvedValueOnce(
+        new Response("{}", { status: 429, headers: { "Retry-After": "3600" } }),
+      )
+      .mockResolvedValueOnce(Response.json(receipt(id(1)), { status: 201 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f
+      .flush()
+      .catch((error: unknown) => expect(error).toMatchObject({ code: "storage_unavailable" }));
+    expect(failure).toBe(true);
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    for (const time of [60_000, 126_000, HOUR - 1]) {
+      await f.advance(NOW + time - f.state.now);
+      await f.flush();
+      expect(f.fetcher).toHaveBeenCalledTimes(1);
+    }
+    await f.advance(1);
+    await f.flush();
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+    expect(f.fetcher.mock.calls[0]![1]?.body).toBe(f.fetcher.mock.calls[1]![1]?.body);
+    expect(f.delivery.list(OWNER)).toMatchObject([{ id: id(1), status: "received", attempts: 2 }]);
+  });
+
+  it("OK FI6 - le rapport déclaré expiré en HTTP 404 ne repart pas après un refus de sauvegarde", async () => {
+    const f = fixture();
+    let failure = false;
+    f.write.mockImplementation(async (value) => {
+      const saved = persisted(value);
+      if (!failure && saved.reports.some((r) => r.status === "expired")) {
+        failure = true;
+        throw new Error("storage");
+      }
+      f.state.stored = saved;
+    });
+    f.fetcher.mockImplementation(async () => new Response("{}", { status: 404 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f
+      .flush()
+      .catch((error: unknown) => expect(error).toMatchObject({ code: "storage_unavailable" }));
+    expect(failure).toBe(true);
+    await f.advance(60_000);
+    await f.flush();
+    await f.advance(66_000);
+    await f.flush();
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    expect(f.delivery.list(OWNER)).toMatchObject([{ id: id(1), status: "expired", attempts: 1 }]);
+    const restored = new DiagnosticDelivery(f.options);
+    await restored.pump();
+    expect(restored.list(OWNER)).toMatchObject([{ id: id(1), status: "expired", attempts: 1 }]);
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+  });
+});

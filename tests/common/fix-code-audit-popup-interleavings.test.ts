@@ -75,6 +75,7 @@ function state(revision = 1, patch: Partial<AppSnapshot> = {}): AppSnapshot {
     protectionRequested: true,
     activeLocationId: "fr",
     selectedLocationId: "fr",
+    deviceLimit: patch.devices ? 2 : null,
     effectiveLanguage: "fr",
     languagePreference: "fr",
     snapshotVersion: { workerId: "worker-a", revision },

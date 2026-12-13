@@ -367,12 +367,15 @@ describe("diagnostic client request ordering", () => {
     const held = deferred<unknown>();
     const client = new DiagnosticConnection(
       () => {},
-      () => held.promise,
+      async (request) => (request.type === "diagnostics_state" ? undefined : held.promise),
     );
     broadcast(client, state());
-    client.error = "unavailable";
+    await expect(client.request({ type: "diagnostics_state" })).resolves.toBeNull();
+    expect(client.available).toBe(false);
+    expect(client.error).toBe("unavailable");
     const pending = client.request({ type: "diagnostics_report", reportId });
     broadcast(client, state({ revision: 3 }));
+    expect(client.available).toBe(true);
     expect(client.error).toBeNull();
 
     held.resolve(reply(state({ revision: 2 }), false));

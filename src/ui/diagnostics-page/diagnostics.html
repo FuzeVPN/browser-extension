@@ -57,12 +57,7 @@
           <p class="privacy-intro" data-i18n="diagnosticsPrivacy"></p>
           <div class="preference-block">
             <label class="check auto-check">
-              <input
-                id="autoReporting"
-                type="checkbox"
-                disabled
-                aria-describedby="autoHelp accountRequired"
-              />
+              <input id="autoReporting" type="checkbox" disabled aria-describedby="autoHelp" />
               <span data-i18n="diagnosticsAuto"></span>
             </label>
             <p id="autoHelp" class="muted" data-i18n="diagnosticsAutoHelp"></p>
@@ -78,6 +73,7 @@
               id="accountRequired"
               class="account-notice"
               data-i18n="diagnosticsAccountRequired"
+              hidden
             ></p>
           </div>
           <div class="history-block">
@@ -128,7 +124,7 @@
             ></label>
             <select id="reportSelect" hidden disabled></select>
           </div>
-          <p id="emptyReports" class="empty-state" data-i18n="diagnosticsEmpty"></p>
+          <p id="emptyReports" class="empty-state" data-i18n="diagnosticsEmpty" hidden></p>
           <article id="reportView" hidden>
             <div class="report-overview">
               <p id="reportStatus" class="status" role="status"></p>
@@ -136,6 +132,14 @@
             </div>
             <p id="reportFailure" class="error" role="alert" hidden></p>
             <p id="reportContentError" class="account-notice" hidden></p>
+            <button
+              id="retryReportButton"
+              class="secondary"
+              type="button"
+              data-i18n="retryConnection"
+              aria-describedby="reportContentError"
+              hidden
+            ></button>
             <div id="checksSection" class="checks-section" hidden>
               <h3 data-i18n="diagnosticsChecks"></h3>
               <ul id="checkList"></ul>

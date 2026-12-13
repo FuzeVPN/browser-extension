@@ -2,25 +2,44 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
 import ts from "typescript";
-import type { Location } from "../../src/core/api/types";
+import { decodeLocations, type Location } from "../../src/core/api/types";
+import {
+  LANGUAGE_NAMES,
+  isLanguagePreference,
+  localeDirectory,
+  type Language,
+} from "../../src/core/shared/language";
 import type { CommandResult, ExtensionRequest } from "../../src/core/shared/messages";
+import { DEFAULT_SECURITY_STATE, type SecurityState } from "../../src/core/shared/security";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
+import { interpolate, type Catalog } from "../../src/core/shared/translator";
+import type { PersistedState } from "../../src/core/storage/storage";
 import { countryLabel } from "../../src/ui/popup/country-label";
-import { buildLocationGroups } from "../../src/ui/popup/location-groups";
+import {
+  buildLocationGroups,
+  chooseGroupLocation,
+  type LocationCityGroup,
+} from "../../src/ui/popup/location-groups";
 import { matchesLocationSearch, normalizeLocationSearch } from "../../src/ui/popup/location-search";
-import { displayedLocation } from "../../src/ui/popup/location-state";
+import { displayedLocation, locationDisplayNames } from "../../src/ui/popup/location-state";
 import { PopupSnapshotOrder, popupSnapshot } from "../../src/ui/popup/snapshot";
-import { PROFILE } from "./helpers";
+import { PROFILE, authenticatedState, createHarness } from "./helpers";
+import { popupDom } from "./popup-dom";
 
 interface Subject {
   snapshot: AppSnapshot;
+  locale: Language;
+  countryNames: Intl.DisplayNames;
+  expandedLocationCities: Set<string>;
+  message(key: string, values?: string[]): string;
   bindEvents(): void;
   render(value: unknown, confirmed?: boolean): boolean;
+  renderCommunicationFailure(): void;
   renderLocations(next: AppSnapshot): void;
   selectLocation(locationId: string): void;
   favoriteButton(id: string, label: string, selected: boolean): FakeElement;
+  locationCityGroup(countryCode: string, city: LocationCityGroup, next: AppSnapshot): FakeElement;
 }
 
 function deferred<T>() {
@@ -35,6 +54,12 @@ function deferred<T>() {
 
 /** The few DOM members the popup uses on its own elements. */
 class FakeElement {
+  id = "";
+  title = "";
+  className = "";
+  hidden = false;
+  readonly children: FakeElement[] = [];
+  readonly attrs: Record<string, string> = {};
   textContent = "";
   value = "";
   disabled = false;
@@ -44,6 +69,7 @@ class FakeElement {
   private readonly classes = new Set<string>();
   private readonly listeners = new Map<string, ((event: { detail: number }) => void)[]>();
   readonly classList = {
+    add: (name: string) => this.classes.add(name),
     toggle: (name: string, force: boolean) => {
       if (force) this.classes.add(name);
       else this.classes.delete(name);
@@ -54,7 +80,13 @@ class FakeElement {
     return !this.classes.has("hidden");
   }
 
-  setAttribute(): void {}
+  setAttribute(name: string, value: string): void {
+    this.attrs[name] = value;
+  }
+
+  append(...items: FakeElement[]): void {
+    this.children.push(...items);
+  }
 
   addEventListener(type: string, listener: (event: { detail: number }) => void): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
@@ -95,6 +127,11 @@ const functionNames = new Set([
   "selectLocation",
   "favoriteButton",
   "locationCommandFailure",
+  "locationCityGroup",
+  "locationGroupSelect",
+  "locationServerRow",
+  "locationDisclosure",
+  "locationLabel",
   "renderLocations",
   "errorMessage",
   "canDisconnect",
@@ -168,6 +205,7 @@ function setup() {
   const initial = state(1, {});
   const order = new PopupSnapshotOrder();
   order.accept(initial);
+  const nodes: FakeElement[] = [];
   const context = {
     snapshot: popupSnapshot(initial),
     accountEpoch: 1,
@@ -190,7 +228,6 @@ function setup() {
     devicesFailure: null,
     deviceRefusals: new Map<string, unknown>(),
     locationPreferenceFailure: null,
-    locationFavoriteFailed: false,
     locationsRefreshFailed: false,
     locationSelectionPending: false,
     locationFilter: "all",
@@ -204,11 +241,20 @@ function setup() {
     EMPTY_SNAPSHOT,
     countryLabel,
     buildLocationGroups,
+    chooseGroupLocation,
+    locationDisplayNames,
     matchesLocationSearch,
     normalizeLocationSearch,
     displayedLocation,
     elements,
-    document: { createElement: () => new FakeElement() },
+    document: {
+      createElement() {
+        const node = new FakeElement();
+        nodes.push(node);
+        return node;
+      },
+    },
+    countryFlag: () => Object.assign(new FakeElement(), { className: "country-flag" }),
     systemDarkTheme: new FakeElement(),
     message: (key: string) => `<${key}>`,
     extensionApi: {
@@ -225,14 +271,13 @@ function setup() {
     renderTheme: vi.fn(),
     openDevices: vi.fn(),
     renderCommunicationFailure: vi.fn(),
-    // Only the location dialog is rendered; its rows are not needed.
+    // The country wrapper is omitted. City and server rows use the production renderers.
     renderCurrent: (next: AppSnapshot) => subject.renderLocations(next),
     locationCountryGroup: () => new FakeElement(),
-    locationServerRow: () => new FakeElement(),
     unavailableFavoriteRow: () => new FakeElement(),
     replaceListChildren: vi.fn(),
   };
-  // Execute the production functions, with only messaging and row rendering replaced.
+  // Execute the production functions against the scripted worker and the fake DOM.
   runInNewContext(executable, Object.assign(context, popupDom));
   const subject = context as unknown as Subject;
   subject.bindEvents();
@@ -252,6 +297,7 @@ function setup() {
   return {
     subject,
     elements,
+    nodes,
     pending,
     answer,
     /** What the worker publishes by itself, between two replies. */
@@ -407,4 +453,522 @@ describe("the failure shown in the location dialog", () => {
     expect(dialog.open).toBe(true);
     expect(shownFailure()).toBeNull();
   });
+});
+
+function londonGroups(rows: readonly (readonly [string, string, string])[]) {
+  const locations = decodeLocations({
+    locations: rows.map(([id, country_code, display_name]) => ({
+      id,
+      country_code,
+      city: "London",
+      display_name,
+      supported_protocols: ["browser_proxy"],
+    })),
+  });
+  assert.isNotNull(locations);
+  expect(locations).toHaveLength(rows.length);
+  const popup = setup();
+  popup.subject.snapshot = popupSnapshot(
+    state(2, {
+      ...DISCONNECTED,
+      selectedLocationId: null,
+      locations,
+    }),
+  );
+  return { ...popup, groups: buildLocationGroups(locations, "fr") };
+}
+
+function useCatalog(subject: Subject, locale: Language) {
+  const url = new URL(
+    `../../assets/_locales/${localeDirectory(locale)}/messages.json`,
+    import.meta.url,
+  );
+  const catalog = JSON.parse(readFileSync(url, "utf8")) as Catalog;
+  subject.locale = locale;
+  subject.countryNames = new Intl.DisplayNames([locale], { type: "region" });
+  subject.message = (key, values = []) => {
+    const entry = catalog[key];
+    if (!entry) throw new Error(`Missing translation for ${locale} / ${key}`);
+    return interpolate(entry, values);
+  };
+}
+
+function londonServers(rows: readonly (readonly [string, string])[]) {
+  const { subject, pending, groups, answer } = londonGroups(
+    rows.map(([id, name]) => [id, "GB", name]),
+  );
+  useCatalog(subject, "fr");
+  const group = groups[0]!;
+  const city = group.cities[0]!;
+  subject.expandedLocationCities.add(city.key);
+  const list = subject.locationCityGroup(group.countryCode, city, subject.snapshot).children[1]!;
+  expect(list.hidden).toBe(false);
+  expect(list.children).toHaveLength(rows.length);
+  const css = readFileSync(new URL("../../src/ui/popup/popup.css", import.meta.url), "utf8");
+  const countryHidden =
+    /\.location-servers \.location-option > \.option-country\s*\{\s*display:\s*none/.test(css);
+  const visibleText = (node: FakeElement): string => {
+    if (
+      node.hidden ||
+      node.className === "country-flag" ||
+      (countryHidden && node.className === "option-country")
+    )
+      return "";
+    return [node.textContent, ...node.children.map(visibleText)]
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+  const rendered = (id: string) => {
+    const row = list.children.find((item) => item.children[0]?.dataset.focusKey === id);
+    assert.isDefined(row);
+    const [button, favorite] = row.children;
+    assert.isDefined(button);
+    assert.isDefined(favorite);
+    expect(button.disabled).toBe(false);
+    const visible = visibleText(button);
+    return {
+      visible,
+      name: (button.attrs["aria-label"] ?? visible).trim(),
+      favorite: (favorite.attrs["aria-label"] ?? favorite.title).trim(),
+      button,
+    };
+  };
+  const confirm = (selectedLocationId: string) =>
+    answer("select_location", { ok: true }, { ...subject.snapshot, selectedLocationId });
+  return { rendered, pending, confirm };
+}
+
+it("OK AC6 Un serveur sans nom reste identifiable dans une ville à plusieurs serveurs", async () => {
+  const { rendered, pending, confirm } = londonServers([
+    ["uk1", ""],
+    ["uk2", "London 2"],
+  ]);
+  const first = rendered("uk1");
+  const second = rendered("uk2");
+  expect(second.visible).toContain("London 2");
+  expect.soft(first.visible, "Le bouton du premier serveur doit afficher un texte").not.toBe("");
+  expect.soft(first.name, "Il doit également porter un nom accessible").not.toBe("");
+  expect(first.visible).not.toBe(second.visible);
+  expect(first.name).not.toBe(second.name);
+  first.button.click();
+  expect(pending[0]!.message).toEqual({ type: "select_location", locationId: "uk1" });
+  await confirm("uk1");
+});
+
+it("OK AC6 Les deux serveurs homonymes et leurs favoris restent identifiables après inversion du catalogue", async () => {
+  const rows = [
+    ["uk1", "London"],
+    ["uk2", "London"],
+  ] as const;
+  const { rendered, pending, confirm } = londonServers(rows);
+  const first = rendered("uk1");
+  const second = rendered("uk2");
+  expect(first.visible).toContain("London");
+  expect(second.visible).toContain("London");
+  expect
+    .soft(first.visible, "Les noms affichés doivent distinguer les deux destinations")
+    .not.toBe(second.visible);
+  expect
+    .soft(first.name, "Les noms accessibles doivent distinguer les deux destinations")
+    .not.toBe(second.name);
+  expect
+    .soft(first.favorite, "Les deux commandes de favori doivent être distinctes")
+    .not.toBe(second.favorite);
+  first.button.click();
+  second.button.click();
+  expect(pending.map((q) => q.message)).toEqual([
+    { type: "select_location", locationId: "uk1" },
+    { type: "select_location", locationId: "uk2" },
+  ]);
+  await confirm("uk1");
+  await confirm("uk2");
+  const reversed = londonServers([...rows].reverse());
+  for (const id of ["uk1", "uk2"]) {
+    const { visible, name, favorite } = rendered(id);
+    expect(reversed.rendered(id)).toMatchObject({ visible, name, favorite });
+  }
+});
+
+it("OK LO5 confirmer le lieu de repli le conserve au retour du précédent et un refus garde le dialogue ouvert", async () => {
+  const load = async (
+    persisted: PersistedState,
+    security: SecurityState,
+    locations: Location[],
+  ) => {
+    const h = createHarness({ persisted, security });
+    h.api.locations = locations;
+    await h.controller.initialize();
+    expect(await h.controller.refreshAccount()).toEqual({ ok: true });
+    expect(await h.controller.refreshLocations()).toEqual({ ok: true });
+    return h;
+  };
+  const h = await load(
+    authenticatedState({ selectedLocationId: PARIS.id }),
+    { ...DEFAULT_SECURITY_STATE, selectedLocationId: PARIS.id },
+    [BERLIN],
+  );
+  const idle = h.controller.getSnapshot();
+  expect(idle).toMatchObject({
+    status: "disconnected",
+    selectedLocationId: BERLIN.id,
+    locations: [BERLIN],
+  });
+  expect(h.securityStorage.state?.selectedLocationId).toBe(PARIS.id);
+  const restart = () => {
+    assert.isNotNull(h.securityStorage.state);
+    return load(h.storage.persisted, h.securityStorage.state, [BERLIN, PARIS]);
+  };
+  // Sans clic, le retour de Paris doit restituer l’ancien choix.
+  expect(displayedLocation((await restart()).controller.getSnapshot())?.id).toBe(PARIS.id);
+  const selectFallback = async () => {
+    const p = setup();
+    await p.openDialog();
+    expect(
+      p.subject.render(
+        state(3, { ...idle, effectiveLanguage: "fr", languagePreference: "fr" }),
+        true,
+      ),
+    ).toBe(true);
+    expect(p.dialog.open).toBe(true);
+    expect(displayedLocation(p.subject.snapshot)?.id).toBe(BERLIN.id);
+    p.subject.selectLocation(BERLIN.id);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return p;
+  };
+  const p = await selectFallback();
+  // Le banc ne transmet au contrôleur que la commande effectivement émise par le popup.
+  const command = p.pending.find((entry) => entry.message.type === "select_location")?.message;
+  if (command?.type !== "select_location") throw new Error("Missing fallback selection");
+  expect(command.locationId).toBe(BERLIN.id);
+  const result = await h.controller.selectLocation(command.locationId);
+  expect(result).toEqual({ ok: true });
+  await p.answer("select_location", result, {
+    ...h.controller.getSnapshot(),
+    effectiveLanguage: "fr",
+    languagePreference: "fr",
+  });
+  const next = await restart();
+  expect(displayedLocation(next.controller.getSnapshot())?.id).toBe(BERLIN.id);
+  expect(p.asked()).toEqual(["refresh_locations", "select_location"]);
+  expect(p.dialog.open).toBe(false);
+  expect(h.storage.persisted.selectedLocationId).toBe(BERLIN.id);
+  expect(h.securityStorage.state?.selectedLocationId).toBe(BERLIN.id);
+  expect(h.api.proofs).toHaveLength(0);
+  // Même vue initiale, cette fois avec un refus explicite du service.
+  const refused = await selectFallback();
+  expect(refused.asked()).toEqual(["refresh_locations", "select_location"]);
+  await refused.answer(
+    "select_location",
+    { ok: false, commandError: "storage_unavailable" },
+    { ...idle, effectiveLanguage: "fr", languagePreference: "fr" },
+  );
+  expect(refused.dialog.open).toBe(true);
+  expect(refused.shownFailure()).toBe("<error_storage_unavailable>");
+}, 30000);
+
+it("OK PU3 La réouverture du sélecteur permet de redemander le mode automatique", async () => {
+  const p = setup();
+  await p.openDialog();
+  const button = p.elements.automaticLocationButton!;
+  vi.useFakeTimers();
+  try {
+    button.click();
+    expect(p.pending[0]!.message.type).toBe("select_automatic_location");
+    for (let i = 0; i < 12; i++) {
+      await vi.advanceTimersByTimeAsync(5000);
+      p.published({});
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+  p.dialog.pressEscape();
+  await p.openDialog();
+  expect(p.asked().filter((c) => c === "select_automatic_location")).toHaveLength(1);
+  expect(button.disabled).toBe(false);
+  await p.answer("select_automatic_location", { ok: false, commandError: "network_error" });
+  expect(button.disabled).toBe(false);
+  expect(p.shownFailure()).toBeNull();
+  button.click();
+  expect(p.asked().filter((c) => c === "select_automatic_location")).toHaveLength(2);
+  await p.answer(
+    "select_automatic_location",
+    { ok: true },
+    {
+      locationPreferences: {
+        ...EMPTY_SNAPSHOT.locationPreferences,
+        automatic: true,
+        recommendedLocationId: PARIS.id,
+      },
+    },
+  );
+  expect(p.dialog.open).toBe(false);
+});
+
+it("OK AC3 Les commandes des deux London indiquent leur pays et exposent le nombre de serveurs dans les 70 langues", () => {
+  const { subject, nodes, groups } = londonGroups([
+    ["ca-1", "CA", "London CA 1"],
+    ["gb-1", "GB", "London GB 1"],
+    ["gb-2", "GB", "London GB 2"],
+  ]);
+  const ariaText = (ids?: string, label?: string) => {
+    const referenced = (ids ?? "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => nodes.find((node) => node.id === id || node.attrs.id === id)?.textContent ?? "")
+      .join(" ");
+    return [referenced, label].find(Boolean);
+  };
+  expect(groups).toHaveLength(2);
+  const languages = Object.keys(LANGUAGE_NAMES);
+  expect(languages).toHaveLength(70);
+  const failures: Language[] = [];
+  for (const locale of languages) {
+    if (!isLanguagePreference(locale) || locale === "auto")
+      throw new Error(`Invalid locale ${locale}`);
+    useCatalog(subject, locale);
+    nodes.length = 0;
+    const buttons = groups.map(
+      (group) =>
+        subject.locationCityGroup(group.countryCode, group.cities[0]!, subject.snapshot)
+          .children[0]!.children[0]!,
+    );
+    expect(buttons[0]!.dataset.countryCode).not.toBe(buttons[1]!.dataset.countryCode);
+    expect(buttons[0]!.children[1]!.textContent).not.toBe(buttons[1]!.children[1]!.textContent);
+    for (const button of buttons) expect(button.disabled).toBe(false);
+    const labels = buttons.map((button, index) => {
+      const name =
+        ariaText(button.attrs["aria-labelledby"], button.attrs["aria-label"]) ??
+        button.children.map((node) => node.textContent).join(" ");
+      const description =
+        ariaText(button.attrs["aria-describedby"], button.attrs["aria-description"]) ?? "";
+      const group = groups[index]!;
+      const country = countryLabel(group.countryCode, subject.countryNames);
+      const count = new Intl.NumberFormat(locale).format(group.locations.length);
+      const identifiesCity = name.includes("London") && name.includes(country);
+      const includesCount = `${name} ${description}`.includes(count);
+      return { name, identifiesCity, includesCount };
+    });
+    if (
+      labels[0]!.name === labels[1]!.name ||
+      !labels.every((label) => label.identifiesCity && label.includesCount)
+    ) {
+      failures.push(locale);
+    }
+  }
+  expect(
+    failures,
+    "Langues où les noms ne distinguent pas les pays ou omettent le compteur accessible",
+  ).toEqual([]);
+});
+
+it("distingue les deux London pour afficher puis masquer leurs serveurs", () => {
+  const { subject, groups } = londonGroups([
+    ["ca-1", "CA", "1"],
+    ["ca-2", "CA", "2"],
+    ["gb-1", "GB", "1"],
+    ["gb-2", "GB", "2"],
+  ]);
+  useCatalog(subject, "fr");
+  expect(groups).toHaveLength(2);
+  const controls = (expanded: boolean) => {
+    const buttons = groups.map(({ countryCode, cities }) => {
+      const section = subject.locationCityGroup(countryCode, cities[0]!, subject.snapshot);
+      const button = section.children[0]!.children[1]!;
+      const list = section.children[1]!;
+      expect(button.attrs["aria-controls"]).toBe(list.id);
+      expect(button.attrs["aria-expanded"]).toBe(String(expanded));
+      expect(list.hidden).toBe(!expanded);
+      expect(button.title).toContain(expanded ? "Masquer" : "Afficher");
+      expect(button.title).toContain("London");
+      expect(button.title).toContain(countryLabel(countryCode, subject.countryNames));
+      expect(button.attrs["aria-label"]).toBe(button.title);
+      return button;
+    });
+    expect(buttons[0]!.attrs["aria-controls"]).not.toBe(buttons[1]!.attrs["aria-controls"]);
+    expect(buttons[0]!.attrs["aria-label"]).not.toBe(buttons[1]!.attrs["aria-label"]);
+    return buttons;
+  };
+  for (const button of controls(false)) button.click();
+  for (const button of controls(true)) button.click();
+  controls(false);
+});
+
+describe("Acceptation des retours du sélecteur de lieu", () => {
+  const loseReply = async (p: ReturnType<typeof setup>) => {
+    p.pending[0]!.reject(new Error("completion_reply_lost"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  it("OK LO4 la confirmation du mode manuel sur le lieu déjà actif clôt la sélection malgré la réponse perdue", async () => {
+    const preferences = {
+      ...EMPTY_SNAPSHOT.locationPreferences,
+      automatic: true,
+      recommendedLocationId: PARIS.id,
+    };
+    const start = async () => {
+      const p = setup();
+      await p.openDialog();
+      expect(p.subject.render(state(3, { locationPreferences: preferences }), true)).toBe(true);
+      p.subject.selectLocation(PARIS.id);
+      expect(p.pending[0]!.message).toMatchObject({
+        type: "change_location",
+        locationId: PARIS.id,
+      });
+      expect(p.dialog.open).toBe(true);
+      return p;
+    };
+    const p = await start();
+    const manual = { ...preferences, automatic: false };
+    expect(
+      p.subject.render(state(4, { status: "connecting", locationPreferences: manual }), true),
+    ).toBe(true);
+    expect(p.subject.render(state(5, { locationPreferences: manual }), true)).toBe(true);
+    await loseReply(p);
+    expect(p.subject.snapshot).toMatchObject({
+      protected: true,
+      activeLocationId: PARIS.id,
+      selectedLocationId: PARIS.id,
+      locationPreferences: { automatic: false },
+    });
+    expect(p.dialog.open).toBe(false);
+    expect(p.shownFailure()).toBeNull();
+    expect(p.subject.renderCommunicationFailure).not.toHaveBeenCalled();
+
+    // Une révision plus récente du même lieu encore en automatique ne confirme rien.
+    const unchanged = await start();
+    expect(unchanged.subject.render(state(4, { locationPreferences: preferences }), true)).toBe(
+      true,
+    );
+    await loseReply(unchanged);
+    expect(unchanged.dialog.open).toBe(true);
+    expect(unchanged.shownFailure()).toBe("<extensionCommunicationError>");
+  }, 30000);
+
+  it("OK LO4 une nouvelle recommandation automatique confirmée évite l’erreur de communication après perte de la réponse", async () => {
+    const start = (automatic: boolean) => {
+      const p = setup();
+      const preferences = {
+        ...EMPTY_SNAPSHOT.locationPreferences,
+        automatic,
+        recommendedLocationId: PARIS.id,
+      };
+      expect(
+        p.subject.render(state(2, { ...DISCONNECTED, locationPreferences: preferences }), true),
+      ).toBe(true);
+      p.elements.protectButton!.click();
+      expect(p.pending[0]!.message).toMatchObject({ type: "connect", locationId: PARIS.id });
+      const connected = state(3, {
+        locations: [BERLIN],
+        activeLocationId: BERLIN.id,
+        selectedLocationId: BERLIN.id,
+        locationPreferences: {
+          ...preferences,
+          recommendedLocationId: BERLIN.id,
+          recentIds: [BERLIN.id],
+        },
+      });
+      expect(p.subject.render(connected, true)).toBe(true);
+      expect(p.subject.renderCommunicationFailure).not.toHaveBeenCalled();
+      return p;
+    };
+    const p = start(true);
+    await loseReply(p);
+    expect(p.subject.snapshot).toMatchObject({
+      protected: true,
+      activeLocationId: BERLIN.id,
+      selectedLocationId: BERLIN.id,
+      locationPreferences: { automatic: true },
+    });
+    expect(displayedLocation(p.subject.snapshot)?.id).toBe(BERLIN.id);
+    expect(p.subject.renderCommunicationFailure).not.toHaveBeenCalled();
+    expect(p.asked()).toEqual(["connect"]);
+
+    // Le même changement de cible ne confirme pas une demande manuelle pour Paris.
+    const manual = start(false);
+    await loseReply(manual);
+    expect(manual.subject.renderCommunicationFailure).toHaveBeenCalledTimes(1);
+    expect(manual.asked()).toEqual(["connect"]);
+  }, 30000);
+
+  it("conserve la connexion automatique confirmée si le serveur quitte le catalogue avant la perte de la réponse", async () => {
+    const p = setup();
+    const preferences = {
+      ...EMPTY_SNAPSHOT.locationPreferences,
+      automatic: true,
+      recommendedLocationId: PARIS.id,
+    };
+    expect(
+      p.subject.render(state(2, { ...DISCONNECTED, locationPreferences: preferences }), true),
+    ).toBe(true);
+    p.elements.protectButton!.click();
+    expect(p.pending[0]!.message).toMatchObject({
+      type: "connect",
+      locationId: PARIS.id,
+      automatic: true,
+    });
+    const connected = state(3, {
+      locations: [BERLIN],
+      activeLocation: PARIS,
+      activeLocationId: PARIS.id,
+      selectedLocationId: PARIS.id,
+      locationPreferences: { ...preferences, recommendedLocationId: BERLIN.id },
+    });
+    expect(p.subject.render(connected, true)).toBe(true);
+    expect(displayedLocation(p.subject.snapshot)?.id).toBe(PARIS.id);
+    await loseReply(p);
+    expect(p.subject.renderCommunicationFailure).not.toHaveBeenCalled();
+    expect(displayedLocation(p.subject.snapshot)?.id).toBe(PARIS.id);
+    expect(p.asked()).toEqual(["connect"]);
+  });
+
+  it("OK LO6 libérer une place dans les favoris restitue le refus de sélection jusqu’à la réussite du changement", async () => {
+    const p = setup();
+    await p.openDialog();
+    const unavailableFavoriteIds = Array.from({ length: 99 }, (_, i) => `retired-${String(i)}`);
+    const preferences = {
+      ...EMPTY_SNAPSHOT.locationPreferences,
+      favoriteIds: [PARIS.id],
+      unavailableFavoriteIds,
+    };
+    p.published({ locationPreferences: preferences });
+    p.subject.selectLocation(BERLIN.id);
+    await p.answer("change_location", { ok: false, commandError: "proxy_unavailable" }, REFUSED);
+    expect(p.shownFailure()).toBe(REFUSAL);
+    p.subject.favoriteButton(BERLIN.id, "Berlin", false).click();
+    await p.answer("set_location_favorite", {
+      ok: false,
+      commandError: "location_favorites_limit",
+    });
+    expect(p.shownFailure()).toBe("<error_location_favorites_limit>");
+    p.subject.favoriteButton(PARIS.id, "Paris", true).click();
+    expect(p.pending[0]!.message).toMatchObject({
+      type: "set_location_favorite",
+      locationId: PARIS.id,
+      favorite: false,
+    });
+    await p.answer(
+      "set_location_favorite",
+      { ok: true },
+      { locationPreferences: { ...preferences, favoriteIds: [] } },
+    );
+    expect(p.subject.snapshot).toMatchObject({
+      error: "proxy_unavailable",
+      activeLocationId: PARIS.id,
+      locationPreferences: { favoriteIds: [] },
+    });
+    expect(p.dialog.open).toBe(true);
+    expect(p.shownFailure()).toBe(REFUSAL);
+
+    p.subject.selectLocation(BERLIN.id);
+    await p.answer(
+      "change_location",
+      { ok: true },
+      { ...CONNECTED, activeLocationId: BERLIN.id, selectedLocationId: BERLIN.id },
+    );
+    expect(p.dialog.open).toBe(false);
+    await p.openDialog();
+    expect(p.subject.snapshot.activeLocationId).toBe(BERLIN.id);
+    expect(p.shownFailure()).toBeNull();
+  }, 30000);
 });

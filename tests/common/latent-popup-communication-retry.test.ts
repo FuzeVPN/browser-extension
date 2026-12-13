@@ -1,320 +1,25 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
-import ts from "typescript";
-import { requiresAccountContext, type ExtensionRequest } from "../../src/core/shared/messages";
-import { isLanguagePreference } from "../../src/core/shared/language";
-import { networkRouteKey } from "../../src/core/shared/network";
+import { LanguageController } from "../../src/core/background/language-controller";
+import {
+  localeDirectory,
+  type Language,
+  type LanguagePreference,
+} from "../../src/core/shared/language";
+import type { AppSnapshot } from "../../src/core/shared/state";
 import { Translator, type Catalog } from "../../src/core/shared/translator";
-import { normalizeSiteExclusion } from "../../src/core/shared/site-exclusions";
-import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
-import { exclusionRefusal, exclusionRetry } from "../../src/ui/popup/exclusion-retry";
-import { PopupSnapshotOrder, popupSnapshot } from "../../src/ui/popup/snapshot";
-
-interface Subject {
-  snapshot: AppSnapshot | null;
-  communicationFailed: boolean;
-  accountKnown: boolean;
-  stateReadPending: boolean;
-  exclusionRequestFailed: boolean;
-  exclusionRequestPending: boolean;
-  failedExclusionIntent: unknown;
-  submittedExclusionDraft: unknown;
-  bindEvents(): void;
-  pollVisiblePopup(): void;
-  initializePopup(): Promise<void>;
-  render(value: unknown, confirmed?: boolean): boolean;
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((accept, fail) => {
-    resolve = accept;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
-
-/** The few DOM members the popup uses on its own elements. */
-class FakeElement {
-  textContent = "";
-  value = "";
-  className = "";
-  disabled = false;
-  checked = false;
-  open = false;
-  dataset: Record<string, string> = {};
-  focus = vi.fn();
-  scrollIntoView = vi.fn();
-  private readonly classes = new Set<string>();
-  private readonly listeners = new Map<string, ((event: unknown) => void)[]>();
-  readonly classList = {
-    add: (name: string) => void this.classes.add(name),
-    remove: (name: string) => void this.classes.delete(name),
-    contains: (name: string) => this.classes.has(name),
-    toggle: (name: string, force?: boolean) => {
-      if (force ?? !this.classes.has(name)) this.classes.add(name);
-      else this.classes.delete(name);
-    },
-  };
-
-  get visible(): boolean {
-    return !this.classes.has("hidden");
-  }
-
-  readonly attributes = new Map<string, string>();
-
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value);
-  }
-
-  showModal(): void {
-    this.open = true;
-  }
-
-  close(): void {
-    this.open = false;
-  }
-
-  replaceChildren = vi.fn();
-  append = vi.fn();
-
-  addEventListener(type: string, listener: (event: unknown) => void): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
-
-  dispatch(type: string): void {
-    for (const listener of this.listeners.get(type) ?? []) listener({ preventDefault() {} });
-  }
-
-  /** A disabled control ignores activation, as in a browser. */
-  click(): void {
-    if (!this.disabled) this.dispatch("click");
-  }
-}
-
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
-  "bindEvents",
-  "resetAccountSettings",
-  "updateSiteExclusions",
-  "sendExclusionsUpdate",
-  "completeExclusionIntent",
-  "renderExclusionPreview",
-  "renderSiteExclusions",
-  "exclusionCandidate",
-  "isolatedText",
-  "locationFilters",
-  "changeLanguage",
-  "renderVerification",
-  "resetVerificationFeedback",
-  "initializePopup",
-  "refreshAccount",
-  "retryConnection",
-  "pollVisiblePopup",
-  "readStateAgain",
-  "signInOnWeb",
-  "request",
-  "render",
-  "renderCommunicationFailure",
-  "renderCurrent",
-  "renderWebLogin",
-  "renderError",
-  "renderLogoutOutcome",
-  "renderSecurity",
-  "renderAdBlocking",
-  "refreshAdBlocking",
-  "changeAdBlocking",
-  "adBlockingRequest",
-  "showsRecovery",
-  "showsProxyConflict",
-  "webLoginRequiresDisconnect",
-  "isConnectionProgress",
-  "isBusy",
-  "connectionRequestState",
-  "errorMessage",
-]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-const executable = ts.transpileModule(declarations.join("\n"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
-
-function signedOut(revision: number): AppSnapshot {
-  return {
-    ...structuredClone(EMPTY_SNAPSHOT),
-    snapshotVersion: { workerId: "worker-a", revision },
-  };
-}
-
-const version = (revision: number) => ({ workerId: "worker-a", revision });
-
-function signedIn(revision: number): AppSnapshot {
-  return {
-    ...signedOut(revision),
-    status: "connected",
-    protected: true,
-    protectionRequested: true,
-    activeLocationId: "fr",
-    selectedLocationId: "fr",
-    profile: {
-      userId: "user",
-      email: "user@example.invalid",
-      firstName: "Test",
-      lastName: "User",
-      countryCode: "FR",
-    },
-  };
-}
-
-/** A popup that has just been opened, with its real event handlers and view rendering. */
-function setup() {
-  const pending: (ReturnType<typeof deferred<unknown>> & { message: ExtensionRequest })[] = [];
-  const created: Record<string, FakeElement> = {};
-  const elements = new Proxy(created, {
-    get: (target, name) => (target[String(name)] ??= new FakeElement()),
-  });
-  // The initial markup: the recovery panel and the main view hidden, sign-in disabled.
-  elements.recoveryPanel!.classList.add("hidden");
-  elements.mainView!.classList.add("hidden");
-  elements.accountSettings!.classList.add("hidden");
-  elements.loginButton!.disabled = true;
-  // Until its first state or failure the popup shows neither view: this ends that.
-  const endBoot = vi.fn();
-  const context = {
-    // No element has the focus in this popup.
-    document: { activeElement: null as FakeElement | null, createElement: () => new FakeElement() },
-    // Of the main view, these tests read which view is shown and its recovery panel.
-    statusKey: () => "statusProtected",
-    statusClass: () => "connected",
-    displayedLocation: () => null,
-    missingLocationMessage: () => "noLocation",
-    canDisconnect: () => true,
-    subscriptionExpiry: () => "",
-    renderNetwork: vi.fn(),
-    refreshNetwork: vi.fn(),
-    renderLocations: vi.fn(),
-    renderDevices: vi.fn(),
-    requiresAccountContext,
-    snapshot: null,
-    BOOT_FAILURE_MS: 10_000,
-    get setTimeout() {
-      return setTimeout;
-    },
-    get clearTimeout() {
-      return clearTimeout;
-    },
-    structuredClone,
-    queueMicrotask,
-    exclusionRetry,
-    exclusionRefusal,
-    renderedExclusions: "",
-    normalizeSiteExclusion,
-    locale: "en",
-    exclusionRequestPending: false,
-    exclusionRequestFailed: false,
-    failedExclusionIntent: null,
-    submittedExclusionDraft: null,
-    exclusionConflict: false,
-    exclusionCommandError: null,
-    accountEpoch: 0,
-    accountRefreshPending: false,
-    devicesRefreshPending: false,
-    adBlockingPending: false,
-    adBlockingWanted: null,
-    adBlockingFailed: false,
-    locationsRefreshPending: false,
-    connectionRetryPending: false,
-    stateReadPending: false,
-    securityPreferencesPending: false,
-    automaticSelectionPending: false,
-    verificationPending: false,
-    loginPending: null,
-    communicationFailed: false,
-    accountKnown: false,
-    renderSequence: 0,
-    confirmedSnapshotSequence: 0,
-    connectionRequestIntent: 0,
-    devicesAction: 0,
-    locationSelectionRequest: 0,
-    isLanguagePreference,
-    languageRequest: 0,
-    loadedLocale: "en",
-    languagePending: false,
-    languageFailed: false,
-    languageCatalogFailed: false,
-    observedNetworkRoute: null,
-    returnToSettingsAfterDevices: false,
-    renderedLocations: "",
-    renderedDevices: "",
-    locationFilter: "all",
-    devicesFailure: null,
-    deviceRefusals: new Map<string, unknown>(),
-    locationPreferenceFailure: null,
-    locationsRefreshFailed: false,
-    locationSelectionPending: false,
-    snapshotOrder: new PopupSnapshotOrder(),
-    popupSnapshot,
-    networkRouteKey,
-    EMPTY_SNAPSHOT,
-    expandedLocationCountries: new Set<string>(),
-    expandedLocationCities: new Set<string>(),
-    elements,
-    systemDarkTheme: new FakeElement(),
-    message: (key: string, substitutions?: string[]) =>
-      substitutions ? `${key}[${substitutions.join(",")}]` : key,
-    extensionApi: {
-      runtime: {
-        sendMessage: vi.fn((message: ExtensionRequest) => {
-          const response = { ...deferred<unknown>(), message };
-          pending.push(response);
-          return response.promise;
-        }),
-      },
-    },
-    verificationAvailable: false,
-    verificationRequest: 0,
-    verificationCooldownUntil: 0,
-    verificationObservedCooldown: null,
-    verificationSent: false,
-    verificationFailure: null,
-    verificationTimer: undefined,
-    get Date() {
-      return Date;
-    },
-    replaceListChildren: vi.fn(),
-    renderTheme: vi.fn(),
-    openDevices: vi.fn(),
-    endBoot,
-  };
-  // Execute the production functions, with only messaging and unrelated rendering replaced.
-  runInNewContext(executable, Object.assign(context, popupDom));
-  const subject = context as unknown as Subject;
-  subject.bindEvents();
-  return {
-    subject,
-    elements,
-    page: context.document,
-    pending,
-    endBoot,
-    sent: () => pending.map(({ message }) => message.type),
-    // The sign-in button submits its form.
-    pressSignIn() {
-      if (!elements.loginButton!.disabled) elements.loginForm!.dispatch("submit");
-    },
-  };
-}
-
-function settle(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
+import {
+  deferred,
+  type FakeElement,
+  openAuditPopup,
+  openNetworkPopup,
+  setup,
+  settle,
+  signedIn,
+  signedOut,
+  version,
+} from "./popup-communication-fixture";
 
 async function openWithoutWorker() {
   const popup = setup();
@@ -553,7 +258,7 @@ describe("a signed-out popup whose first snapshot request failed", () => {
     expect(subject.communicationFailed).toBe(true);
     expect(elements.loginButton!.disabled).toBe(true);
     expect(elements.languageError!.visible).toBe(true);
-    expect(elements.languageError!.textContent).toBe("languageSaveError");
+    expect(elements.languageError!.textContent).toBe("languageSaveUnconfirmed");
   });
 
   it("does not consume the initial refresh on a partial publication without the profile", async () => {
@@ -563,6 +268,9 @@ describe("a signed-out popup whose first snapshot request failed", () => {
     await settle();
     subject.render(signedIn(2), true);
     pending[0]!.resolve({ ok: true, snapshot: signedOut(1) });
+    await settle();
+    expect(sent()).toEqual(["get_snapshot", "refresh_account"]);
+    pending[1]!.resolve({ ok: true, snapshot: signedIn(3) });
     await settle();
     expect(sent()).toEqual(["get_snapshot", "refresh_account"]);
   });
@@ -620,6 +328,10 @@ describe("a signed-out popup whose first snapshot request failed", () => {
       expect(elements.mainView!.visible).toBe(true);
       expect(subject.communicationFailed).toBe(false);
       expect(subject.stateReadPending).toBe(false);
+      // The first account view now starts its own bounded refresh after a successful retry.
+      expect(sent().slice(3)).toEqual(["refresh_account"]);
+      pending[3]!.resolve({ ok: true, snapshot: signedIn(2) });
+      await vi.advanceTimersByTimeAsync(0);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
@@ -1068,6 +780,83 @@ describe("the ad blocker of the account", () => {
     expect(shown(popup)).toEqual({ checked: true, disabled: false, busy: "false", note: null });
   });
 
+  it("reads the choice when settings first open during a VPN stop and keeps it usable afterwards", async () => {
+    const popup = setup();
+    const stopping: AppSnapshot = {
+      ...signedIn(1),
+      accountContext: "current-account",
+      status: "disconnecting",
+      protectionRequested: false,
+      logoutOutcome: null,
+    };
+    expect(popup.subject.render(stopping, true)).toBe(true);
+    popup.elements.settingsButton!.click();
+    expect(popup.sent()).toEqual(["refresh_ad_blocking"]);
+    await answer(popup, 0, {
+      ok: true,
+      snapshot: { ...stopping, snapshotVersion: version(2), adBlocking: off },
+    });
+    expect(popup.subject.snapshot?.adBlocking).toEqual(off);
+    const stopped: AppSnapshot = {
+      ...stopping,
+      snapshotVersion: version(3),
+      status: "disconnected",
+      protected: false,
+      activeLocationId: null,
+      adBlocking: off,
+    };
+    expect(popup.subject.render(stopped)).toBe(true);
+    expect(popup.elements.settingsPanel!.open).toBe(true);
+    expect(shown(popup)).toEqual({ checked: false, disabled: false, busy: "false", note: null });
+    flip(popup);
+    expect(popup.sent()).toEqual(["refresh_ad_blocking", "set_ad_blocking"]);
+    expect(popup.pending[1]!.message).toEqual({
+      type: "set_ad_blocking",
+      enabled: true,
+      accountContext: "current-account",
+    });
+    await answer(popup, 1, {
+      ok: true,
+      snapshot: { ...stopped, snapshotVersion: version(4), adBlocking: on },
+    });
+    expect(shown(popup).checked).toBe(true);
+  });
+
+  it.each(["before", "during"])(
+    "does not refresh the outgoing account during logout (settings opened %s logout)",
+    async (when) => {
+      const popup = setup();
+      const view = { ...signedIn(1), accountContext: "current-account" };
+      popup.subject.render(view, true);
+      if (when === "before") {
+        popup.elements.settingsButton!.click();
+        await answer(popup, 0, {
+          ok: true,
+          snapshot: { ...view, snapshotVersion: version(2), adBlocking: off },
+        });
+      }
+      const previous = popup.sent();
+      expect(previous).toEqual(when === "before" ? ["refresh_ad_blocking"] : []);
+      const leaving: AppSnapshot = {
+        ...view,
+        accountContext: "outgoing-account",
+        snapshotVersion: version(3),
+        status: "disconnecting",
+        protectionRequested: false,
+        logoutOutcome: { apiSession: "pending", proxySessions: "pending" },
+      };
+      expect(popup.subject.render(leaving)).toBe(true);
+      expect(popup.subject.snapshot?.profile).toEqual(view.profile);
+      if (when === "during") popup.elements.settingsButton!.click();
+      await settle();
+      expect(popup.elements.settingsPanel!.open).toBe(true);
+      expect(popup.sent()).toEqual(previous);
+      expect(popup.subject.render(signedOut(4))).toBe(true);
+      await settle();
+      expect(popup.sent()).toEqual(previous);
+    },
+  );
+
   it("shows the choice asked for while it is recorded, then what the service holds", async () => {
     const popup = setup();
     popup.subject.render(choice(1, off), true);
@@ -1196,3 +985,645 @@ describe("the ad blocker of the account", () => {
     expect(shown(popup).checked).toBe(false);
   });
 });
+
+async function logoutBeforeWorkerChange() {
+  const { subject, elements, pending, sent } = setup();
+  const previous = {
+    ...signedIn(1),
+    accountContext: "worker-a:1",
+    adBlocking: { enabled: false, available: true },
+  };
+  const next = (revision: number) => ({
+    ...previous,
+    accountContext: "worker-b:1",
+    snapshotVersion: { workerId: "worker-b", revision },
+  });
+  subject.render(previous, true);
+  elements.settingsButton!.click();
+  pending[0]!.resolve({ ok: true, snapshot: { ...previous, snapshotVersion: version(2) } });
+  await settle();
+  elements.logoutButton!.click();
+  expect(pending[1]!.message).toEqual({ type: "logout", accountContext: "worker-a:1" });
+  return { subject, elements, pending, sent, previous, next };
+}
+
+it("OK PU2 Le refus de fermeture reste visible dans les deux ordres de publication", async () => {
+  for (const publicationFirst of [false, true]) {
+    const { subject, elements, pending, sent, previous, next } = await logoutBeforeWorkerChange();
+    if (publicationFirst) subject.render(next(1), true);
+    pending[1]!.resolve({ ok: false, superseded: true, snapshot: next(2) });
+    await settle();
+    expect(sent()).toEqual(["refresh_ad_blocking", "logout", "refresh_ad_blocking"]);
+    pending[2]!.resolve({ ok: true, snapshot: next(3) });
+    await settle();
+    expect(subject.snapshot!.profile).toEqual(previous.profile);
+    expect(elements.settingsPanel!.open).toBe(true);
+    expect(elements.logoutButton!.disabled).toBe(false);
+    expect(elements.settingsError!.visible).toBe(true);
+    expect(elements.settingsError!.textContent.trim()).not.toBe("");
+  }
+});
+
+it.each(["un autre compte", "un second clic traité"])(
+  "PU2 Le refus du premier clic ne déborde pas sur %s",
+  async (kind) => {
+    const { subject, elements, pending, previous, next } = await logoutBeforeWorkerChange();
+    const otherAccount = kind === "un autre compte";
+    const current = otherAccount
+      ? { ...next(2), profile: { ...previous.profile!, userId: "different" } }
+      : next(2);
+    expect(subject.render(current, true)).toBe(true);
+    if (!otherAccount) {
+      elements.logoutButton!.click();
+      const last = pending.at(-1)!;
+      expect(last.message).toEqual({ type: "logout", accountContext: "worker-b:1" });
+      last.resolve({
+        ok: true,
+        snapshot: {
+          ...signedOut(3),
+          accountContext: "worker-b:2",
+          snapshotVersion: { workerId: "worker-b", revision: 3 },
+        },
+      });
+      await settle();
+    }
+    pending[1]!.resolve({ ok: false, superseded: true, snapshot: next(1) });
+    await settle();
+    expect(elements.settingsError!.visible).toBe(false);
+    expect(subject.snapshot!.profile?.userId ?? null).toBe(otherAccount ? "different" : null);
+    // The automatic settings read was still in flight when the earlier logout was refused.
+    expect(pending[2]!.message.type).toBe("refresh_ad_blocking");
+    pending[2]!.resolve({ ok: true, snapshot: current });
+    await settle();
+    expect(elements.settingsError!.visible).toBe(false);
+    expect(subject.snapshot!.profile?.userId ?? null).toBe(otherAccount ? "different" : null);
+  },
+);
+
+it.each(["refresh_account", "refresh_ad_blocking", "update_site_exclusions"])(
+  "OK PU3 Après douze états confirmés, la réponse manquante de %s ne verrouille plus le contrôle",
+  async (type) => {
+    const { subject, elements, pending, sent } = openAuditPopup();
+    const view = (revision: number) => ({
+      ...signedIn(revision),
+      accountContext: "worker-a:1",
+      adBlocking: { enabled: false, available: true },
+    });
+    subject.render(view(1), true);
+    vi.useFakeTimers();
+    try {
+      let control: FakeElement;
+      if (type === "refresh_account") {
+        elements.refreshSubscriptionButton!.click();
+        control = elements.refreshSubscriptionButton!;
+      } else {
+        elements.settingsButton!.click();
+        control = elements.adBlockingEnabled!;
+        if (type === "update_site_exclusions") {
+          pending[0]!.resolve({ ok: true, snapshot: view(2) });
+          await vi.advanceTimersByTimeAsync(0);
+          elements.manageExclusionsButton!.click();
+          elements.exclusionInput!.value = "example.org";
+          elements.exclusionInput!.dispatch("input");
+          expect(elements.addExclusionButton!.disabled).toBe(false);
+          elements.exclusionForm!.dispatch("submit");
+          control = elements.exclusionInput!;
+        }
+      }
+      expect(sent().at(-1)).toBe(type);
+      const msg = pending.at(-1)!;
+      expect(control.disabled).toBe(true);
+      const answered = new Set<(typeof pending)[number]>();
+      for (let i = 3; i < 15; i++) {
+        await vi.advanceTimersByTimeAsync(5000);
+        // Une relecture volontaire de l'état est autorisée et reçoit la vue courante.
+        for (const q of pending) {
+          if (q.message.type !== "get_snapshot" || answered.has(q)) continue;
+          answered.add(q);
+          q.resolve({ ok: true, snapshot: view(i) });
+        }
+        await vi.advanceTimersByTimeAsync(0);
+        expect(subject.render(view(i), true)).toBe(true);
+      }
+      if (type === "update_site_exclusions")
+        expect(sent().filter((t) => t === type)).toHaveLength(1);
+      const retryAvailable =
+        type === "update_site_exclusions" &&
+        elements.exclusionsError!.visible &&
+        !elements.retryExclusionsButton!.disabled;
+      expect(!control.disabled || retryAvailable, "Le contrôle doit permettre une reprise").toBe(
+        true,
+      );
+      msg.resolve({ ok: false, commandError: "network_error", snapshot: view(15) });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(control.disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+describe("PU3 Actualisation du compte sans réponse", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const view = (revision: number): AppSnapshot => ({
+    ...signedIn(revision),
+    accountContext: "worker-a:1",
+  });
+
+  async function refreshUntilStateRead(snapshot: AppSnapshot) {
+    const p = openAuditPopup();
+    const button = p.elements.refreshSubscriptionButton!;
+    expect(p.subject.render(view(1), true)).toBe(true);
+    button.click();
+    expect(button.disabled).toBe(true);
+    expect(button.attributes.get("aria-busy")).toBe("true");
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(p.sent()).toEqual(["refresh_account"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.sent()).toEqual(["refresh_account", "get_snapshot"]);
+    p.pending[1]!.resolve({ ok: true, snapshot });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.subject.communicationFailed).toBe(false);
+    expect(p.subject.snapshot?.snapshotVersion).toEqual(version(2));
+    return { ...p, button };
+  }
+
+  it.each(["connecting", "refreshing"] as const)(
+    "attend la fin de l’état %s après la relecture, sans annoncer de panne",
+    async (status) => {
+      const { subject, button, elements, sent } = await refreshUntilStateRead({
+        ...view(2),
+        status,
+        protected: status === "refreshing",
+      });
+      expect(subject.snapshot?.status).toBe(status);
+      expect(button.disabled).toBe(true);
+      expect(elements.errorBanner!.visible).toBe(false);
+      button.click();
+      expect(sent()).toEqual(["refresh_account", "get_snapshot"]);
+      expect(subject.render(view(3), true)).toBe(true);
+      expect(button.disabled).toBe(false);
+      expect(button.attributes.get("aria-busy")).toBe("false");
+      expect(elements.errorBanner!.visible).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it("ignore la réponse tardive de la première demande pendant la suivante", async () => {
+    const { subject, button, elements, pending, sent } = await refreshUntilStateRead(view(2));
+    expect(button.disabled).toBe(false);
+    button.click();
+    expect(sent()).toEqual(["refresh_account", "get_snapshot", "refresh_account"]);
+    expect(button.attributes.get("aria-busy")).toBe("true");
+    // A newer revision rules out the snapshot order alone hiding a stale command response.
+    pending[0]!.resolve({
+      ok: false,
+      commandError: "network_error",
+      snapshot: { ...view(4), error: "network_error" },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(subject.snapshot?.snapshotVersion).toEqual(version(2));
+    expect(subject.communicationFailed).toBe(false);
+    expect(elements.errorBanner!.visible).toBe(false);
+    expect(button.disabled).toBe(true);
+    expect(button.attributes.get("aria-busy")).toBe("true");
+    pending[2]!.resolve({ ok: true, snapshot: view(3) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(subject.snapshot?.snapshotVersion).toEqual(version(3));
+    expect(button.disabled).toBe(false);
+    expect(button.attributes.get("aria-busy")).toBe("false");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+it("OK AC2 Gérer les appareils indique son indisponibilité puis ouvre la liste après reprise", async () => {
+  const { subject, elements, pending, sent } = setup();
+  expect(subject.render(signedIn(1), true)).toBe(true);
+  elements.settingsButton!.click();
+  expect(elements.settingsPanel!.open).toBe(true);
+  expect(sent()).toEqual(["refresh_ad_blocking"]);
+  const bouton = elements.manageDevicesButton!;
+  expect(bouton.visible).toBe(true);
+  expect(bouton.disabled).toBe(false);
+  pending[0]!.reject(new Error("worker unavailable"));
+  await settle();
+  expect(subject.communicationFailed).toBe(true);
+  expect(elements.settingsError!.visible).toBe(true);
+  expect(elements.accountSettings!.visible).toBe(true);
+  expect(elements.logoutButton!.disabled).toBe(true);
+  const indisponible =
+    bouton.disabled ||
+    bouton.hidden ||
+    !bouton.visible ||
+    bouton.attributes.get("aria-disabled") === "true";
+  bouton.click();
+  expect(elements.settingsPanel!.open).toBe(true);
+  expect(elements.devicesDialog!.open).toBe(false);
+  expect(sent()).toEqual(["refresh_ad_blocking"]);
+  expect(subject.refreshDevices).not.toHaveBeenCalled();
+  // La même fenêtre et le même compte reprennent, sans recréer les réglages.
+  expect(subject.render(signedIn(2), true)).toBe(true);
+  expect(subject.communicationFailed).toBe(false);
+  expect(bouton.visible).toBe(true);
+  expect(bouton.hidden || bouton.disabled).toBe(false);
+  expect(bouton.attributes.get("aria-disabled")).not.toBe("true");
+  bouton.click();
+  expect(elements.settingsPanel!.open).toBe(false);
+  expect(elements.devicesDialog!.open).toBe(true);
+  expect(subject.refreshDevices).toHaveBeenCalledOnce();
+  expect(
+    indisponible,
+    "Pendant la panne, la commande sans effet doit être signalée comme indisponible",
+  ).toBe(true);
+});
+
+it.each(["ready", "checking"])(
+  "OK IP4 le popup signale la mesure indisponible après les refus du canal (%s) et se rétablit",
+  async (status) => {
+    vi.useFakeTimers();
+    try {
+      const p = openNetworkPopup();
+      p.page.visibilityState = "visible";
+      p.subject.diagnostics = { available: true };
+      const line = p.elements.publicIp!;
+      line.replaceChildren.mockImplementation((...parts) => {
+        line.textContent = parts.map((x) => (typeof x === "string" ? x : x.textContent)).join("");
+      });
+      const checkedAt = Date.now();
+      expect(
+        p.subject.render(
+          {
+            ...signedIn(1),
+            network: {
+              status,
+              mode: "vpn",
+              locationId: "fr",
+              ip: "8.8.4.4",
+              checkedAt: status === "ready" ? checkedAt : null,
+              latencyMs: status === "ready" ? 11 : null,
+            },
+          },
+          true,
+        ),
+      ).toBe(true);
+      expect(line.textContent).toBe("vpnIp · 8.8.4.4");
+      for (let i = 0; i <= 12; i++) {
+        if (i) {
+          await vi.advanceTimersByTimeAsync(5000);
+          p.subject.pollVisiblePopup();
+        }
+        expect(p.pending[i]!.message.type).toBe("refresh_network");
+        p.pending[i]!.reject(new Error("worker_unavailable"));
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(Date.now() - checkedAt).toBe(60_000);
+      expect(p.pending).toHaveLength(13);
+      expect(p.subject.communicationFailed).toBe(false);
+      expect(p.elements.protectButton!.disabled).toBe(false);
+      const expiredLine = { text: line.textContent, busy: line.attributes.get("aria-busy") };
+      // Le retour du worker et une réponse valide débloquent l'affichage.
+      await vi.advanceTimersByTimeAsync(5000);
+      p.subject.pollVisiblePopup();
+      p.pending[13]!.resolve({
+        ok: true,
+        snapshot: {
+          ...signedIn(2),
+          network: {
+            status: "ready",
+            mode: "vpn",
+            locationId: "fr",
+            ip: "8.8.8.8",
+            checkedAt: Date.now(),
+            latencyMs: 12,
+          },
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(line.textContent).toBe("vpnIp · 8.8.8.8");
+      expect(line.attributes.get("aria-busy")).toBe("false");
+      expect(p.subject.communicationFailed).toBe(false);
+      expect(p.elements.protectButton!.disabled).toBe(false);
+      expect(
+        expiredLine,
+        "L’indisponibilité doit rester propre à la ligne IP avant la reprise",
+      ).toEqual({ text: "vpnIp · ipUnavailable", busy: "false" });
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+describe("Reprise d’une lecture du compte au repos", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it.each([
+    ["getProfile", "refreshAccount"],
+    ["getDevices", "refreshDevices"],
+  ] as const)(
+    "OK PF1 après un échec puis un succès de %s, la carte retrouve le statut déconnecté",
+    async (fetch, action) => {
+      const { createHarness, authenticatedState } = await import("./helpers");
+      const { NetworkError } = await import("../../src/core/api/client");
+      const h = createHarness({ persisted: authenticatedState() });
+      await h.controller.initialize();
+      await settle();
+      const p = setup();
+      const show = () => {
+        const snapshot = h.controller.getSnapshot();
+        expect(p.subject.render(snapshot, true)).toBe(true);
+        return snapshot;
+      };
+      const card = (snapshot: AppSnapshot) => ({
+        status: snapshot.status,
+        label: p.elements.statusLabel!.textContent,
+        style: p.elements.statusOrb!.className,
+        visible: p.elements.statusCard!.visible,
+      });
+      const initial = card(show());
+      expect(initial).toMatchObject({
+        status: "disconnected",
+        label: "statusDisconnected",
+        visible: true,
+      });
+      const read = vi.spyOn(h.api, fetch).mockRejectedValueOnce(new NetworkError("network"));
+      expect(await h.controller[action]()).toMatchObject({
+        ok: false,
+        commandError: "network_error",
+      });
+      expect(show()).toMatchObject({ protected: false, protectionRequested: false });
+      expect(p.elements.errorBanner!.visible).toBe(true);
+      expect(await h.controller[action]()).toEqual({ ok: true });
+      const after = show();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(after).toMatchObject({
+        error: null,
+        protected: false,
+        protectionRequested: false,
+        trafficBlocked: false,
+        nextRetryAt: null,
+        profile: h.api.profile,
+      });
+      expect(p.elements.errorBanner!.visible).toBe(false);
+      expect(h.api.proofs).toHaveLength(0);
+      expect(h.proxy.active).toBeNull();
+      expect(card(after)).toEqual(initial);
+    },
+  );
+});
+
+function trRead(lang: Language): Catalog {
+  return JSON.parse(
+    readFileSync("assets/_locales/" + localeDirectory(lang) + "/messages.json", "utf8"),
+  ) as Catalog;
+}
+
+it.each(["ru", "fil"] as const)(
+  "OK TR6 L’aide de reprise en %s reste cohérente avec le bouton traduit",
+  async (locale) => {
+    const message = await new Translator(async (lang) => trRead(lang)).forLanguage(locale);
+    const p = setup();
+    Object.assign(p.subject, { locale, loadedLocale: locale, message });
+    const html = readFileSync("src/ui/popup/popup.html", "utf8");
+    const key = /id="recoveryDisconnectButton"[^>]+data-i18n="([^"]+)"/.exec(html)?.[1];
+    assert.isDefined(key);
+    p.elements.recoveryDisconnectButton!.textContent = message(key);
+    const snapshot = {
+      ...signedIn(1),
+      status: "blocked",
+      trafficBlocked: true,
+      blockingScope: "all",
+      error: "network_error",
+      effectiveLanguage: locale,
+      languagePreference: locale,
+      protected: false,
+      activeLocationId: null,
+      protectionRequested: true,
+    };
+    expect(p.subject.render(snapshot, true)).toBe(true);
+    expect(p.elements.recoveryPanel!.visible).toBe(true);
+    expect(p.elements.recoveryHelp!.visible).toBe(true);
+    expect(p.elements.recoveryDisconnectButton!.visible).toBe(true);
+    const button = p.elements.recoveryDisconnectButton!.textContent.trim();
+    const help = p.elements.recoveryHelp!.textContent.trim();
+    expect(p.elements.recoveryDisconnectButton!.disabled).toBe(false);
+    expect(button).toBe(trRead(locale).disconnect!.message.trim());
+    expect(button.length).toBeGreaterThan(0);
+    expect(button).not.toBe(trRead("en").disconnect!.message);
+    expect(help.length).toBeGreaterThan(0);
+    expect(help).not.toBe("recoveryHelp");
+    expect(help).not.toMatch(/\$[1-9]/);
+    // Une paraphrase idiomatique peut éviter de citer le bouton. Relire le sens dans les deux langues.
+    expect(help, "Ne pas renvoyer à une commande anglaise absente du panneau").not.toMatch(
+      /\bDisconnect\b/i,
+    );
+  },
+);
+
+async function openLanguageSettings(translator: Translator, initial: AppSnapshot) {
+  const p = setup();
+  Object.assign(p.subject, {
+    translator,
+    translate: await translator.forLanguage("en"),
+    message: (key: string, values?: string[]) => p.subject.translate(key, values),
+    localizeDocument: vi.fn(),
+  });
+  expect(p.subject.render(initial, true)).toBe(true);
+  p.elements.settingsButton!.click();
+  return p;
+}
+
+it.each(["catalogue local", "réponse perdue"])(
+  "OK TR1 Un choix confirmé ne déclenche pas d’alerte de sauvegarde malgré une panne de %s",
+  async (failure) => {
+    let saved: LanguagePreference = "en";
+    const freshWorker = () =>
+      new LanguageController(
+        {
+          read: async () => saved,
+          write: async (value) => {
+            saved = value;
+          },
+        },
+        () => "en",
+        new Translator(async (lang) => trRead(lang)),
+      );
+    const worker = freshWorker();
+    await worker.initialize();
+    let available = failure !== "catalogue local";
+    const translator = new Translator(async (lang) => {
+      if (lang === "fr" && !available) throw new Error("local_catalog_unavailable");
+      return trRead(lang);
+    });
+    const p = await openLanguageSettings(translator, { ...signedOut(1), ...worker.getState() });
+    p.elements.languageSelect!.value = "fr";
+    p.elements.languageSelect!.dispatch("change");
+    const request = p.pending[0]!.message;
+    expect(request).toEqual({ type: "set_language_preference", preference: "fr" });
+    assert(request.type === "set_language_preference");
+    await worker.setPreference(request.preference);
+    const restarted = freshWorker();
+    await restarted.initialize();
+    expect(restarted.getState()).toEqual({ languagePreference: "fr", effectiveLanguage: "fr" });
+    const snapshot = { ...signedOut(2), ...worker.getState() };
+    if (available) {
+      p.subject.render(snapshot, true);
+      await settle();
+      p.pending[0]!.reject(new Error("reply_lost"));
+    } else p.pending[0]!.resolve({ ok: true, snapshot });
+    await settle();
+    const display = available ? "fr" : "en";
+    expect(p.subject.communicationFailed).toBe(false);
+    expect(p.subject.loadedLocale).toBe(display);
+    expect(p.subject.snapshot!.languagePreference).toBe("fr");
+    expect(p.elements.languageSelect!.value).toBe("fr");
+    const notice = () =>
+      p.elements.languageError!.visible ? p.elements.languageError!.textContent.trim() : "";
+    const first = notice();
+    const localFailure = !available;
+    if (localFailure) {
+      expect(first.length, "Signaler le catalogue indisponible").toBeGreaterThan(0);
+      expect(first).toBe(trRead("en").languageLoadError!.message);
+    }
+    available = true;
+    expect(p.subject.render({ ...signedOut(3), ...restarted.getState() }, true)).toBe(true);
+    await settle();
+    expect(p.subject.loadedLocale).toBe("fr");
+    expect(p.elements.languageSelect!.value).toBe("fr");
+    const after = notice();
+    // Témoin négatif. Un refus explicite doit toujours rétablir le réglage et afficher une erreur.
+    p.elements.languageSelect!.value = "de";
+    p.elements.languageSelect!.dispatch("change");
+    const rejected = p.pending.at(-1)!;
+    expect(rejected.message).toEqual({ type: "set_language_preference", preference: "de" });
+    rejected.resolve({
+      ok: false,
+      commandError: "storage_unavailable",
+      snapshot: { ...signedOut(4), ...restarted.getState() },
+    });
+    await settle();
+    expect(p.elements.languageSelect!.value).toBe("fr");
+    expect(p.subject.loadedLocale).toBe("fr");
+    expect(notice().length).toBeGreaterThan(0);
+    expect(notice()).toBe(trRead("fr").languageSaveError!.message);
+    const oldMessage = /your previous choice is kept|votre choix précédent est conservé/iu;
+    // Le rendu français déjà confirmé doit se suffire à lui-même, même sans réponse directe.
+    expect({
+      refusAnnonce: oldMessage.test(first) || first === trRead(display).languageSaveError!.message,
+      alerteMalgreTraduction: !localFailure && first.length > 0,
+      apresReprise: after,
+    }).toEqual({ refusAnnonce: false, alerteMalgreTraduction: false, apresReprise: "" });
+  },
+);
+
+it.each(["en avance", "à la relecture", "plus tard"])(
+  "TR1 Le changement de langue confirmé %s ne laisse aucune alerte après expiration du délai de réponse",
+  async (when) => {
+    const view = (revision: number, language: Language): AppSnapshot => ({
+      ...signedOut(revision),
+      languagePreference: language,
+      effectiveLanguage: language,
+    });
+    const translator = new Translator(async (lang) => trRead(lang));
+    const p = await openLanguageSettings(translator, view(1, "en"));
+    vi.useFakeTimers();
+    try {
+      p.elements.languageSelect!.value = "fr";
+      p.elements.languageSelect!.dispatch("change");
+      expect(p.sent()).toEqual(["set_language_preference"]);
+      if (when === "en avance") expect(p.subject.render(view(2, "fr"), true)).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(p.sent()).toEqual(["set_language_preference", "get_snapshot"]);
+      p.pending[1]!.resolve({ ok: true, snapshot: view(3, when === "plus tard" ? "en" : "fr") });
+      await vi.advanceTimersByTimeAsync(0);
+      if (when === "plus tard") {
+        expect(p.elements.languageError!.visible).toBe(true);
+        expect(p.subject.render(view(4, "fr"), true)).toBe(true);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(p.subject.loadedLocale).toBe("fr");
+      expect(p.elements.languageSelect!.value).toBe("fr");
+      expect(p.subject.communicationFailed).toBe(false);
+      expect(p.elements.languageError!.visible).toBe(false);
+      expect(p.elements.settingsError!.textContent).toBe("");
+      expect(p.elements.loginErrorMessage!.textContent).toBe("");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each([
+  ["ja", /秒\s*以内/u],
+  ["ko", /초\s*안에/u],
+  ["zh-CN", /秒\s*内/u],
+  ["zh-TW", /秒\s*內/u],
+  ["th", /ภายใน\s*[0-9๐-๙]+\s*วินาที/u],
+  ["tr", /saniye\s+içinde/iu],
+] as const)(
+  "OK TR3 Le décompte en %s indique le temps restant avant la prochaine demande",
+  checkVerificationCountdown,
+);
+
+it.each([
+  ["fil", /sa loob ng/iu],
+  ["fa", /در\s+\p{Nd}+\s+ثانیه/u],
+  ["hi", /सेकंड में/u],
+  ["gu", /સેકન્ડમાં/u],
+  ["id", /\bdalam\b/iu],
+  ["ms", /\bdalam\b/iu],
+  ["ur", /سیکنڈ میں/u],
+  ["km", /ក្នុងរយៈពេល/u],
+] as const)(
+  "Le décompte en %s impose d’attendre la fin du délai avant le renvoi",
+  checkVerificationCountdown,
+);
+
+async function checkVerificationCountdown(locale: Language, misleading: RegExp) {
+  const message = await new Translator(async (lang) => trRead(lang)).forLanguage(locale);
+  vi.useFakeTimers();
+  try {
+    const p = setup();
+    Object.assign(p.subject, { locale, loadedLocale: locale, message });
+    const snapshot = {
+      ...signedIn(1),
+      status: "error",
+      protected: false,
+      activeLocationId: null,
+      protectionRequested: false,
+      effectiveLanguage: locale,
+      languagePreference: locale,
+      error: "verification_email_cooldown",
+      retryAfterSeconds: 3,
+    };
+    expect(p.subject.render(snapshot, true)).toBe(true);
+    expect(p.elements.verificationPanel!.visible).toBe(true);
+    const samples = [];
+    for (const seconds of [3, 2, 1]) {
+      const shown = p.elements.verificationStatus!.textContent;
+      const nativeDigits = new Intl.NumberFormat(locale).format(seconds);
+      expect(shown.includes(String(seconds)) || shown.includes(nativeDigits)).toBe(true);
+      expect(shown).not.toMatch(/\$[1-9]/);
+      expect(shown).not.toBe(String(seconds));
+      expect(p.elements.resendButton!.disabled).toBe(true);
+      samples.push(shown);
+      await vi.advanceTimersByTimeAsync(seconds === 1 ? 999 : 1000);
+    }
+    expect(p.elements.resendButton!.disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.elements.resendButton!.disabled).toBe(false);
+    expect(p.elements.verificationStatus!.textContent).toBe("");
+    // Les tournures observées décrivent un intervalle permis. Faire relire toute nouvelle formulation.
+    expect(
+      samples.filter((s) => misleading.test(s)),
+      "Ne pas inviter à cliquer pendant le délai",
+    ).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+}

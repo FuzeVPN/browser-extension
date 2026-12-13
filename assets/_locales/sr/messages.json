@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Поновно повезивање"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Прекидање везе…"
+  },
   "actionError": {
     "message": "FuzeVPN — Потребна је пажња"
   },
@@ -144,7 +147,7 @@
     "message": "Освежи уређаје"
   },
   "deviceCount": {
-    "message": "Уређаји: $1 / $2"
+    "message": "Уређаји ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Учитавање уређаја…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Језик није сачуван. Задржан је ваш претходни избор. Покушајте поново."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Није могуће потврдити да ли је избор овог језика сачуван."
+  },
+  "languageLoadError": {
+    "message": "Није могуће учитати овај језик."
   },
   "publicIp": {
     "message": "Јавна IP адреса"

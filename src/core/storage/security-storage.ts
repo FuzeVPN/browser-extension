@@ -2,8 +2,7 @@
 
 import { extensionApi } from "@platform/bridge";
 import type { LocalCommit } from "./storage";
-import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
-import { withReadDeadline } from "../shared/read-deadline";
+import { boundedRead } from "../shared/read-deadline";
 import {
   DEFAULT_SECURITY_STATE,
   isRetryCause,
@@ -16,7 +15,17 @@ export const SECURITY_STORAGE_KEY = "fuzevpnSecurityState";
 export const TEMPORARY_GUARD_KEY = "fuzevpnTemporaryGuard";
 
 export interface SecurityStorage {
-  read(legacyAutoConnect: boolean, selectedLocationId: string | null): Promise<SecurityState>;
+  read(
+    legacyAutoConnect: boolean,
+    selectedLocationId: string | null,
+    migrate?: true,
+  ): Promise<SecurityState>;
+  /** With migration disabled an absent record is null and no write is started. */
+  read(
+    legacyAutoConnect: boolean,
+    selectedLocationId: string | null,
+    migrate: boolean,
+  ): Promise<SecurityState | null>;
   write(state: SecurityState, commit?: LocalCommit): Promise<void>;
   /**
    * A temporary guard for unreadable stores or a disconnected exclusion transaction.
@@ -26,19 +35,38 @@ export interface SecurityStorage {
   writeTemporaryGuard?(armed: boolean): Promise<void>;
 }
 
+export function securityFromLegacy(
+  legacyAutoConnect: boolean,
+  selectedLocationId: string | null,
+): SecurityState {
+  return sanitize({
+    ...DEFAULT_SECURITY_STATE,
+    protectionRequested: legacyAutoConnect,
+    selectedLocationId,
+  });
+}
+
 /** Separate from account storage so logout cannot accidentally disarm the traffic guard. */
 export class ExtensionSecurityStorage implements SecurityStorage {
+  read(
+    legacyAutoConnect: boolean,
+    selectedLocationId: string | null,
+    migrate?: true,
+  ): Promise<SecurityState>;
+  read(
+    legacyAutoConnect: boolean,
+    selectedLocationId: string | null,
+    migrate: boolean,
+  ): Promise<SecurityState | null>;
   async read(
     legacyAutoConnect: boolean,
     selectedLocationId: string | null,
-  ): Promise<SecurityState> {
+    migrate = true,
+  ): Promise<SecurityState | null> {
     const result = await extensionApi.storage.local.get(SECURITY_STORAGE_KEY);
     if (result[SECURITY_STORAGE_KEY] === undefined) {
-      const migrated = sanitize({
-        ...DEFAULT_SECURITY_STATE,
-        protectionRequested: legacyAutoConnect,
-        selectedLocationId,
-      });
+      if (!migrate) return null;
+      const migrated = securityFromLegacy(legacyAutoConnect, selectedLocationId);
       await this.write(migrated);
       return migrated;
     }
@@ -55,7 +83,7 @@ export class ExtensionSecurityStorage implements SecurityStorage {
     const entries = { [SECURITY_STORAGE_KEY]: safe };
     if (commit) await commit(entries);
     else await extensionApi.storage.local.set(entries);
-    const stored = await extensionApi.storage.local.get(SECURITY_STORAGE_KEY);
+    const stored = await boundedRead(extensionApi.storage.local.get(SECURITY_STORAGE_KEY));
     const actual: unknown = stored[SECURITY_STORAGE_KEY];
     if (!isRecord(actual) || !Object.entries(safe).every(([key, value]) => actual[key] === value)) {
       throw new Error("security_storage_failed");
@@ -63,9 +91,7 @@ export class ExtensionSecurityStorage implements SecurityStorage {
   }
 
   async readTemporaryGuard(): Promise<boolean> {
-    const stored = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
-      wait(extensionApi.storage.local.get(TEMPORARY_GUARD_KEY)),
-    );
+    const stored = await boundedRead(extensionApi.storage.local.get(TEMPORARY_GUARD_KEY));
     return stored[TEMPORARY_GUARD_KEY] === true;
   }
 
@@ -102,6 +128,14 @@ function sanitize(value: unknown): SecurityState {
       value.retryNotBefore > 0
         ? value.retryNotBefore
         : null,
+    ...(typeof value.retryAfterMs === "number" &&
+    Number.isSafeInteger(value.retryAfterMs) &&
+    value.retryAfterMs > 0 &&
+    typeof value.retryNotBefore === "number" &&
+    Number.isSafeInteger(value.retryNotBefore) &&
+    value.retryNotBefore > 0
+      ? { retryAfterMs: value.retryAfterMs }
+      : {}),
     selectedLocationId:
       typeof value.selectedLocationId === "string" &&
       value.selectedLocationId.length > 0 &&

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { vi } from "vitest";
 import { ApiError, type ApiService } from "../../src/core/api/client";
 import type {
   AuthSession,
@@ -651,6 +652,10 @@ export function createHarness(options?: {
     cleanupStorage: options?.cleanupStorage,
     accountCache: options?.accountCache,
     now: () => now,
+    // setNow advances both clocks in ordinary scenarios. Clock-correction tests
+    // drive performance separately, so a change of civil time cannot advance it.
+    monotonicNow: () =>
+      vi.isFakeTimers() || vi.isMockFunction(performance.now) ? performance.now() : now - NOW,
     // The middle of the spread: delays are exactly their nominal value.
     random: options?.random ?? (() => 0.5),
     remoteCleanupTimeoutMs: options?.remoteCleanupTimeoutMs ?? 250,

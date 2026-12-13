@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — ਮੁੜ-ਕਨੈਕਟ ਹੋ ਰਿਹਾ ਹੈ"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — ਡਿਸਕਨੈਕਟ ਹੋ ਰਿਹਾ ਹੈ…"
+  },
   "actionError": {
     "message": "FuzeVPN — ਧਿਆਨ ਦੇਣ ਦੀ ਲੋੜ ਹੈ"
   },
@@ -144,7 +147,7 @@
     "message": "ਡੀਵਾਈਸ ਰਿਫ੍ਰੈਸ਼ ਕਰੋ"
   },
   "deviceCount": {
-    "message": "$1 / $2 ਡੀਵਾਈਸ"
+    "message": "ਡੀਵਾਈਸ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "ਡੀਵਾਈਸ ਲੋਡ ਹੋ ਰਹੇ ਹਨ…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ਭਾਸ਼ਾ ਰੱਖਿਅਤ ਨਹੀਂ ਹੋ ਸਕੀ। ਤੁਹਾਡੀ ਪਿਛਲੀ ਚੋਣ ਬਰਕਰਾਰ ਹੈ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ਇਸ ਗੱਲ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕੀ ਕਿ ਭਾਸ਼ਾ ਦੀ ਇਹ ਚੋਣ ਰੱਖਿਅਤ ਹੋਈ ਹੈ ਜਾਂ ਨਹੀਂ।"
+  },
+  "languageLoadError": {
+    "message": "ਇਹ ਭਾਸ਼ਾ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀ।"
   },
   "publicIp": {
     "message": "ਜਨਤਕ IP"

@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Վերամիացում"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Անջատում…"
+  },
   "actionError": {
     "message": "FuzeVPN — Պահանջվում է ուշադրություն"
   },
@@ -144,7 +147,7 @@
     "message": "Թարմացնել սարքերը"
   },
   "deviceCount": {
-    "message": "Սարքեր՝ $1 / $2"
+    "message": "Սարքեր ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Սարքերի բեռնում…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Չհաջողվեց պահել լեզուն։ Ձեր նախորդ ընտրությունը պահպանված է։ Կրկին փորձեք։"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Չհաջողվեց հաստատել՝ արդյոք լեզվի ընտրությունը պահպանվել է։"
+  },
+  "languageLoadError": {
+    "message": "Չհաջողվեց բեռնել այս լեզուն։"
   },
   "publicIp": {
     "message": "Հանրային IP"

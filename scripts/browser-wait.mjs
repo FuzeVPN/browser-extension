@@ -8,15 +8,22 @@ export async function waitForRead(
   { timeoutMs = 30000, intervalMs = 25, message = "Timed out waiting for browser state" } = {},
 ) {
   const timeoutError = new Error(message);
+  const expiresAt = performance.now() + timeoutMs;
   let stopped = false;
   let deadlineTimer;
   let pollingTimer;
+  // Timers can run after queued promise continuations. A late successful
+  // result must still fail if the event loop was busy at the deadline.
+  function checkDeadline() {
+    if (stopped || performance.now() >= expiresAt) throw timeoutError;
+  }
   async function poll() {
     for (;;) {
+      checkDeadline();
       const value = await read();
-      if (stopped) throw timeoutError;
+      checkDeadline();
       const matched = await matches(value);
-      if (stopped) throw timeoutError;
+      checkDeadline();
       if (matched) return value;
       await new Promise((resolve) => {
         pollingTimer = setTimeout(resolve, intervalMs);
@@ -25,14 +32,22 @@ export async function waitForRead(
   }
   try {
     return await Promise.race([
-      poll(),
       new Promise((_, reject) => {
         deadlineTimer = setTimeout(() => reject(timeoutError), timeoutMs);
       }),
+      poll(),
     ]);
   } finally {
     stopped = true;
     clearTimeout(deadlineTimer);
     clearTimeout(pollingTimer);
   }
+}
+
+export function waitForFirefox(read, predicate, label, timeout = 15000) {
+  return waitForRead(read, predicate, {
+    timeoutMs: timeout,
+    intervalMs: 100,
+    message: `Firefox timed out after ${timeout} ms: ${label}`,
+  });
 }

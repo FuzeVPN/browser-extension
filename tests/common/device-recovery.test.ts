@@ -162,12 +162,28 @@ describe("automatic device recovery", () => {
 
   it("shows contextual quota and resumes after device management frees a slot", async () => {
     const h = await staleDevice();
+    h.api.devices = {
+      limit: 1,
+      devices: [
+        {
+          deviceId: "another-device",
+          name: "Other browser",
+          kind: "browser_extension",
+          profiles: [],
+          createdAt: "2026-08-26T12:00:00Z",
+        },
+      ],
+    };
     h.api.enrollError = new ApiError("device_limit", 409);
     await h.controller.connect("frankfurt-01");
     expect(h.controller.getSnapshot().error).toBe("device_revoked_limit");
     expect(h.alarms.reconnectAt).toBeNull();
-    await h.controller.refreshDevices();
+    expect(await h.controller.refreshDevices()).toEqual({ ok: true });
     expect(h.controller.getSnapshot().error).toBe("device_revoked_limit");
+    expect(h.controller.getSnapshot()).toMatchObject({
+      deviceLimit: 1,
+      devices: h.api.devices.devices,
+    });
     const key = h.api.enrollments[0]?.publicKey;
     h.api.enrollError = null;
     expect(await h.controller.deleteDevice("another-device")).toEqual({ ok: true });

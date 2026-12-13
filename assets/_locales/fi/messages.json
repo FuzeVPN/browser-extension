@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Yhdistetään uudelleen"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Katkaistaan yhteyttä…"
+  },
   "actionError": {
     "message": "FuzeVPN — Vaatii huomiota"
   },
@@ -144,7 +147,7 @@
     "message": "Päivitä laitteet"
   },
   "deviceCount": {
-    "message": "Laitteet: $1 / $2"
+    "message": "Laitteet ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Ladataan laitteita…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Kieltä ei voitu tallentaa. Aiempi valintasi säilyy. Yritä uudelleen."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Kielivalinnan tallentumista ei voitu vahvistaa."
+  },
+  "languageLoadError": {
+    "message": "Tätä kieltä ei voitu ladata."
   },
   "publicIp": {
     "message": "Julkinen IP"

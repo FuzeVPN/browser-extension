@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Dib u xidhmaya"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Waa la goynayaa…"
+  },
   "actionError": {
     "message": "FuzeVPN — Fiiro gaar ah ayaa loo baahan yahay"
   },
@@ -144,7 +147,7 @@
     "message": "Cusboonaysii qalabka"
   },
   "deviceCount": {
-    "message": "Qalab $1 / $2"
+    "message": "Qalabka ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Qalabka waa la soo rarayaa…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Luqadda lama kaydin karin. Doorashadaadii hore waa la hayaa. Isku day mar kale."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Lama xaqiijin karin in doorashada luqaddan la kaydiyay iyo in kale."
+  },
+  "languageLoadError": {
+    "message": "Luqaddan lama soo rari karin."
   },
   "publicIp": {
     "message": "IP-ga dadweynaha"

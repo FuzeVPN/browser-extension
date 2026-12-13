@@ -3,7 +3,13 @@
 import { settleWorker, watched } from "./worker-settle";
 import { DIAGNOSTIC_HISTORY_ALARM } from "../../src/core/diagnostics/service";
 import { ACCOUNT_REFRESH_INTERVAL_MS } from "../../src/core/shared/config";
-import type { ExtensionResponse as Reply } from "../../src/core/shared/messages";
+import { openAuditPopup, deferred } from "./popup-communication-fixture";
+import type { AppSnapshot } from "../../src/core/shared/state";
+import type {
+  ExtensionResponse as Reply,
+  ExtensionRequest,
+  StateChangedMessage,
+} from "../../src/core/shared/messages";
 import { ACCOUNT_CACHE_KEY } from "../../src/core/storage/account-cache-storage";
 import { authenticatedState, createHarness, LOCATIONS, NOW, PROFILE } from "./helpers";
 
@@ -92,6 +98,7 @@ async function startWorker(
     locations: vi.spyOn(harness.api, "getLocations"),
   };
   let onMessage: MessageListener | undefined;
+  let onPublication: ((snapshot: AppSnapshot) => void) | undefined;
   let onAlarm: AlarmListener | undefined;
   const event = () => ({ addListener: vi.fn() });
   const area = (values: Record<string, unknown>) => ({
@@ -115,7 +122,9 @@ async function startWorker(
       },
       onStartup: event(),
       onInstalled: event(),
-      sendMessage: async () => undefined,
+      sendMessage: async (message: StateChangedMessage | { type: "diagnostics_changed" }) => {
+        if (message.type === "state_changed") onPublication?.(message.snapshot);
+      },
     },
     i18n: { getUILanguage: () => "fr", getMessage: (key: string) => key },
     storage: { local: watched(area(kept.local)), session: watched(area(kept.session)) },
@@ -174,6 +183,9 @@ async function startWorker(
   await import("../../src/core/background/service-worker");
   return {
     harness,
+    onPublication(listener: (snapshot: AppSnapshot) => void) {
+      onPublication = listener;
+    },
     /** How many times this worker read each part of the account from the API. */
     accountReads: () => ({
       profile: reads.profile.mock.calls.length,
@@ -339,4 +351,147 @@ describe("the account a worker restores from its browser session", () => {
 
     await vi.waitFor(() => expect(kept.session[ACCOUNT_CACHE_KEY]).toBeUndefined());
   });
+});
+
+describe("Démarrage du popup et publications du vrai service sur un navigateur simulé", () => {
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockImplementation(() => NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  it("OK PU2 Le refus de connexion du nouveau service appelle un nouveau clic", async () => {
+    const { displayedLocation } = await import("../../src/ui/popup/location-state");
+    const kept = browserSession();
+    const previous = await startWorker(kept);
+    await vi.waitFor(() => expect(kept.session[ACCOUNT_CACHE_KEY]).toBeDefined());
+    await settle();
+    const view = (await previous.send<Reply>({ type: "get_snapshot" })).snapshot;
+    previous.stop();
+    const p = openAuditPopup();
+    Object.assign(p.subject, {
+      displayedLocation,
+      loadedLocale: "fr",
+      locationLabel: (location: { displayName: string }) => location.displayName,
+      countryFlag: () => p.page.createElement(),
+    });
+    expect(p.subject.render(view, true)).toBe(true);
+    expect(p.elements.protectButton!.disabled).toBe(false);
+    expect(p.elements.protectButton!.visible).toBe(true);
+    expect(p.elements.protectButton!.textContent).toBe("protectBrowser");
+    // Pas de publication du nouveau worker livrée au popup avant le clic.
+    const replacement = await startWorker(kept);
+    await settle();
+    p.elements.protectButton!.click();
+    expect(p.pending[0]!.message).toEqual({
+      type: "connect",
+      automatic: view.locationPreferences.automatic,
+      locationId: LOCATIONS[0]!.id,
+      accountContext: view.accountContext,
+    });
+    const result = await replacement.send<Reply>(p.pending[0]!.message);
+    expect(result).toMatchObject({
+      ok: false,
+      superseded: true,
+      snapshot: { profile: PROFILE, error: null, status: "disconnected" },
+    });
+    expect(result.snapshot.accountContext).not.toEqual(view.accountContext);
+    expect(result.snapshot.subscription?.hasAccess).toBe(true);
+    expect(displayedLocation(result.snapshot)?.id).toBe(LOCATIONS[0]!.id);
+    p.pending[0]!.resolve(result);
+    await settle();
+    expect(p.subject.snapshot!.accountContext).toBe(result.snapshot.accountContext);
+    expect(p.elements.protectButton!.disabled).toBe(false);
+    expect(p.elements.protectButton!.textContent).toBe("protectBrowser");
+    const feedback =
+      (p.elements.errorBanner!.visible && p.elements.errorMessage!.textContent.trim() !== "") ||
+      (p.elements.recoveryPanel!.visible && p.elements.recoveryStatus!.textContent.trim() !== "") ||
+      (p.elements.statusLabel!.textContent.trim() !== "" &&
+        p.elements.statusLabel!.textContent !== "statusDisconnected");
+    expect(feedback, "La demande de connexion refusée doit être signalée").toBe(true);
+    expect(p.sent()).toEqual(["connect"]);
+  });
+  it.each(["favori", "langue"])(
+    "OK PU1 La première vue attend le compte puis actualise ses données une fois (%s)",
+    async (source) => {
+      const kept = browserSession();
+      const reference = await startWorker(kept);
+      await vi.waitFor(() => expect(kept.session[ACCOUNT_CACHE_KEY]).toBeDefined());
+      await settle();
+      expect(reference.accountReads()).toEqual(ONCE);
+      reference.stop();
+      if (source === "favori")
+        kept.local.fuzevpnLocationPreferences = {
+          favoriteIds: [LOCATIONS[0]!.id],
+          recentIds: [],
+          automatic: false,
+        };
+      const gate = deferred<undefined>();
+      let started = false;
+      const w = await startWorker(kept, (h) => {
+        const read = h.storage.readPersisted.bind(h.storage);
+        vi.spyOn(h.storage, "readPersisted").mockImplementation(async () => {
+          started = true;
+          await gate.promise;
+          return read();
+        });
+      });
+      const p = openAuditPopup();
+      const commands: ExtensionRequest["type"][] = [];
+      const delayed: AppSnapshot[] = [];
+      const subject = p.subject;
+      Object.assign(subject, {
+        loadedLocale: source === "favori" ? "fr" : "en",
+        translator: { forLanguage: async () => subject.message },
+        localizeDocument: vi.fn(),
+      });
+      w.onPublication((snapshot) => {
+        if (snapshot.profile && !finished) delayed.push(snapshot);
+        else subject.render(snapshot, true);
+      });
+      subject.extensionApi.runtime.sendMessage = (command) => {
+        commands.push(command.type);
+        return w.send(command);
+      };
+      let finished = false;
+      const boot = subject.initializePopup().then(() => {
+        finished = true;
+      });
+      try {
+        await vi.waitFor(() => expect(started).toBe(true));
+        if (source === "langue") {
+          p.elements.settingsButton!.click();
+          p.elements.languageSelect!.value = "en";
+          p.elements.languageSelect!.dispatch("change");
+          p.elements.closeSettingsButton!.click();
+          expect(commands).toContain("set_language_preference");
+        }
+        await settle();
+        expect(finished).toBe(false);
+        const shellHidden = !p.shell.removeAttribute.mock.calls.some(
+          ([name]) => name === "data-boot",
+        );
+        const formHidden =
+          p.shell.toggleAttribute.mock.calls
+            .filter(([name]) => name === "data-account-unknown")
+            .at(-1)?.[1] === true;
+        const formVisible = !shellHidden && !formHidden && p.elements.loginView!.visible;
+        expect(formVisible, "Aucun formulaire de connexion pendant la restauration").toBe(false);
+        expect(commands).not.toContain("refresh_account");
+      } finally {
+        gate.resolve(undefined);
+        await boot;
+      }
+      for (const state of delayed) subject.render(state, true);
+      await vi.waitFor(() => expect(subject.snapshot!.profile).toEqual(PROFILE));
+      expect(p.elements.mainView!.visible).toBe(true);
+      expect(p.elements.loginView!.visible).toBe(false);
+      await settle();
+      expect(commands.filter((c) => c === "refresh_account")).toHaveLength(1);
+      await vi.waitFor(() => expect(w.accountReads()).toEqual(ONCE));
+    },
+  );
 });

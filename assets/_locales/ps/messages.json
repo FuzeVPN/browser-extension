@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — بیا نښلېږي"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — پرې کېږي…"
+  },
   "actionError": {
     "message": "FuzeVPN — پاملرنې ته اړتیا ده"
   },
@@ -144,7 +147,7 @@
     "message": "وسیلې تازه کړئ"
   },
   "deviceCount": {
-    "message": "وسیلې: $1 / $2"
+    "message": "وسیلې ($1/$2)"
   },
   "loadingDevices": {
     "message": "وسیلې پورته کېږي…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ژبه خوندي نه شوه. ستاسو پخوانی انتخاب ساتل شوی. بیا هڅه وکړئ."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "دا تایید نه شوه چې د دې ژبې ټاکنه خوندي شوې ده که نه."
+  },
+  "languageLoadError": {
+    "message": "دا ژبه بار نه شوه."
   },
   "publicIp": {
     "message": "عامه IP"

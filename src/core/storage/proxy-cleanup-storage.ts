@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { extensionApi } from "@platform/bridge";
+import { boundedRead } from "../shared/read-deadline";
+
 export interface PendingProxyRevocation {
   userId: string;
   sessionId: string;
@@ -42,7 +44,7 @@ export class ExtensionProxyCleanupStorage implements ProxyCleanupStorage {
     // A read error is not evidence of corruption: only a record which was read and
     // refused is replaced. No later worker could read it either.
     try {
-      await this.read();
+      await boundedRead(this.read());
       return;
     } catch (error) {
       if (!(error instanceof InvalidProxyCleanupStorageError)) throw error;
@@ -53,7 +55,7 @@ export class ExtensionProxyCleanupStorage implements ProxyCleanupStorage {
   async write(sessions: PendingProxyRevocation[]): Promise<void> {
     if (!isSessionList(sessions)) throw new InvalidProxyCleanupStorageError();
     await extensionApi.storage.local.set({ [CLEANUP_KEY]: { version: 1, sessions } });
-    if (JSON.stringify(await this.read()) !== JSON.stringify(sessions))
+    if (JSON.stringify(await boundedRead(this.read())) !== JSON.stringify(sessions))
       throw new Error("proxy_cleanup_storage_unverified");
   }
 }

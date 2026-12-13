@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — ກຳລັງເຊື່ອມຕໍ່ຄືນໃໝ່"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — ກຳລັງຕັດການເຊື່ອມຕໍ່…"
+  },
   "actionError": {
     "message": "FuzeVPN — ຕ້ອງການການກວດສອບ"
   },
@@ -144,7 +147,7 @@
     "message": "ອັບເດດອຸປະກອນ"
   },
   "deviceCount": {
-    "message": "ອຸປະກອນ $1 / $2"
+    "message": "ອຸປະກອນ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "ກຳລັງໂຫຼດອຸປະກອນ…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ບໍ່ສາມາດບັນທຶກພາສາໄດ້. ຍັງຄົງໃຊ້ຕົວເລືອກກ່ອນໜ້າຂອງທ່ານ. ລອງໃໝ່."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ບໍ່ສາມາດຢືນຢັນໄດ້ວ່າໄດ້ບັນທຶກພາສາທີ່ເລືອກໄວ້ຫຼືບໍ່."
+  },
+  "languageLoadError": {
+    "message": "ບໍ່ສາມາດໂຫຼດພາສານີ້ໄດ້."
   },
   "publicIp": {
     "message": "IP ສາທາລະນະ"

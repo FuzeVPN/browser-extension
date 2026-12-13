@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Reconnexion en cours"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Déconnexion…"
+  },
   "actionError": {
     "message": "FuzeVPN — Attention requise"
   },
@@ -144,7 +147,7 @@
     "message": "Actualiser les appareils"
   },
   "deviceCount": {
-    "message": "$1 / $2 appareils"
+    "message": "Appareils ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Chargement des appareils…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Impossible d’enregistrer la langue. Votre choix précédent est conservé. Réessayez."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Impossible de confirmer l’enregistrement de cette langue."
+  },
+  "languageLoadError": {
+    "message": "Impossible de charger cette langue."
   },
   "publicIp": {
     "message": "IP publique"

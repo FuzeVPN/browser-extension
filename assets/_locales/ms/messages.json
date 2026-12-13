@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Menyambung semula"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Memutuskan sambungan…"
+  },
   "actionError": {
     "message": "FuzeVPN — Perhatian diperlukan"
   },
@@ -144,7 +147,7 @@
     "message": "Muat semula peranti"
   },
   "deviceCount": {
-    "message": "Peranti $1 / $2."
+    "message": "Peranti ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Memuatkan peranti…"
@@ -207,7 +210,7 @@
     "message": "Sahkan alamat e-mel anda sebelum mendayakan perlindungan."
   },
   "errorVerificationCooldown": {
-    "message": "E-mel baharu boleh diminta dalam $1 saat."
+    "message": "E-mel baharu boleh diminta selepas $1 saat."
   },
   "error_verification_email_cooldown": {
     "message": "Sila tunggu sebelum meminta e-mel lain."
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Tidak dapat menyimpan bahasa. Pilihan anda sebelum ini disimpan. Cuba lagi."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Tidak dapat mengesahkan sama ada pilihan bahasa ini telah disimpan."
+  },
+  "languageLoadError": {
+    "message": "Bahasa ini tidak dapat dimuatkan."
   },
   "publicIp": {
     "message": "IP awam"

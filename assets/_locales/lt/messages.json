@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Jungiamasi iš naujo"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Atjungiama…"
+  },
   "actionError": {
     "message": "FuzeVPN — Reikia jūsų dėmesio"
   },
@@ -144,7 +147,7 @@
     "message": "Atnaujinti įrenginius"
   },
   "deviceCount": {
-    "message": "Įrenginiai: $1 / $2"
+    "message": "Įrenginiai ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Įkeliami įrenginiai…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Nepavyko išsaugoti kalbos. Paliktas ankstesnis pasirinkimas. Bandykite dar kartą."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Nepavyko patvirtinti, ar kalbos pasirinkimas išsaugotas."
+  },
+  "languageLoadError": {
+    "message": "Nepavyko įkelti šios kalbos."
   },
   "publicIp": {
     "message": "Viešasis IP"

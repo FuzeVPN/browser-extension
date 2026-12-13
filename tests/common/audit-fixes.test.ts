@@ -92,8 +92,17 @@ describe("temporary API failures", () => {
     await h.controller.connect("frankfurt-01");
     expect(h.alarms.reconnectAt).toBe(NOW + 90_000);
     await h.controller.disconnect();
+    expect(h.alarms.reconnectAt).toBeNull();
+    const create = vi.spyOn(h.api, "createProxySession");
     h.api.createError = new ApiError("subscription_required", 403);
+    // Stopping cancels the alarm. The same account must still wait before the
+    // next creation can reach the server and receive its subscription error.
+    h.setNow(NOW + 89_999);
     await h.controller.connect("frankfurt-01");
+    expect(create).not.toHaveBeenCalled();
+    h.setNow(NOW + 90_000);
+    await h.controller.connect("frankfurt-01");
+    expect(create).toHaveBeenCalledTimes(1);
     expect(h.securityStorage.state?.retrySuspended).toBe(true);
     expect(h.alarms.reconnectAt).toBeNull();
   });

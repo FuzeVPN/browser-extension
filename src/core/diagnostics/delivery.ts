@@ -13,6 +13,7 @@ import type {
   DiagnosticUiError,
 } from "../shared/diagnostics-ui";
 import { canSendDiagnostics } from "../shared/data-consent";
+import { withReadDeadline } from "../shared/read-deadline";
 
 export const DIAGNOSTIC_DELIVERY_STORAGE_KEY = "fuzevpnDiagnosticDelivery";
 const ENDPOINT = "https://api.fuzevpn.com/v1/diagnostics";
@@ -22,6 +23,7 @@ const MAX_REPORTS = 20;
 const MAX_STORAGE_BYTES = 1024 * 1024;
 const TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 16 * 1024;
+const NATIVE_TIMEOUT_MS = 3_000;
 const SCHEDULE_RETRY_MS = 60_000;
 const DELAYS = [0, 60_000, 5 * 60_000, 30 * 60_000, 2 * HOUR];
 /** How many refused tokens an account remembers, the latest last. */
@@ -53,7 +55,7 @@ interface DeliveryOptions {
   random?(): number;
   fetch?: DiagnosticFetch;
   onChanged(): void;
-  schedule(when: number | null): Promise<void>;
+  schedule(when: number | null, preserveEarlier?: boolean): Promise<void>;
   canSendDiagnostics?(): Promise<boolean>;
 }
 
@@ -90,6 +92,14 @@ interface StoredDelivery {
   reports: Entry[];
 }
 
+interface DeliveryDecision extends Pick<
+  Entry,
+  "queuedAt" | "attempts" | "status" | "nextAttemptAt"
+> {
+  key: string;
+  error: DiagnosticUiError;
+}
+
 interface ActiveDelivery {
   key: string;
   automatic: boolean;
@@ -122,13 +132,20 @@ export class DiagnosticDelivery {
   private initialized = false;
   private changes: Promise<void> = Promise.resolve();
   private scheduling: Promise<void> = Promise.resolve();
+  private desiredAlarm: { when: number | null; preserveEarlier: boolean } | null = null;
   private scheduleRetry: ReturnType<typeof setTimeout> | undefined;
+  private storageRetryAt: number | null = null;
   private pumping: Promise<void> | null = null;
   private wakeRequested = false;
   private account: DiagnosticAccount | null = null;
   private generation = 0;
   private active: ActiveDelivery | null = null;
-  private nativeConsentGranted = false;
+  // Dispatch is serial. A refused write stops the pump before another attempt
+  // can be claimed, so only one retry or terminal decision can be outstanding.
+  private pendingDecision: DeliveryDecision | null = null;
+  // Undefined until the first check. A cold start may schedule that check
+  // before knowing the answer, but only a positive answer permits dispatch.
+  private nativeConsentGranted: boolean | undefined;
   private permissionRevision = 0;
   private readonly cancelled = new Set<string>();
   private readonly withdrawals = new Map<string, symbol>();
@@ -153,7 +170,7 @@ export class DiagnosticDelivery {
       const pending = (async () => {
         let stored: unknown;
         try {
-          stored = await this.options.read();
+          stored = await withReadDeadline(NATIVE_TIMEOUT_MS, (wait) => wait(this.options.read()));
           this.state = decodeStored(stored);
           for (const account of this.state.accounts) {
             if (account.sessionRequired) this.waitingAccounts.add(account.ownerId);
@@ -168,6 +185,7 @@ export class DiagnosticDelivery {
         // body and attempt count; only an idempotent retry can establish receipt.
         await this.recoverInterrupted();
         this.initialized = true;
+        this.storageRetryAt = null;
         this.notify();
         await this.reschedule();
       })();
@@ -176,6 +194,7 @@ export class DiagnosticDelivery {
         if (this.initialization === pending) {
           this.initialization = null;
           this.initialized = false;
+          if (!this.pumping) void this.reschedule(true).catch(() => undefined);
         }
       });
     }
@@ -326,7 +345,7 @@ export class DiagnosticDelivery {
     }, assertContext);
     // Once committed, enqueue has succeeded. Dispatch does not depend on the alarm API.
     this.kick();
-    await this.reschedule();
+    void this.reschedule().catch(() => undefined);
   }
 
   /**
@@ -426,7 +445,7 @@ export class DiagnosticDelivery {
     await this.reschedule();
   }
 
-  async remove(id: string, ownerId: string): Promise<void> {
+  async remove(id: string, ownerId: string, deletingDraft = false): Promise<void> {
     const target = key(ownerId, id);
     const held = this.cancelled.has(target);
     this.invalidate(target);
@@ -435,6 +454,9 @@ export class DiagnosticDelivery {
       await this.change((next) => {
         next.reports = next.reports.filter((entry) => entry.id !== id || entry.ownerId !== ownerId);
       });
+      // The service guards concurrent sends for a draft until session storage
+      // confirms its removal. A failed deletion must allow fresh consent.
+      if (deletingDraft) this.cancelled.delete(target);
     } catch (error) {
       this.reinstate(target, held, error);
       throw error;
@@ -447,7 +469,6 @@ export class DiagnosticDelivery {
       this.wakeRequested = true;
       return this.pumping;
     }
-    let completed = false;
     const pending = (async () => {
       try {
         await this.initialize();
@@ -462,8 +483,11 @@ export class DiagnosticDelivery {
             await this.deliver(claimed.entry, claimed.active);
           }
         } while (this.needsAnotherPass());
+        // The dispatch pass has drained. Another enqueue can start a fresh
+        // pass while this caller is still waiting for its alarm confirmation.
+        this.storageRetryAt = null;
+        this.pumping = null;
         await this.reschedule();
-        completed = true;
       } catch (error) {
         // A storage failure must not leave an uncertain persisted attempt stuck
         // until the worker restarts, nor spin an immediately due alarm.
@@ -478,19 +502,23 @@ export class DiagnosticDelivery {
           this.active?.abort.abort();
           this.active = null;
           this.pumping = null;
-          // An enqueue can arrive while the last alarm update is awaiting Chrome.
-          // Retry that wake only after a successful pass, never spin on storage errors.
-          if (completed && this.wakeRequested) this.kick();
         }
       })
       .catch(() => undefined);
     return pending;
   }
 
-  private recoverInterrupted(): Promise<void> {
-    return this.change((next) => {
+  private async recoverInterrupted(): Promise<void> {
+    await this.change((next) => {
       for (const entry of next.reports) {
         if (entry.status !== "sending") continue;
+        const decision = this.decisionFor(entry);
+        if (decision) {
+          entry.status = decision.status;
+          entry.error = decision.error;
+          entry.nextAttemptAt = decision.nextAttemptAt;
+          continue;
+        }
         if (this.waitingAccounts.has(entry.ownerId)) {
           settings(next, entry.ownerId).sessionRequired = true;
           entry.status = "session_required";
@@ -503,6 +531,18 @@ export class DiagnosticDelivery {
         entry.nextAttemptAt = entry.status === "pending" ? this.retryAt(entry.attempts) : null;
       }
     });
+    // A second storage refusal must keep the original absolute deadline.
+    this.pendingDecision = null;
+  }
+
+  private decisionFor(entry: Entry): DeliveryDecision | null {
+    const decision = this.pendingDecision;
+    return entry.status === "sending" &&
+      decision?.key === entryKey(entry) &&
+      decision.queuedAt === entry.queuedAt &&
+      decision.attempts === entry.attempts
+      ? decision
+      : null;
   }
 
   /**
@@ -567,6 +607,7 @@ export class DiagnosticDelivery {
   private async claim(): Promise<{ entry: Entry; active: ActiveDelivery } | null> {
     let claimed: { entry: Entry; active: ActiveDelivery } | null = null;
     await this.change(async (next) => {
+      if (!next.reports.some((entry) => entry.status === "pending")) return;
       if (!(await this.hasNativeConsent())) return;
       const account = this.currentAccount();
       if (
@@ -706,7 +747,18 @@ export class DiagnosticDelivery {
           saved.error = saved.status === "expired" ? "expired" : "delivery_failed";
           if (saved.status === "expired") saved.nextAttemptAt = null;
         }
+        if ((outcome.kind === "stop" || outcome.kind === "retry") && saved.error) {
+          this.pendingDecision = {
+            key: active.key,
+            queuedAt: saved.queuedAt,
+            attempts: saved.attempts,
+            status: saved.status,
+            error: saved.error,
+            nextAttemptAt: saved.nextAttemptAt,
+          };
+        }
       });
+      this.pendingDecision = null;
       if (this.active === active) this.active = null;
     }
   }
@@ -738,7 +790,7 @@ export class DiagnosticDelivery {
   private isCurrent(active: ActiveDelivery): boolean {
     return (
       !active.abort.signal.aborted &&
-      this.nativeConsentGranted &&
+      this.nativeConsentGranted === true &&
       active.permissionRevision === this.permissionRevision &&
       active.generation === this.generation &&
       !this.cancelled.has(active.key) &&
@@ -750,7 +802,9 @@ export class DiagnosticDelivery {
     const revision = this.permissionRevision;
     let allowed = false;
     try {
-      allowed = await (this.options.canSendDiagnostics?.() ?? canSendDiagnostics());
+      allowed = await withReadDeadline(NATIVE_TIMEOUT_MS, (wait) =>
+        wait(this.options.canSendDiagnostics?.() ?? canSendDiagnostics()),
+      );
     } catch {
       // Native permission errors never authorize a diagnostic upload.
     }
@@ -827,7 +881,10 @@ export class DiagnosticDelivery {
     return operation;
   }
 
-  private reschedule(afterFailure = false): Promise<void> {
+  private reschedule(storageFailed = false): Promise<void> {
+    // Keep an outstanding recovery deadline across unrelated cancellations
+    // and late alarm confirmations until a successful pass has reconciled it.
+    if (storageFailed) this.storageRetryAt = this.options.now() + SCHEDULE_RETRY_MS;
     // Serialize alarm updates and calculate their deadline when executed, so an older
     // failed update cannot replace a newer successful schedule or its fallback.
     this.scheduling = this.scheduling
@@ -835,25 +892,30 @@ export class DiagnosticDelivery {
       .then(async () => {
         const account = this.currentAccount();
         const now = this.options.now();
-        const retryAt = now + SCHEDULE_RETRY_MS;
-        let when: number | null = null;
+        const afterFailure = this.storageRetryAt !== null;
+        const retryAt = this.storageRetryAt ?? now + SCHEDULE_RETRY_MS;
+        // A failed initial read leaves the contents unknown, not empty.
+        const unknown = !this.initialized;
+        let when: number | null = unknown ? retryAt : null;
         for (const entry of this.state.reports) {
-          // A failed purge leaves expired entries in memory. Back off rather than
-          // scheduling their past deadlines, but preserve nearer future expiries.
-          if (afterFailure) {
-            const expiry = entry.expiresAt > now ? entry.expiresAt : retryAt;
-            when = Math.min(when ?? retryAt, expiry);
-            continue;
-          }
-          const deadline =
-            entry.status === "pending" &&
+          const delivery = this.decisionFor(entry) ?? entry;
+          const eligible =
+            delivery.status === "pending" &&
             entry.ownerId === account?.ownerId &&
-            this.nativeConsentGranted &&
+            this.nativeConsentGranted !== false &&
             !this.waitingAccounts.has(entry.ownerId) &&
             !(isAutomatic(entry) && !this.allowsAutomatic(entry.ownerId)) &&
-            !this.cancelled.has(entryKey(entry))
-              ? Math.min(entry.expiresAt, entry.nextAttemptAt ?? now)
-              : entry.expiresAt;
+            !this.cancelled.has(entryKey(entry));
+          const attempt = eligible ? (delivery.nextAttemptAt ?? now) : entry.expiresAt;
+          // Back off only for work already due. Another report can still have
+          // a retry or retention deadline sooner than the next purge attempt.
+          const deadline = afterFailure
+            ? Math.min(
+                retryAt,
+                entry.expiresAt > now ? entry.expiresAt : retryAt,
+                attempt > now ? attempt : retryAt,
+              )
+            : Math.min(entry.expiresAt, attempt);
           when = when === null ? deadline : Math.min(when, deadline);
         }
         // After the last report was deleted, a quota can be the only reason
@@ -867,12 +929,29 @@ export class DiagnosticDelivery {
         }
         // A quota-only purge can wait until the next startup if alarms fail.
         // Without any reports, never keep the delivery retry loop running.
-        const hasReports = this.state.reports.length > 0;
+        const hasReports = unknown || this.state.reports.length > 0;
         if (!hasReports) this.clearScheduleRetry();
+        const target = { when, preserveEarlier: unknown };
+        this.desiredAlarm = target;
+        let timedOut = false;
+        const reconcile = (confirmed: boolean): void => {
+          if (!timedOut) return;
+          // A stale native write may have displaced a different alarm. A slow
+          // confirmation of the same target must not start another update.
+          if (this.desiredAlarm?.when !== when || this.desiredAlarm.preserveEarlier !== unknown)
+            void this.reschedule().catch(() => undefined);
+          else if (confirmed && this.desiredAlarm === target) this.clearScheduleRetry();
+        };
         try {
-          await this.options.schedule(when);
+          const update = unknown ? this.options.schedule(when, true) : this.options.schedule(when);
+          void update.then(
+            () => reconcile(true),
+            () => reconcile(false),
+          );
+          await withReadDeadline(NATIVE_TIMEOUT_MS, (wait) => wait(update));
           this.clearScheduleRetry();
         } catch {
+          timedOut = true;
           // Best effort while this worker lives; initialize() restores durable work
           // after suspension. One timer retries scheduling without bypassing claim's
           // deadlines, account/consent checks, attempt limits or retention.

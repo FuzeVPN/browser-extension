@@ -41,7 +41,7 @@ const STATE: DiagnosticUiState = {
 };
 
 /** The diagnostics control of the popup, against a worker which may not answer. */
-function setup() {
+function setup(snapshot: { profile: { userId: string } } | null = null) {
   const worker = { reachable: false, requests: [] as string[], state: STATE };
   const send = async (request: DiagnosticWorkerRequest) => {
     worker.requests.push(request.type);
@@ -59,6 +59,7 @@ function setup() {
   const toggle = {
     checked: false,
     disabled: true,
+    hidden: false,
     indeterminate: false,
     getAttribute: (name: string) => attributes.get(name) ?? null,
     setAttribute: vi.fn((name: string, value: string) => attributes.set(name, value)),
@@ -71,7 +72,7 @@ function setup() {
   });
   const accountRequired = { hidden: false };
   const context = {
-    snapshot: null,
+    snapshot,
     diagnosticsPending: false,
     diagnosticsStateRequest: null,
     document: { visibilityState: "visible" },
@@ -97,6 +98,7 @@ function setup() {
   return {
     subject,
     worker,
+    diagnostics: context.diagnostics,
     toggle,
     accountRequired,
     publish(state: DiagnosticUiState) {
@@ -203,4 +205,34 @@ describe("the automatic-reporting control of a popup opened while the worker sta
     await settle();
     expect(worker.requests).toEqual(["diagnostics_state"]);
   });
+});
+
+it("OK AC1 Une lecture de diagnostic impossible ne vaut ni déconnexion ni choix désactivé dans le popup", async () => {
+  // The account is already visible while its separate diagnostics channel is still starting.
+  const f = setup({ profile: { userId: "a" } });
+  f.subject.renderDiagnostics();
+  f.subject.refreshDiagnosticsState();
+  await f.settle();
+  expect(f.shown()).toEqual({ toggleDisabled: true, error: "diagnosticsUnavailable" });
+  expect(f.diagnostics.state).toBeNull();
+  const description = f.toggle.getAttribute("aria-describedby") ?? "";
+  expect.soft(f.accountRequired.hidden, "Aucune déconnexion confirmée").toBe(true);
+  expect.soft(description.split(/\s+/)).not.toContain("diagnosticsAccountRequired");
+  expect
+    .soft(
+      f.toggle.indeterminate || f.toggle.hidden,
+      "Le choix inconnu ne doit pas être présenté comme décoché",
+    )
+    .toBe(true);
+  f.worker.reachable = true;
+  f.subject.pollVisiblePopup();
+  await f.settle();
+  expect(f.shown()).toEqual({ toggleDisabled: false, error: null });
+  expect(f.accountRequired.hidden).toBe(true);
+  expect(f.toggle.checked).toBe(true);
+  expect(f.toggle.indeterminate).toBe(false);
+  expect(f.toggle.hidden).toBe(false);
+  f.publish({ ...STATE, revision: 2, signedIn: false, autoReporting: false });
+  expect(f.accountRequired.hidden).toBe(false);
+  expect(f.toggle.disabled).toBe(true);
 });

@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Irongera guhuza"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Guhagarika guhuza…"
+  },
   "actionError": {
     "message": "FuzeVPN — Bisaba kwitabwaho"
   },
@@ -144,7 +147,7 @@
     "message": "Vugurura ibikoresho"
   },
   "deviceCount": {
-    "message": "Ibikoresho: $1 / $2"
+    "message": "Ibikoresho ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Kuzana ibikoresho…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Ururimi ntirwashoboye kubikwa. Amahitamo yawe ya mbere yagumyeho. Ongera ugerageze."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Ntibyashobotse kwemeza niba ihitamo ry’uru rurimi ryarabitswe."
+  },
+  "languageLoadError": {
+    "message": "Ntibyashobotse kuzana uru rurimi."
   },
   "publicIp": {
     "message": "IP rusange"

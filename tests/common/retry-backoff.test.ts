@@ -310,3 +310,99 @@ describe("what is stored of the retries", () => {
     expect((await new ExtensionSecurityStorage().read(false, null)).backoffLevel).toBe(1_000);
   });
 });
+
+it("OK DE4 le recul de l’heure ne prolonge pas les 45 secondes demandées", async () => {
+  const h = createHarness({ persisted: authenticatedState() });
+  await h.controller.initialize();
+  await h.controller.startupConnectionSettled();
+  h.api.createError = new ApiError("rate_limited", 429, 45);
+  vi.useFakeTimers();
+  try {
+    const start = performance.now();
+    expect(await h.controller.connect("frankfurt-01")).toMatchObject({
+      ok: false,
+      commandRetryAfterSeconds: 45,
+    });
+    expect(h.alarms.reconnectAt).toBe(NOW + 45_000);
+    h.api.createError = null;
+    const corrected = NOW - 3_600_000 + 46_000;
+    h.setNow(corrected);
+    h.api.sessions = [sessionAt(corrected, "after-clock-correction")];
+    await vi.advanceTimersByTimeAsync(46_000);
+    expect(performance.now() - start).toBe(46_000);
+    await h.alarms.clearReconnect();
+    await h.controller.handleAlarm(ALARM_RECONNECT);
+    await h.controller.startupConnectionSettled();
+    const automatic = h.controller.getSnapshot();
+    expect.soft(automatic.retryAfterSeconds ?? 0).toBe(0);
+    expect.soft(automatic.protected).toBe(true);
+    if (!automatic.protected) {
+      expect.soft(await h.controller.retryConnection()).toMatchObject({ ok: true });
+    }
+    expect(h.api.proofs).toHaveLength(2);
+    expect(h.controller.getSnapshot().protected).toBe(true);
+    expect(h.alarms.reconnectAt).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the server delay on an early alarm and a manual retry after a forward clock jump", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  try {
+    const h = createHarness({ persisted: authenticatedState() });
+    await h.controller.initialize();
+    h.api.createError = new ApiError("rate_limited", 429, 45);
+    expect(await h.controller.connect("frankfurt-01")).toMatchObject({ ok: false });
+    h.api.createError = null;
+    const adjusted = NOW + 60 * MINUTE;
+    h.setNow(adjusted + 10_000);
+    vi.advanceTimersByTime(10_000);
+    await h.alarms.clearReconnect();
+    await h.controller.handleAlarm(ALARM_RECONNECT);
+    expect(h.alarms.reconnectAt).toBe(adjusted + 45_000);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      retryAfterSeconds: 35,
+      nextRetryAt: adjusted + 45_000,
+    });
+    h.setNow(adjusted + 44_999);
+    vi.advanceTimersByTime(34_999);
+    expect(await h.controller.retryConnection()).toMatchObject({
+      ok: false,
+      commandError: "rate_limited",
+    });
+    expect(h.api.proofs).toHaveLength(1);
+    h.setNow(adjusted + 45_000);
+    vi.advanceTimersByTime(1);
+    h.api.sessions = [sessionAt(adjusted + 45_000, "after-forward-jump")];
+    expect(await h.controller.retryConnection()).toEqual({ ok: true });
+    expect(h.api.proofs).toHaveLength(2);
+    expect(h.controller.getSnapshot().protected).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("bounds a restored deadline by the delay received before a backward clock jump", async () => {
+  const h = createHarness({ persisted: authenticatedState() });
+  await h.controller.initialize();
+  h.api.createError = new ApiError("rate_limited", 429, 45);
+  expect(await h.controller.connect("frankfurt-01")).toMatchObject({ ok: false });
+  const adjusted = NOW - 60 * MINUTE;
+  const next = createHarness({
+    persisted: h.storage.persisted,
+    security: h.securityStorage.state!,
+  });
+  next.setNow(adjusted);
+  await next.controller.initialize();
+  await next.controller.startupConnectionSettled();
+  expect(next.alarms.reconnectAt).toBe(adjusted + 45_000);
+  next.setNow(adjusted + 44_999);
+  await next.controller.handleAlarm(ALARM_RECONNECT);
+  expect(next.api.proofs).toHaveLength(0);
+  next.setNow(adjusted + 45_000);
+  next.api.sessions = [sessionAt(adjusted + 45_000, "bounded-after-restart")];
+  await next.controller.handleAlarm(ALARM_RECONNECT);
+  expect(next.api.proofs).toHaveLength(1);
+  expect(next.controller.getSnapshot().protected).toBe(true);
+});

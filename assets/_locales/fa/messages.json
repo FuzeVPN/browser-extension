@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN - اتصال مجدد"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN - در حال قطع…"
+  },
   "actionError": {
     "message": "FuzeVPN - توجه لازم است"
   },
@@ -135,7 +138,7 @@
     "message": "حساب"
   },
   "devices": {
-    "message": "دستگاه ها"
+    "message": "دستگاه‌ها"
   },
   "manageDevices": {
     "message": "دستگاه ها را مدیریت کنید"
@@ -144,7 +147,7 @@
     "message": "دستگاه ها را به روز کنید"
   },
   "deviceCount": {
-    "message": "$1 / $2 دستگاه"
+    "message": "دستگاه‌ها ($1/$2)"
   },
   "loadingDevices": {
     "message": "در حال بارگیری دستگاه‌ها…"
@@ -207,7 +210,7 @@
     "message": "قبل از فعال کردن محافظت، آدرس ایمیل خود را تأیید کنید."
   },
   "errorVerificationCooldown": {
-    "message": "یک ایمیل جدید را می توان در $1 ثانیه درخواست کرد."
+    "message": "پس از $1 ثانیه می‌توانید ایمیل جدیدی درخواست کنید."
   },
   "error_verification_email_cooldown": {
     "message": "لطفا قبل از درخواست ایمیل دیگر صبر کنید."
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "زبان ذخیره نشد. انتخاب قبلی شما حفظ می شود. دوباره امتحان کنید."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "مشخص نشد که انتخاب زبان ذخیره شده است یا خیر."
+  },
+  "languageLoadError": {
+    "message": "بارگیری این زبان امکان‌پذیر نبود."
   },
   "publicIp": {
     "message": "IP عمومی"

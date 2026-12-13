@@ -1,4 +1,4 @@
-# Building and validating FuzeVPN 1.1.7
+# Building and validating FuzeVPN 1.1.8
 
 These instructions are the English reconstruction guide for the source archive. Run every command from the extracted repository root.
 
@@ -60,7 +60,7 @@ npm run audit:dependencies
 node scripts/validate-browser.mjs --verify-only
 ```
 
-The last command expects all three builds to exist. It prints a source hash and a distribution hash for each target without launching a browser. Changes to the documentation can change the source ZIP without changing those hashes. Compare the ZIP with its own SHA-256 file.
+The last command expects all three builds to exist. It prints a source hash and a distribution hash for each target without launching a browser. Changes to the documentation can change the source ZIP without changing those hashes. After packaging, run `npm run verify:sources` to check the ZIP's SHA-256 file and compare every entry, including the guides, with the candidate checkout.
 
 ## Native browser validation
 
@@ -83,7 +83,17 @@ node scripts/validate-browser.mjs chrome web-auth-integration
 
 Before launching each browser the runner reconstructs its distribution in memory and rejects any mismatch. `node scripts/validate-browser.mjs --verify-only` performs these checks on all targets without requiring the native toolchain. The standard CI workflow runs these checks and produces candidate packages.
 
-Before publication, run `node scripts/validate-browser.mjs --qualify` from a clean Git checkout of the candidate commit after building. The command runs all three native suites in order and rechecks the commit, sources and distribution hashes. Only a complete successful run produces `audit/local/qualification/<run>/qualification.json`. Match its commit to the CI artifact and retain the evidence privately. A change to the commit or packaged files requires a new qualification.
+Before publication, review the [stability register](scripts/stability.json) and
+the full unit report. Check that `run.json` shows `success: true`, that the
+`filters` array is empty and that `acceptance.failures` is empty. Qualification
+refuses unresolved P1 and P2 findings.
+
+Run `node scripts/validate-browser.mjs --qualify` from a clean Git checkout of the
+candidate commit after building. The command runs all three native suites in
+order and rechecks the commit, sources and distribution hashes. Only a complete
+successful run produces `audit/local/qualification/<run>/qualification.json`.
+Match its commit to the CI artifact and retain the evidence privately. A change
+to the commit or packaged files requires a new qualification.
 
 For Firefox, the report lists the web authentication, consent, proxy conflict and full runtime groups. Qualification requires one matching report per group and checks the eight restoration scenarios in the full group. A partial run cannot qualify a release. For a merged pull request, use the artifact built on the resulting `main` commit.
 
@@ -102,17 +112,19 @@ npm run package
 Outputs under ignored `releases/`:
 
 ```text
-fuzevpn-chrome-v1.1.7.zip
-fuzevpn-edge-v1.1.7.zip
-fuzevpn-edge-v1.1.7-store.zip
-fuzevpn-firefox-v1.1.7.zip
-fuzevpn-extensions-v1.1.7-sources.zip
+fuzevpn-chrome-v1.1.8.zip
+fuzevpn-edge-v1.1.8.zip
+fuzevpn-edge-v1.1.8-store.zip
+fuzevpn-firefox-v1.1.8.zip
+fuzevpn-extensions-v1.1.8-sources.zip
 ```
 
 This command creates all five archives. The Edge store ZIP is the Edge ZIP without the manifest `key`, which Edge Add-ons rejects; that key only pins the identity of unpacked installs. The source packager can also be invoked independently with `node scripts/package-source.mjs`. Every archive has a matching `.sha256` file. Packaging verifies the complete distribution and ZIP inventories and never overwrites an existing version. An identical release is preserved byte for byte; a different or incomplete release requires a new version. Sources, audits, private files and publication metadata are excluded from installable ZIPs. The source ZIP contains the checked-in assets, lockfile, build tools, tests, notices and reconstruction instructions, without generated distributions or private data.
 
-The packager checks all selected distributions, archives and checksums before adding any file to `releases/`. Source and installable packaging share an exclusive SQLite transaction on a dedicated file under `node_modules/.cache/package/`. A concurrent command fails while the transaction is active. The operating system releases the lock on exit, including after an interruption. Leave the cache file in place. Node 22.13 may print an experimental warning for its built-in SQLite module.
+Before adding any file to `releases/`, both package commands check the requested outputs and every existing ZIP and checksum for the same version. This includes the Edge store variant and the source archive, even when adding only one browser. A mismatch or missing checksum stops the whole operation. Only the requested archives are added.
 
-Run `npm run verify:sources` to extract the source ZIP into a local audit directory, install from its lockfile, rebuild all three targets and compare every file with the distributions. This verifies an independently extracted source archive. Store signing can change the outer store package; compare reconstructed extension contents.
+Source and installable packaging share an exclusive SQLite transaction on a dedicated file under `node_modules/.cache/package/`. A concurrent command fails while the transaction is active. The operating system releases the lock on exit, including after an interruption. Leave the cache file in place. Node 22.13 may print an experimental warning for its built-in SQLite module.
+
+Run `npm run verify:sources` to compare the source archive with the checkout before and after reconstruction. The command extracts the ZIP into a local audit directory and runs `npm ci --include=dev` there. It checks every direct development dependency against the lockfile and verifies that Vite, Vitest and Prettier resolve inside the extraction. It then rebuilds all three targets and compares every file with the distributions. Store signing can change the outer store package, so compare reconstructed extension contents.
 
 No build, audit or packaging command publishes to a store, a remote Git repository, the FuzeVPN client or its API.

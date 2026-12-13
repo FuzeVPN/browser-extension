@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Ń tún sopọ̀"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Ń ge ìsopọ̀…"
+  },
   "actionError": {
     "message": "FuzeVPN — Ó nílò àfiyèsí"
   },
@@ -144,7 +147,7 @@
     "message": "Sọ àwọn ẹ̀rọ dọ̀tun"
   },
   "deviceCount": {
-    "message": "Ẹ̀rọ $1 / $2"
+    "message": "Àwọn ẹ̀rọ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Ń gbé àwọn ẹ̀rọ wọlé…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "A kò lè fi èdè náà pamọ́. A ti pa yíyàn rẹ àtẹ̀yìnwá mọ́. Tún gbìyànjú."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "A kò lè fìdí rẹ̀ múlẹ̀ bóyá a ti fi àṣàyàn èdè yìí pamọ́."
+  },
+  "languageLoadError": {
+    "message": "A kò lè gbé èdè yìí wọlé."
   },
   "publicIp": {
     "message": "IP gbangba"

@@ -60,6 +60,7 @@ export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState 
     typeof value.autoReporting !== "boolean" ||
     (value.autoReportingUnavailable !== undefined &&
       typeof value.autoReportingUnavailable !== "boolean") ||
+    (value.draftsUnavailable !== undefined && typeof value.draftsUnavailable !== "boolean") ||
     typeof value.preparing !== "boolean" ||
     !integer(value.historyCount, 200) ||
     (value.connectionHistoryCount !== undefined && !integer(value.connectionHistoryCount, 200)) ||
@@ -148,11 +149,17 @@ export class DiagnosticConnection {
     this.errorGeneration += 1;
   }
 
+  hasSameOwner(previous: DiagnosticUiState | null): boolean {
+    return this.state !== null && sameOwner(previous, this.state);
+  }
+
   receive(message: unknown): void {
     if (!record(message) || message.type !== "diagnostics_changed") return;
+    const transportLost = !this.available && this.error === "unavailable";
     if (isDiagnosticUiState(message.state) && this.accept(message.state)) {
-      if (this.error === "unavailable") {
-        // Proof of liveness clears a transport error without superseding a pending action.
+      if (transportLost && this.error === "unavailable") {
+        // A broadcast resolves a transport failure, not a command refused
+        // with the same error code by a worker that was already responding.
         this.currentError = null;
         this.changed();
       }
@@ -233,15 +240,12 @@ export class DiagnosticConnection {
     request: DiagnosticRequest,
     context: DiagnosticUiState | null,
   ): DiagnosticWorkerRequest | null {
-    const clearing = request.type === "diagnostics_clear_history";
-    if (request.type !== "diagnostics_set_auto" && request.type !== "diagnostics_send" && !clearing)
+    const local =
+      request.type === "diagnostics_clear_history" || request.type === "diagnostics_run";
+    if (request.type !== "diagnostics_set_auto" && request.type !== "diagnostics_send" && !local)
       return request;
-    if (
-      !this.available ||
-      context?.accountEpoch === undefined ||
-      (!clearing && !context.signedIn)
-    ) {
-      this.error = clearing ? "invalid_report" : "session_required";
+    if (!this.available || context?.accountEpoch === undefined || (!local && !context.signedIn)) {
+      this.error = local ? "invalid_report" : "session_required";
       this.changed();
       return null;
     }
@@ -259,6 +263,7 @@ export class DiagnosticConnection {
     const boundary = this.accountBoundary;
     const allowHistoryReset =
       request.type === "diagnostics_clear_history" ||
+      request.type === "diagnostics_delete" ||
       (request.type === "diagnostics_set_auto" && !request.enabled);
     try {
       const response: unknown = await Promise.race([
@@ -299,14 +304,14 @@ export class DiagnosticConnection {
         currentContext
       ) {
         if (refresh === undefined) {
-          // A temporarily unreadable setting is shown directly from the state.
+          // Temporarily unreadable data is shown directly from the state.
           // The next successful broadcast must be able to remove this warning.
-          const unknownSetting =
+          const incompleteState =
             request.type === "diagnostics_state" &&
-            next.autoReportingUnavailable &&
+            (next.autoReportingUnavailable === true || next.draftsUnavailable === true) &&
             response.error === "storage_unavailable";
           this.error =
-            response.ok || unknownSetting
+            response.ok || incompleteState
               ? null
               : ((response.error as DiagnosticUiError | undefined) ?? "unavailable");
         } else if (!this.available && this.error === "unavailable") {
@@ -314,21 +319,33 @@ export class DiagnosticConnection {
         }
       }
       this.accept(next);
-      // A page can outlive its worker. Its old consent may not be replayed,
-      // but the user needs to know to confirm the setting again. A more recent
-      // action or a newer error still owns the feedback.
+      // A page can outlive its worker. Explain the current command's refusal
+      // without replaying it or overwriting feedback from a newer action.
       if (
-        (request.type === "diagnostics_set_auto" ||
-          request.type === "diagnostics_send" ||
-          request.type === "diagnostics_clear_history") &&
         !response.ok &&
-        response.error === "invalid_report" &&
-        (request.workerId !== next.workerId || request.type === "diagnostics_clear_history") &&
         generation === this.actionGeneration &&
         sameContext(this.state) &&
         this.error === null
-      )
-        this.error = "invalid_report";
+      ) {
+        if (request.type === "diagnostics_run") {
+          // Only show a specific quota message after a restart if the two
+          // views have a report in common. Otherwise ask for a fresh attempt.
+          const sameList =
+            this.hasSameOwner(previous) ||
+            (previous?.signedIn === next.signedIn &&
+              previous.workerId !== next.workerId &&
+              previous.reports.some(({ id }) => next.reports.some((item) => item.id === id)));
+          this.error =
+            sameList && response.error === "queue_full" ? "queue_full" : "invalid_report";
+        } else if (
+          request.type === "diagnostics_delete" ||
+          (response.error === "invalid_report" &&
+            (request.type === "diagnostics_clear_history" ||
+              ((request.type === "diagnostics_set_auto" || request.type === "diagnostics_send") &&
+                request.workerId !== next.workerId)))
+        )
+          this.error = "invalid_report";
+      }
       this.changed();
       return response as unknown as DiagnosticResponse;
     } catch {

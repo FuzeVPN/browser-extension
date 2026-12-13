@@ -86,7 +86,7 @@ export async function firefoxConsentCheck({
   }
 
   async function localReport() {
-    const created = await send({ type: "diagnostics_run" });
+    const created = await consentCommand({ type: "diagnostics_run" });
     assert.equal(created.ok, true, JSON.stringify(created));
     assert(created.reportId);
     const state = await waitFor(

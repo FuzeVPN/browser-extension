@@ -4,8 +4,10 @@ import type { Language } from "../../core/shared/language";
 
 export function normalizeLocationSearch(value: string, language: Language): string {
   // Turkish İ must become i before its dot is removed by accent folding.
+  // A Greek prefix ending in capital sigma lowercases to ς even inside a longer word.
   return value
     .toLocaleLowerCase(language)
+    .replace(/ς/g, "σ")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim();

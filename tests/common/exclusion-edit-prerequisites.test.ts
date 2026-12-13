@@ -20,6 +20,7 @@ import { PlatformProxyService as ChromiumProxy } from "../../src/platform/chromi
 import { ProxyControlError } from "../../src/platform/contracts/proxy";
 import { PlatformNetworkSafetyService as FirefoxSafety } from "../../src/platform/firefox/network-safety";
 import { PlatformProxyService as FirefoxProxy } from "../../src/platform/firefox/proxy-controller";
+import { exclusionRetry } from "../../src/ui/popup/exclusion-retry";
 import { authenticatedState, createHarness, FakeProxy, FakeSafety, NOW } from "./helpers";
 
 type Platform = "chromium" | "firefox";
@@ -1182,4 +1183,79 @@ describe("exclusion preflight deadlines", () => {
     expect(h.policies.writes).toBe(0);
     expectReleased(h);
   });
+});
+
+describe("Désactivation après le rétablissement du stockage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  it.each([
+    ["firefox", "private windows"],
+    ["chromium", "foreign proxy"],
+  ] as const)(
+    "OK EX2 - sur %s avec %s la désactivation reste accessible sans arrêt manuel",
+    async (platform, obstacle) => {
+      const base = { revision: 1, enabled: true, entries: [ENTRY] };
+      const h = realHarness(platform, obstacle, {
+        version: 1,
+        saved: base,
+        applied: structuredClone(base),
+        pending: false,
+      });
+      await h.controller.initialize();
+      expectReleased(h);
+      const write = vi
+        .spyOn(h.policies, "write")
+        .mockRejectedValueOnce(new Error("storage unavailable"));
+      const read = vi
+        .spyOn(h.policies, "read")
+        .mockRejectedValueOnce(new Error("storage unavailable"));
+      const target = { enabled: false, entries: [ENTRY] };
+      // Une reprise automatique peut déjà avoir résolu le refus initial.
+      const disable = async (revision: number) => {
+        await h.controller.updateSiteExclusions(revision, false, [ENTRY]).catch(() => undefined);
+      };
+      await disable(1);
+      expect(write).toHaveBeenCalled();
+      expect(read).toHaveBeenCalled();
+      let intent: { base: typeof base; target: typeof target } | null = { base, target };
+      // Même chemin que Réessayer. Un conflit abandonne le projet local avant la reprise.
+      for (let click = 0; click < 3; click++) {
+        const state = h.controller.getSnapshot().siteExclusions;
+        if (!state.pending && !state.error) break;
+        const retry = exclusionRetry(intent, state);
+        if (retry.type === "complete") break;
+        if (retry.type === "conflict") {
+          intent = null;
+          continue;
+        }
+        if (retry.type === "retry_site_exclusions") {
+          await h.controller.retrySiteExclusions().catch(() => undefined);
+        } else {
+          await h.controller
+            .updateSiteExclusions(retry.expectedRevision, retry.enabled, retry.entries)
+            .catch(() => undefined);
+        }
+      }
+      // Une liste restaurée requiert éventuellement que l’utilisateur renouvelle son choix.
+      // Aucune commande disconnect, aucun changement de permission, aucun redémarrage ici.
+      const current = h.controller.getSnapshot().siteExclusions;
+      if (!current.pending && current.saved.enabled) await disable(current.saved.revision);
+      const final = h.controller.getSnapshot();
+      expect(final).toMatchObject({
+        status: "disconnected",
+        protectionRequested: false,
+        protected: false,
+        trafficBlocked: false,
+        blockingScope: "none",
+        siteExclusions: { pending: false, error: false, saved: target, applied: target },
+      });
+      expect(h.policies.record).toMatchObject({ pending: false, saved: target, applied: target });
+      expect(h.policies.record.saved).toEqual(h.policies.record.applied);
+      expect(final.siteExclusions.saved).toEqual(h.policies.record.saved);
+      expect(h.api.proofs).toHaveLength(0);
+      expectReleased(h);
+    },
+  );
 });

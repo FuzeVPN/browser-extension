@@ -12,6 +12,8 @@ import {
   writeJson,
 } from "./validation-common.mjs";
 
+import { acceptanceResults, readStabilityRegister } from "./stability.mjs";
+
 Object.assign(process.env, scopedEnvironment());
 await import(pathToFileURL(guardPath).href);
 process.chdir(projectRoot);
@@ -23,6 +25,7 @@ if (filters.some((argument) => argument.startsWith("-") || argument.includes("..
 const output = runDirectory("unit-tests", filters.length ? "targeted" : "all");
 const before = sourceHashes();
 await writeJson(join(output, "inputs.json"), before);
+const register = filters.length ? null : readStabilityRegister();
 const startedAt = new Date().toISOString();
 const { startVitest } = await import("vitest/node");
 const context = await startVitest(
@@ -69,8 +72,14 @@ const inputFilesStable = changedInputs.length === 0;
 // failures can leave it true while the context and process report an error.
 const unhandledErrors = context?.state.getUnhandledErrors().length ?? 0;
 const executionExitCode = Number(process.exitCode ?? 0);
+const acceptance = register ? acceptanceResults(register, tests.testResults) : null;
+if (acceptance?.failures.length) console.error("Acceptance failures", acceptance.failures);
 const success =
-  tests.success === true && inputFilesStable && unhandledErrors === 0 && executionExitCode === 0;
+  !acceptance?.failures.length &&
+  tests.success === true &&
+  inputFilesStable &&
+  unhandledErrors === 0 &&
+  executionExitCode === 0;
 if (!success && executionExitCode === 0) process.exitCode = 1;
 await writeJson(join(output, "run.json"), {
   startedAt,
@@ -79,6 +88,7 @@ await writeJson(join(output, "run.json"), {
   vitest: JSON.parse(readFileSync(join(projectRoot, "node_modules/vitest/package.json"))).version,
   filters,
   success,
+  acceptance,
   total: tests.numTotalTests,
   passed: tests.numPassedTests,
   failed: tests.numFailedTests,

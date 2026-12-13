@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { countryLabel } from "../../src/ui/popup/country-label";
 import { matchesLocationSearch, normalizeLocationSearch } from "../../src/ui/popup/location-search";
 
 describe("localized location search", () => {
@@ -31,4 +32,29 @@ describe("localized location search", () => {
     expect(matchesLocationSearch("İstanbul Türkiye", "TR", "istanbul IT", "tr")).toBe(false);
     expect(matchesLocationSearch("İstanbul Türkiye", "TR", "  ", "tr")).toBe(true);
   });
+});
+
+it("OK LO7 la recherche grecque reconnaît le sigma des préfixes minuscules et majuscules sans confondre les pays", () => {
+  const names = new Intl.DisplayNames(["el"], { type: "region" });
+  const found = [];
+  for (const [countryCode, prefix] of [
+    ["AT", "αυσ"],
+    ["ES", "ισ"],
+  ] as const) {
+    const name = countryLabel(countryCode, names);
+    const text = "Server 1 " + name;
+    expect(normalizeLocationSearch(name, "el").startsWith(prefix)).toBe(true);
+    const upper = prefix.toLocaleUpperCase("el");
+    expect(matchesLocationSearch(text, countryCode, prefix, "el")).toBe(true);
+    expect(matchesLocationSearch(text, countryCode, name.toLocaleUpperCase("el"), "el")).toBe(true);
+    expect(matchesLocationSearch(text, countryCode, upper + " Berlin", "el")).toBe(false);
+    found.push([countryCode, matchesLocationSearch(text, countryCode, upper, "el")]);
+  }
+  // La recherche reste sensible à la différence entre les deux i turcs.
+  expect(matchesLocationSearch("Iğdır", "TR", "ığdır", "tr")).toBe(true);
+  expect(matchesLocationSearch("Iğdır", "TR", "iğdir", "tr")).toBe(false);
+  expect(found).toEqual([
+    ["AT", true],
+    ["ES", true],
+  ]);
 });

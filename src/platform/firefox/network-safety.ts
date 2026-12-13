@@ -10,7 +10,11 @@ import {
 
 export { SafetyError } from "../contracts/network-safety";
 export type { NetworkSafetyService } from "../contracts/network-safety";
-import { SafetyError, type NetworkSafetyService } from "../contracts/network-safety";
+import {
+  RouteExclusionPolicy,
+  SafetyError,
+  type NetworkSafetyService,
+} from "../contracts/network-safety";
 
 // Every resource type is explicit: omitting this field would exclude main_frame.
 export const GUARDED_RESOURCE_TYPES: NonNullable<
@@ -234,19 +238,10 @@ export function safetyFilterRules(extensionHost: string): browser.declarativeNet
 }
 
 /** Calls are serialized by the controller with proxy and storage mutations. */
-export class PlatformNetworkSafetyService implements NetworkSafetyService {
-  private exclusions: SiteExclusion[] = [];
-  private exclusionGuard: SiteExclusion[] | null = null;
-
-  /** The same restrictive intersection as the persistent transaction rules. */
-  getRouteExclusions(): SiteExclusion[] {
-    return (this.exclusionGuard ?? this.exclusions).map((entry) => ({ ...entry }));
-  }
-
-  hasExclusionGuard(): boolean {
-    return this.exclusionGuard !== null;
-  }
-
+export class PlatformNetworkSafetyService
+  extends RouteExclusionPolicy
+  implements NetworkSafetyService
+{
   async validateExclusions(entries: SiteExclusion[]): Promise<void> {
     const rules = siteExclusionRules(copyExclusions(entries));
     const supported = await Promise.all(

@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Muling kumokonekta"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Dinidiskonekta…"
+  },
   "actionError": {
     "message": "FuzeVPN — Kailangan ng atensyon"
   },
@@ -144,7 +147,7 @@
     "message": "I-refresh ang mga device"
   },
   "deviceCount": {
-    "message": "$1 / $2 na mga device"
+    "message": "Mga device ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Nilo-load ang mga device..."
@@ -207,7 +210,7 @@
     "message": "I-verify ang iyong email address bago i-enable ang proteksyon."
   },
   "errorVerificationCooldown": {
-    "message": "Maaaring humiling ng bagong email sa loob ng $1 segundo."
+    "message": "Maaaring humiling ng bagong email pagkalipas ng $1 segundo."
   },
   "error_verification_email_cooldown": {
     "message": "Mangyaring maghintay bago humiling ng isa pang email."
@@ -291,7 +294,7 @@
     "message": "Hindi available ang proteksyon — hindi naka-block ang pag-browse"
   },
   "recoveryHelp": {
-    "message": "Subukang muli upang ipagpatuloy ang proteksyon. Hinahayaan ka ng Disconnect na mag-browse nang walang FuzeVPN."
+    "message": "Subukang muli upang ipagpatuloy ang proteksyon. Piliin ang “Idiskonekta” para makapag-browse nang walang FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "May ibang extension na namamahala na sa koneksyon ng browser"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Hindi ma-save ang wika. Ang iyong nakaraang pinili ay pinananatili. Subukan muli."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Hindi makumpirma kung na-save ang napiling wika."
+  },
+  "languageLoadError": {
+    "message": "Hindi ma-load ang wikang ito."
   },
   "publicIp": {
     "message": "Pampublikong IP"

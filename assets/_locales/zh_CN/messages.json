@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — 重新连接"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — 正在断开连接..."
+  },
   "actionError": {
     "message": "FuzeVPN — 需要注意"
   },
@@ -144,7 +147,7 @@
     "message": "刷新设备"
   },
   "deviceCount": {
-    "message": "$1 / $2 设备"
+    "message": "设备 ($1 / $2)"
   },
   "loadingDevices": {
     "message": "加载设备..."
@@ -207,7 +210,7 @@
     "message": "在启用保护之前验证您的电子邮件地址。"
   },
   "errorVerificationCooldown": {
-    "message": "可以在 $1 秒内请求新电子邮件。"
+    "message": "$1 秒后可重新请求发送电子邮件。"
   },
   "error_verification_email_cooldown": {
     "message": "请稍候，然后再请求另一封电子邮件。"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "无法保存语言。您之前的选择将被保留。再试一次。"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "无法确认是否已保存此语言设置。"
+  },
+  "languageLoadError": {
+    "message": "无法加载此语言。"
   },
   "publicIp": {
     "message": "公共IP"

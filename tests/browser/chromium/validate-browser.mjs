@@ -15,7 +15,6 @@ import {
   fileHashes,
   formatJsonTree,
   guardPath,
-  inventorySha256,
   projectRoot,
   runDirectory,
   assertInsideProject,
@@ -25,169 +24,12 @@ import {
   writeJson,
 } from "../../../scripts/validation-common.mjs";
 import { existingToolchain } from "../../../scripts/validation-toolchain.mjs";
+import { chromiumSuites as suites, inputPin, inspectReport } from "./qualification.mjs";
 
 const target = process.env.EXTENSION_TARGET || "chrome";
 if (!["chrome", "edge"].includes(target)) throw new Error("Chromium target must be chrome or edge");
 const targetDist = assertInsideProject(join(projectRoot, "dist", target));
 
-const suites = [
-  {
-    name: "diagnostics",
-    script: "browser-diagnostics-check.mjs",
-    output: "DIAGNOSTICS_OUTPUT",
-    report: "report.json",
-    scope: "Built diagnostics page; synthetic runtime, seventy locales and JSON download",
-  },
-  {
-    name: "diagnostics-integration",
-    script: "browser-diagnostics-integration-check.mjs",
-    output: "DIAGNOSTICS_INTEGRATION_OUTPUT",
-    report: "report.json",
-    scope: "Built worker and diagnostics tab; intercepted synthetic API only",
-  },
-  {
-    name: "security",
-    script: "browser-security-check.mjs",
-    report: "report.json",
-    scope: "Built worker plus source network fixtures",
-  },
-  {
-    name: "proxy-auth",
-    script: "browser-proxy-auth-check.mjs",
-    output: "PROXY_AUTH_OUTPUT",
-    report: "browser-corrected.json",
-    scope: "Built worker; synthetic API and local TLS proxy",
-  },
-  {
-    name: "ipv4-transport",
-    script: "browser-ipv4-transport-check.mjs",
-    output: "IPV4_TRANSPORT_OUTPUT",
-    report: "report.json",
-    scope: "Built worker and popup; real authenticated TLS proxy and IPv4 provider failover",
-  },
-  {
-    name: "device-identity",
-    script: "browser-device-identity-check.mjs",
-    stdoutReport: true,
-    scope: "Source identity module in an isolated extension",
-  },
-  {
-    name: "site-exclusions-network",
-    script: "browser-site-exclusions-network-check.mjs",
-    output: "SITE_EXCLUSIONS_NETWORK_OUTPUT",
-    report: "report.json",
-    scope: "Built worker; synthetic API and local network fixtures",
-  },
-  {
-    name: "network-fixes",
-    script: "browser-network-fixes-check.mjs",
-    output: "NETWORK_FIXES_OUTPUT",
-    report: "browser-network-fixes-report.json",
-    scope: "Source controller/network modules with synthetic dependencies",
-  },
-  {
-    name: "popup-regressions",
-    script: "browser-popup-regressions.mjs",
-    output: "POPUP_REGRESSION_OUTPUT",
-    report: "browser-popup-regressions.json",
-    scope: "Built worker and popup; synthetic API",
-  },
-  {
-    name: "popup-audit-fixes",
-    script: "browser-popup-audit-fixes-check.mjs",
-    output: "POPUP_AUDIT_FIXES_OUTPUT",
-    report: "browser-popup-audit-fixes.json",
-    scope: "Built popup and synthetic runtime",
-  },
-  {
-    name: "web-login-ui",
-    script: "browser-web-login-ui-check.mjs",
-    output: "WEB_LOGIN_UI_OUTPUT",
-    report: "report.json",
-    scope:
-      "Built popup; centralized web login, explicit protection release, seventy locales and synthetic runtime",
-  },
-  {
-    name: "web-auth-integration",
-    script: "browser-web-auth-integration-check.mjs",
-    output: "WEB_AUTH_INTEGRATION_OUTPUT",
-    report: "report.json",
-    scope: "Built extension; browser identity web flow and synthetic authorization API only",
-  },
-  {
-    name: "legacy-worker",
-    script: "browser-legacy-worker-check.mjs",
-    output: "LEGACY_WORKER_OUTPUT",
-    report: "report.json",
-    scope: "Built popup and synthetic historical worker",
-  },
-  {
-    name: "site-exclusions-ui",
-    script: "browser-site-exclusions-ui-check.mjs",
-    output: "SITE_EXCLUSIONS_UI_OUTPUT",
-    report: "report.json",
-    scope: "Built popup and synthetic runtime",
-  },
-  {
-    name: "experience",
-    script: "browser-experience-check.mjs",
-    output: "EXPERIENCE_OUTPUT",
-    report: "browser-experience-check.json",
-    scope: "Built worker and popup; synthetic API and ipify",
-  },
-  {
-    name: "logout-contracts",
-    script: "browser-logout-contracts-check.mjs",
-    output: "LOGOUT_CONTRACTS_OUTPUT",
-    report: "report.json",
-    scope: "Built worker and popup; synthetic API",
-  },
-  {
-    name: "session-renewal",
-    script: "browser-session-renewal-check.mjs",
-    output: "SESSION_RENEWAL_OUTPUT",
-    report: "report.json",
-    scope: "Built worker and popup; synthetic API with renewable account sessions",
-  },
-  {
-    name: "capacity-ui",
-    script: "browser-capacity-ui-check.mjs",
-    output: "CAPACITY_UI_OUTPUT",
-    report: "report.json",
-    scope: "Built popup; synthetic runtime, catalog capacity states and RTL locales",
-  },
-  {
-    name: "capacity-integration",
-    script: "browser-capacity-integration-check.mjs",
-    output: "CAPACITY_INTEGRATION_OUTPUT",
-    report: "report.json",
-    scope: "Built worker; intercepted synthetic API capacity refusals and catalog refresh",
-  },
-  {
-    name: "proxy-conflict",
-    script: "browser-proxy-conflict-check.mjs",
-    output: "PROXY_CONFLICT_OUTPUT",
-    report: "report.json",
-    scope:
-      "Built worker and popup beside a second extension which takes, then gives back, the proxy; intercepted synthetic API",
-  },
-  {
-    name: "ad-blocker",
-    script: "browser-ad-blocker-check.mjs",
-    output: "AD_BLOCKER_OUTPUT",
-    report: "report.json",
-    scope:
-      "Built worker and popup; intercepted synthetic API which records the ad blocker choice of the account",
-  },
-  {
-    name: "location-hierarchy",
-    script: "browser-location-hierarchy-check.mjs",
-    output: "LOCATION_HIERARCHY_OUTPUT",
-    report: "report.json",
-    scope:
-      "Built popup; country and city selection, disclosure, keyboard, refresh and seventy locales",
-  },
-];
 const args = process.argv.slice(2);
 if (
   args.some((value) => value !== "--preflight" && !suites.some((suite) => suite.name === value))
@@ -293,28 +135,12 @@ if (args.includes("--preflight")) {
     const stable =
       JSON.stringify(before) === JSON.stringify(after) &&
       JSON.stringify(before) === JSON.stringify(summary.pin);
-    const checks =
-      typeof report?.checks === "number"
-        ? report.checks
-        : Array.isArray(report?.checks)
-          ? report.checks.length
-          : 0;
-    const failedChecks = Array.isArray(report?.checks)
-      ? report.checks.filter((check) => check.passed === false).length
-      : 0;
-    const passed =
-      result.exitCode === 0 &&
-      !result.timedOut &&
-      !reportError &&
-      checks > 0 &&
-      failedChecks === 0 &&
-      (!report?.chromium || report.chromium === toolchain.evidence.chromium.version) &&
-      report?.passed !== false &&
-      report?.completed !== false &&
-      report?.result !== "FAIL" &&
-      !report?.failure &&
-      (!Array.isArray(report?.pageErrors) || report.pageErrors.length === 0) &&
-      stable;
+    const { checks, failedChecks, valid } = inspectReport(
+      report,
+      suite,
+      toolchain.evidence.chromium.version,
+    );
+    const passed = result.exitCode === 0 && !result.timedOut && !reportError && valid && stable;
     const entry = {
       suite: suite.name,
       script: suite.script,
@@ -364,14 +190,6 @@ if (args.includes("--preflight")) {
 
 function captureInputs() {
   return { sources: sourceHashes(), dist: fileHashes(targetDist) };
-}
-function inputPin(inputs) {
-  return {
-    sourcesSha256: inventorySha256(inputs.sources),
-    distSha256: inventorySha256(inputs.dist),
-    manifestSha256: inputs.dist["manifest.json"],
-    workerSha256: inputs.dist["background/service-worker.js"],
-  };
 }
 function findReport(directory, filename) {
   const direct = join(directory, filename);

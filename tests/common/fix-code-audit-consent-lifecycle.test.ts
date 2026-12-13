@@ -117,14 +117,13 @@ async function fixture() {
   const service = new DiagnosticService(dependencies);
   await service.initialize();
   await service.delivery.pump();
-  const bind = (request: DiagnosticRequest) => ({
-    ...request,
-    workerId: service.state().workerId,
-    accountEpoch: service.state().accountEpoch,
-  });
+  const bind = (request: DiagnosticRequest) => {
+    const { workerId, accountEpoch } = service.state();
+    return { ...request, workerId, accountEpoch };
+  };
   const intent = async (kind: Kind) => {
     if (kind === "automatic") return bind({ type: "diagnostics_set_auto", enabled: true });
-    const prepared = await service.handle({ type: "diagnostics_run" });
+    const prepared = await service.handle(bind({ type: "diagnostics_run" }));
     expect(prepared.ok).toBe(true);
     expect(typeof prepared.reportId).toBe("string");
     return bind({

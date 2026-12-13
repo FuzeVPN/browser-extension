@@ -4,7 +4,12 @@ import {
   EMPTY_SITE_EXCLUSIONS,
   validateSiteExclusionPolicy,
 } from "../../core/shared/site-exclusions";
-import { EMPTY_NETWORK_OBSERVATION, type NetworkObservation } from "../../core/shared/network";
+import {
+  EMPTY_NETWORK_OBSERVATION,
+  NETWORK_OBSERVATION_CACHE_MS,
+  NETWORK_OBSERVATION_TIMEOUT_MS,
+  type NetworkObservation,
+} from "../../core/shared/network";
 import {
   EMPTY_LOCATION_PREFERENCES,
   type LocationPreferencesState,
@@ -41,17 +46,51 @@ interface SnapshotVersion {
 export class PopupSnapshotOrder {
   private current: SnapshotVersion | null = null;
   private readonly retiredWorkers = new Set<string>();
+  private profileRetryDeadline = 0;
+  private networkExpiry: ReturnType<typeof setTimeout> | undefined;
 
-  accept(snapshot: { snapshotVersion?: SnapshotVersion }): boolean {
+  /** Repeated transport failures must not prolong the lifetime of the last preview. */
+  expireNetworkAfterFailure(
+    observation: NetworkObservation,
+    requestedAt: number,
+    expire: () => void,
+  ): void {
+    if (this.networkExpiry !== undefined) return;
+    const measuredAt = observation.status === "ready" ? observation.checkedAt : null;
+    const lifetime =
+      measuredAt === null ? NETWORK_OBSERVATION_TIMEOUT_MS : NETWORK_OBSERVATION_CACHE_MS;
+    const age = Date.now() - (measuredAt ?? requestedAt);
+    const remaining = age < 0 ? 0 : Math.max(0, lifetime - age);
+    this.networkExpiry = setTimeout(() => {
+      this.networkExpiry = undefined;
+      expire();
+    }, remaining);
+  }
+
+  cancelNetworkExpiry(): void {
+    clearTimeout(this.networkExpiry);
+    this.networkExpiry = undefined;
+  }
+
+  /** The worker's monotonic clock and this popup's have different origins. */
+  profileRetryRemaining(): number {
+    return Math.max(0, Math.ceil((this.profileRetryDeadline - performance.now()) / 1_000));
+  }
+
+  accept(snapshot: Pick<AppSnapshot, "snapshotVersion" | "profileRetry">): boolean {
     const version = snapshot.snapshotVersion;
-    if (!version) return this.current === null;
-    if (this.current?.workerId === version.workerId) {
+    if (!version) {
+      if (this.current) return false;
+    } else if (this.current?.workerId === version.workerId) {
       if (version.revision < this.current.revision) return false;
     } else {
       if (this.retiredWorkers.has(version.workerId)) return false;
       if (this.current) this.retiredWorkers.add(this.current.workerId);
     }
-    this.current = { ...version };
+    if (version) this.current = { ...version };
+    this.profileRetryDeadline = snapshot.profileRetry
+      ? performance.now() + snapshot.profileRetry.remainingMs
+      : 0;
     return true;
   }
 }
@@ -77,6 +116,14 @@ export function popupSnapshot(value: unknown): PopupSnapshot {
     typeof value.trafficBlocked !== "boolean" ||
     typeof value.protectionRequested !== "boolean" ||
     !(value.profile === null || isProfile(value.profile)) ||
+    (value.profileRetry !== undefined &&
+      (value.profile !== null ||
+        !isObject(value.profileRetry) ||
+        typeof value.profileRetry.reason !== "string" ||
+        typeof value.profileRetry.automatic !== "boolean" ||
+        typeof value.profileRetry.remainingMs !== "number" ||
+        !Number.isFinite(value.profileRetry.remainingMs) ||
+        value.profileRetry.remainingMs < 0)) ||
     !isArrayOf(value.locations, isLocation) ||
     !isArrayOf(value.devices, isDevice) ||
     !isNullableString(value.currentDeviceId) ||
@@ -140,6 +187,7 @@ export function popupSnapshot(value: unknown): PopupSnapshot {
       source.deviceLimit > 0
         ? source.deviceLimit
         : null,
+    deviceListIncomplete: value.deviceListIncomplete === true,
     network: structuredClone(
       isNetwork(source.network) ? source.network : EMPTY_NETWORK_OBSERVATION,
     ),

@@ -74,7 +74,7 @@ export class PreferenceOwner {
   private readonly token: () => string;
 
   constructor(private readonly options: PreferenceOwnerOptions) {
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? (() => performance.now());
     this.token = options.token ?? (() => crypto.randomUUID());
   }
 

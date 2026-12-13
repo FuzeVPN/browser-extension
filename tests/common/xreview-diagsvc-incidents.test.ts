@@ -204,11 +204,17 @@ describe("repeated-error counters use one ten-minute window", () => {
     f.service.record("connect", { ok: false, commandError: "network_error" });
     await f.flush();
     f.setNow(NOW + 500 + 600_000);
-    const kept = f.restart();
-    await kept.initialize();
-    kept.record("connect", { ok: false, commandError: "network_error" });
-    await f.flush(kept);
-    expect(f.incidents()).toMatchObject([{ count: 2, first: NOW + 500 }]);
+    // Keep both clocks at the exact boundary throughout restoration and recording.
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      const kept = f.restart();
+      await kept.initialize();
+      kept.record("connect", { ok: false, commandError: "network_error" });
+      await f.flush(kept);
+      expect(f.incidents()).toMatchObject([{ count: 2, first: NOW + 500 }]);
+    } finally {
+      vi.useRealTimers();
+    }
     f.setNow(NOW + 500 + 600_001);
     const expired = f.restart();
     await expired.initialize();

@@ -449,3 +449,96 @@ describe("Chrome site exclusion storage", () => {
     ).rejects.toThrow("unverified");
   });
 });
+
+describe("Arrêt pendant une relecture des exclusions", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  it.each([1, 2, 3])(
+    "OK EX1 - l’arrêt aboutit avant le retour de la lecture de contrôle n°%i",
+    async (n) => {
+      const barrier = deferred(),
+        waiting = deferred();
+      let record = emptySiteExclusionRecord(),
+        writes = 0,
+        suspended = false;
+      const local = {
+        async get(key: string) {
+          expect(key).toBe(SITE_EXCLUSIONS_KEY);
+          const result = { [key]: structuredClone(record) };
+          if (writes === n && !suspended) {
+            suspended = true;
+            waiting.resolve();
+            await barrier.promise;
+          }
+          return result;
+        },
+        async set(value: { [SITE_EXCLUSIONS_KEY]: SiteExclusionRecord }) {
+          record = structuredClone(value[SITE_EXCLUSIONS_KEY]);
+          ++writes;
+        },
+      };
+      vi.stubGlobal("browser", { storage: { local } });
+      const policies = new ExtensionSiteExclusionStorage();
+      const h = createHarness({ persisted: authenticatedState(), siteExclusionStorage: policies });
+      expect(await h.controller.connect("frankfurt-01")).toMatchObject({ ok: true });
+      vi.useFakeTimers();
+      // La modification peut être validée ou annulée. Le résultat doit rester cohérent.
+      const edit = h.controller.updateSiteExclusions(0, true, [broad]).then(
+        () => true,
+        () => false,
+      );
+      await waiting.promise;
+      expect(writes).toBe(n);
+      let stopResult: unknown = null;
+      const stop = h.controller.disconnect().then(
+        (result) => {
+          stopResult = result;
+        },
+        () => {
+          stopResult = { ok: false };
+        },
+      );
+      await vi.advanceTimersByTimeAsync(120_000);
+      const beforeReply = {
+        stopResult,
+        status: h.controller.getSnapshot().status,
+        proxyRemoved: h.proxy.active === null,
+      };
+      const beforePolicy = h.controller.getSnapshot().siteExclusions;
+      // Libérer le banc dans tous les cas, même lorsque l'arrêt a attendu à tort.
+      barrier.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(beforeReply).toMatchObject({
+        stopResult: { ok: true },
+        status: "disconnected",
+        proxyRemoved: true,
+      });
+      await stop;
+      const accepted = await edit;
+      const after = h.controller.getSnapshot();
+      expect(after).toMatchObject({
+        status: "disconnected",
+        protectionRequested: false,
+        protected: false,
+        siteExclusions: { pending: false, error: false },
+      });
+      expect(h.proxy.active).toBeNull();
+      expect(after.siteExclusions).toEqual(beforePolicy);
+      const persisted = await policies.read();
+      expect(persisted.pending).toBe(false);
+      expect(persisted.saved).toEqual(persisted.applied);
+      expect(after.siteExclusions.saved).toEqual(persisted.saved);
+      expect(after.siteExclusions.applied).toEqual(persisted.applied);
+      const choice = { enabled: persisted.saved.enabled, entries: persisted.saved.entries };
+      const added = { enabled: true, entries: [broad] };
+      expect([added, { enabled: false, entries: [] }]).toContainEqual(choice);
+      if (accepted) expect(choice).toEqual(added);
+      const restored = new SiteExclusionController(policies, new FakeProxy(), new FakeSafety());
+      await restored.initialize();
+      expect(restored.getState()).toEqual(after.siteExclusions);
+    },
+  );
+});

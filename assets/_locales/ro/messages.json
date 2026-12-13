@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Reconectare"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Se deconectează…"
+  },
   "actionError": {
     "message": "FuzeVPN — Atenție necesară"
   },
@@ -144,7 +147,7 @@
     "message": "Actualizează dispozitivele"
   },
   "deviceCount": {
-    "message": "$1 / $2 dispozitive"
+    "message": "Dispozitive ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Se încarcă dispozitivele..."
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Nu s-a putut salva limba. Alegerea dvs. anterioară este păstrată. Încearcă din nou."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Nu s-a putut confirma dacă alegerea acestei limbi a fost salvată."
+  },
+  "languageLoadError": {
+    "message": "Această limbă nu a putut fi încărcată."
   },
   "publicIp": {
     "message": "IP public"

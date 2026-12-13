@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — Қайта қосылуда"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — Ажыратылуда…"
+  },
   "actionError": {
     "message": "FuzeVPN — Назар аудару қажет"
   },
@@ -144,7 +147,7 @@
     "message": "Құрылғыларды жаңарту"
   },
   "deviceCount": {
-    "message": "Құрылғылар: $1 / $2"
+    "message": "Құрылғылар ($1 / $2)"
   },
   "loadingDevices": {
     "message": "Құрылғылар жүктелуде…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "Тілді сақтау мүмкін болмады. Алдыңғы таңдауыңыз сақталды. Қайталап көріңіз."
+  },
+  "languageSaveUnconfirmed": {
+    "message": "Тіл таңдауының сақталғанын растау мүмкін болмады."
+  },
+  "languageLoadError": {
+    "message": "Бұл тілді жүктеу мүмкін болмады."
   },
   "publicIp": {
     "message": "Жария IP"

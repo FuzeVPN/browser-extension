@@ -21,7 +21,7 @@ type ExtensionCommand =
   | { type: "web_login"; disconnectFirst: boolean }
   | { type: "cancel_web_login" }
   | { type: "select_location"; locationId: string }
-  | { type: "connect"; locationId: string }
+  | { type: "connect"; locationId: string; automatic?: boolean }
   | { type: "change_location"; locationId: string }
   | { type: "disconnect" }
   | { type: "retry_connection" }
@@ -124,7 +124,13 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
       Object.keys(candidate).every((key) => key === "type" || key === "disconnectFirst")
     );
   if (type === "connect" || type === "change_location" || type === "select_location") {
-    return typeof candidate.locationId === "string" && candidate.locationId.length > 0;
+    return (
+      typeof candidate.locationId === "string" &&
+      candidate.locationId.length > 0 &&
+      (type !== "connect" ||
+        !("automatic" in candidate) ||
+        typeof candidate.automatic === "boolean")
+    );
   }
   if (type === "set_ad_blocking")
     return (

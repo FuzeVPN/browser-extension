@@ -43,7 +43,7 @@ import {
   assertFirefoxReport, firefoxSuiteEnvironment, verifyFirefoxQualification,
 } from "./tests/browser/firefox/qualification.mjs";
 const evidence = join(import.meta.dirname, "evidence");
-const counts = { "web-auth-only": 17, "consent-only": 12, "proxy-conflict-only": 8, full: 72 };
+const counts = { "web-auth-only": 18, "consent-only": 12, "proxy-conflict-only": 8, full: 72 };
 const ids = ["open-page", "waking-request", "cached-location:/v1/locations",
   "cached-location:/v1/me", "cached-location:/v1/billing/subscription",
   "disconnected-browsing", "missing-selection", "location-retry"];
@@ -55,6 +55,15 @@ function save(name, report) {
   mkdirSync(dir, {recursive:true});
   writeFileSync(join(dir, "report.json"), JSON.stringify(report));
 }
+function delayed(delayedEndpoint, delayMs) {
+  return {
+    delayedEndpoint, delayMs, cacheAgeMs:86400000, startedAt:1000, elapsedMs:delayMs+600,
+    apiRequests:[{path:delayedEndpoint,method:"GET",at:1100,heldAt:1110,
+      releasedAt:1110+delayMs,status:200,delayMs}],
+    samples:[{ms:500,readStartedAt:1400,mainVisible:true,locationVisible:true,
+      location:"Paris",protectText:"Déconnecter",catalogOpen:true,locations:["France"]}],
+  };
+}
 for (const [mode, length] of Object.entries(counts)) {
   const expected = { FIREFOX_EXECUTABLE: "firefox.exe" };
   if (mode === "web-auth-only") expected.FIREFOX_WEB_AUTH_ONLY = "1";
@@ -64,6 +73,17 @@ for (const [mode, length] of Object.entries(counts)) {
   const checks = Array.from({length}, (_,i) => ({name:"check "+i, passed:true,
     id:mode === "full" ? ids[i] : undefined}));
   const report = {mode, checks, distSha256:"current", success:true, distUnchanged:true};
+  if (mode === "web-auth-only") {
+    assert.throws(() => assertFirefoxReport(report, mode), /settings logout/);
+    checks.at(-1).name = "Settings logout clears protection before and after the Firefox event page restarts";
+  }
+  if (mode === "full") {
+    checks.find(c => c.id === "waking-request").details = {cacheAgeMs:1000,accountRequests:[]};
+    report.locationRestoration = checks.filter(c => c.id?.startsWith("cached-location:"))
+      .map(check => check.details = delayed(check.id.split(":")[1],4000));
+    report.disconnectedRestoration = delayed("/v1/me",12000);
+    checks.find(c => c.id === "disconnected-browsing").details = report.disconnectedRestoration;
+  }
   assertFirefoxReport(report, mode);
   assert.throws(() => assertFirefoxReport({...report, checks: checks.slice(1)}, mode));
   assert.throws(() => assertFirefoxReport({...report, distUnchanged:false}, mode));
@@ -73,6 +93,25 @@ for (const [mode, length] of Object.entries(counts)) {
     for (const id of ids) {
       save(mode, {...report, checks:checks.map(c => c.id===id ? {...c, id:undefined} : c)});
       assert.throws(() => verifyFirefoxQualification(evidence,"current"), /restoration checks/);
+    }
+    for (const mutate of [
+      d => { d.apiRequests = []; },
+      d => { d.apiRequests[0].path = "/v1/locations"; },
+      d => { d.apiRequests.push({path:"/v1/me",method:"GET",at:1200}); },
+      d => { delete d.apiRequests[0].heldAt; },
+      d => { delete d.apiRequests[0].releasedAt; },
+      d => { d.apiRequests[0].releasedAt--; },
+      d => { d.apiRequests[0].status = 503; },
+      d => { d.cacheAgeMs = 100; },
+      d => { d.samples[0].readStartedAt = 1050; },
+      d => { d.samples[0].ms = 4200; },
+      d => { d.samples[0].catalogOpen = false; },
+      d => { d.samples[0].locationVisible = false; },
+    ]) {
+      const stale = structuredClone(report);
+      mutate(stale.locationRestoration.find(d => d.delayedEndpoint === "/v1/me"));
+      save(mode, stale);
+      assert.throws(() => verifyFirefoxQualification(evidence,"current"));
     }
   }
   save(mode, report);
@@ -122,6 +161,7 @@ assert.throws(() => verifyFirefoxQualification(evidence,"stale"),/mismatched/);
         success,
         total: 1,
         passed: pass ? 1 : 0,
+        acceptance: { total: 1, passed: pass ? 1 : 0 },
         failed: pass ? 0 : 1,
         inputFilesStable: !mutate,
         changedInputs: mutate ? ["src/fixture.ts"] : [],
@@ -137,7 +177,7 @@ assert.throws(() => verifyFirefoxQualification(evidence,"stale"),/mismatched/);
       const fixture = createFixture(true);
       writeFileSync(
         join(fixture, "tests/rejection.test.ts"),
-        `it("passes its assertion", async () => {
+        `it("OK UT1 passes its assertion", async () => {
   if (${String(reject)})
     setTimeout(() => { void Promise.reject(new Error("RUNNER_UNHANDLED_REJECTION")); }, 0);
   await new Promise(resolve => setTimeout(resolve, 50));
@@ -195,8 +235,26 @@ function createFixture(realVitest = false): string {
   fixtures.push(fixture);
   for (const directory of ["scripts", "src", "assets", "manifests", "tests", "node_modules"])
     mkdirSync(join(fixture, directory), { recursive: true });
-  for (const file of ["validate-tests.mjs", "validation-common.mjs", "validation-scope-guard.mjs"])
+  for (const file of [
+    "validate-tests.mjs",
+    "validation-common.mjs",
+    "validation-scope-guard.mjs",
+    "stability.mjs",
+  ])
     copyFileSync(join(root, "scripts", file), join(fixture, "scripts", file));
+  writeFileSync(
+    join(fixture, "scripts/stability.json"),
+    JSON.stringify([
+      {
+        baseline: "1.0.0",
+        id: "UT1",
+        group: 1,
+        priority: "P1",
+        status: "corrected",
+        tests: ["OK UT1 passes its assertion"],
+      },
+    ]),
+  );
   copyFileSync(join(root, ".prettierrc.json"), join(fixture, ".prettierrc.json"));
   writeFileSync(join(fixture, "package.json"), '{"type":"module"}');
   for (const file of ["package-lock.json", "tsconfig.json", "vite.config.ts", "eslint.config.mjs"])
@@ -223,6 +281,7 @@ function createFixture(realVitest = false): string {
 export async function startVitest(_mode, _filters, options) {
   const success = process.env.RUNNER_FIXTURE_PASS === "true";
   writeFileSync(options.outputFile.json, JSON.stringify({success,
+    testResults:[{assertionResults:[{title:"OK UT1 passes its assertion",status:success?"passed":"failed"}]}],
     numTotalTests: 1, numPassedTests: Number(success), numFailedTests: Number(!success)}));
   process.exitCode = Number(process.env.RUNNER_FIXTURE_EXIT_CODE || 0);
   return {state: {getUnhandledErrors() {

@@ -20,6 +20,9 @@
   "actionReconnecting": {
     "message": "FuzeVPN — ပြန်လည်ချိတ်ဆက်နေသည်"
   },
+  "actionDisconnecting": {
+    "message": "FuzeVPN — ချိတ်ဆက်မှု ဖြတ်နေသည်…"
+  },
   "actionError": {
     "message": "FuzeVPN — ဂရုပြုရန် လိုအပ်သည်"
   },
@@ -144,7 +147,7 @@
     "message": "စက်ပစ္စည်းများ ပြန်လည်ဆန်းသစ်ရန်"
   },
   "deviceCount": {
-    "message": "စက်ပစ္စည်း $1 / $2"
+    "message": "စက်ပစ္စည်းများ ($1 / $2)"
   },
   "loadingDevices": {
     "message": "စက်ပစ္စည်းများ ဖွင့်နေသည်…"
@@ -373,6 +376,12 @@
   },
   "languageSaveError": {
     "message": "ဘာသာစကားကို သိမ်းဆည်း၍ မရပါ။ ယခင်ရွေးချယ်မှုကို ဆက်ထားသည်။ ထပ်စမ်းကြည့်ပါ။"
+  },
+  "languageSaveUnconfirmed": {
+    "message": "ဤဘာသာစကား ရွေးချယ်မှုကို သိမ်းဆည်းထားခြင်း ရှိမရှိ အတည်မပြုနိုင်ပါ။"
+  },
+  "languageLoadError": {
+    "message": "ဤဘာသာစကားကို ဖွင့်၍ မရပါ။"
   },
   "publicIp": {
     "message": "အများသုံး IP"
