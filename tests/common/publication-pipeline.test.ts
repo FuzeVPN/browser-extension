@@ -33,9 +33,18 @@ function git(...args: string[]) {
 }
 let releaseHashes = new Map<string, string>();
 function run(script: string, args: string[] = [], env: NodeJS.ProcessEnv = {}) {
+  let inherited = process.env;
+  if (process.platform === "win32") {
+    // Vitest uppercases npm_execpath on Windows. Remove aliases before spawning
+    // so the real npm CLI cannot take precedence over the simulated installer.
+    const overrides = new Set(Object.keys(env).map((name) => name.toUpperCase()));
+    inherited = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !overrides.has(name.toUpperCase())),
+    );
+  }
   const result = spawnSync(process.execPath, [join(project, script), ...args], {
     cwd: project,
-    env: { ...process.env, ...env },
+    env: { ...inherited, ...env },
     windowsHide: true,
     encoding: "utf8",
     timeout: PIPELINE_TIMEOUT,
