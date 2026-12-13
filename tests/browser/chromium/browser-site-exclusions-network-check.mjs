@@ -14,6 +14,7 @@ import { createConnection } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -282,7 +283,7 @@ async function verify() {
     "*.example.org.",
     "otherexample.com",
   ];
-  context = await chromium.launchPersistentContext(join(testRoot, "profile"), {
+  context = await chromium.launchPersistentContext(createChromiumProfile(), {
     channel: "chromium",
     headless: true,
     ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),

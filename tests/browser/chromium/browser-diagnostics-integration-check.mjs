@@ -4,12 +4,12 @@ import { installSyntheticWebAuth, assertSyntheticTokenRequest } from "./syntheti
 // Real built worker and diagnostics page; all network replies are synthetic.
 // Install interception BEFORE loading the extension. Never fall back to startup loading.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -23,8 +23,9 @@ if (!process.env.PLAYWRIGHT_MODULE_PATH || !process.env.CHROMIUM_EXECUTABLE)
   throw new Error("Use the scoped browser validation runner");
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href);
 await mkdir(output, { recursive: true });
-const temporary = await mkdtemp(join(tmpdir(), "fuzevpn-diagnostics-integration-"));
+const profile = createChromiumProfile();
 const evidence = {
+  profileDirectory: relative(root, profile).replaceAll("\\", "/"),
   scope:
     "Built diagnostics page and service worker; isolated profile; synthetic API and IP replies",
   limitations: [
@@ -327,7 +328,7 @@ async function restartWorker() {
 }
 
 try {
-  context = await chromium.launchPersistentContext(join(temporary, "profile"), {
+  context = await chromium.launchPersistentContext(profile, {
     executablePath: process.env.CHROMIUM_EXECUTABLE,
     channel: "chromium",
     headless: true,

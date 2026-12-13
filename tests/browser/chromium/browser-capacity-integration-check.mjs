@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { assertNoApiRequests } from "../observations.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
@@ -22,8 +23,9 @@ const playwright =
     ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
   );
 const { chromium } = await import(pathToFileURL(resolve(playwright)).href);
-const temporary = await mkdtemp(join(tmpdir(), "capacity-"));
-const output = resolve(process.env.CAPACITY_INTEGRATION_OUTPUT ?? temporary);
+const output = resolve(
+  process.env.CAPACITY_INTEGRATION_OUTPUT ?? (await mkdtemp(join(tmpdir(), "capacity-"))),
+);
 await mkdir(output, { recursive: true });
 const extension = resolve(process.env.CHROME_EXTENSION_DIR ?? join(root, "dist/chrome"));
 const report = {
@@ -133,7 +135,7 @@ async function stopWorker(page) {
 }
 
 try {
-  context = await chromium.launchPersistentContext(join(temporary, "profile"), {
+  context = await chromium.launchPersistentContext(createChromiumProfile(), {
     channel: "chromium",
     headless: true,
     viewport: { width: 360, height: 600 },

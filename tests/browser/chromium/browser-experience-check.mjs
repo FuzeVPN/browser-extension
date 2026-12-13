@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { assertSingleConnection } from "../observations.mjs";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
@@ -32,8 +33,9 @@ if (!playwrightPath) {
   }
 }
 const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
-const temporary = await mkdtemp(join(tmpdir(), "fuzevpn-browser-experience-"));
-const output = resolve(process.env.EXPERIENCE_OUTPUT ?? temporary);
+const output = resolve(
+  process.env.EXPERIENCE_OUTPUT ?? (await mkdtemp(join(tmpdir(), "fuzevpn-browser-experience-"))),
+);
 const extension = resolve(process.env.CHROME_EXTENSION_DIR ?? join(root, "dist/chrome"));
 await mkdir(output, { recursive: true });
 
@@ -258,7 +260,7 @@ async function screenshot(page, name) {
 }
 
 try {
-  context = await chromium.launchPersistentContext(join(temporary, "profile"), {
+  context = await chromium.launchPersistentContext(createChromiumProfile(), {
     channel: "chromium",
     ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),
     headless: true,

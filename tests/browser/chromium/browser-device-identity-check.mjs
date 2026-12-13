@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { build } from "vite";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -72,7 +73,7 @@ const options = {
   ],
 };
 if (process.env.CHROMIUM_EXECUTABLE) options.executablePath = process.env.CHROMIUM_EXECUTABLE;
-const context = await chromium.launchPersistentContext(join(testRoot, "profile"), options);
+const context = await chromium.launchPersistentContext(createChromiumProfile(), options);
 const checks = [];
 try {
   const worker =

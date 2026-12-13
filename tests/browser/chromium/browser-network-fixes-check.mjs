@@ -8,6 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 const output = resolve(
@@ -17,7 +18,7 @@ const output = resolve(
 const scratch = await mkdtemp(join(tmpdir(), "fuzevpn-network-regressions-"));
 const app = join(scratch, "app");
 const other = join(scratch, "other");
-const profile = join(scratch, "profile");
+const profile = createChromiumProfile();
 await Promise.all([mkdir(app), mkdir(other), mkdir(output, { recursive: true })]);
 const base = {
   manifest_version: 3,

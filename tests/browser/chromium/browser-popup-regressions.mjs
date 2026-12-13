@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
@@ -28,8 +29,10 @@ if (!playwrightPath) {
   }
 }
 const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
-const temporary = await mkdtemp(join(tmpdir(), "fuzevpn-popup-regressions-"));
-const output = resolve(process.env.POPUP_REGRESSION_OUTPUT ?? temporary);
+const output = resolve(
+  process.env.POPUP_REGRESSION_OUTPUT ??
+    (await mkdtemp(join(tmpdir(), "fuzevpn-popup-regressions-"))),
+);
 await mkdir(output, { recursive: true });
 const extension = resolve(process.env.CHROME_EXTENSION_DIR ?? join(root, "dist/chrome"));
 const frenchCatalog = JSON.parse(
@@ -133,7 +136,7 @@ async function login(page) {
 }
 
 try {
-  context = await chromium.launchPersistentContext(join(temporary, "profile"), {
+  context = await chromium.launchPersistentContext(createChromiumProfile(), {
     channel: "chromium",
     ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),
     headless: true,

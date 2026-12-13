@@ -39,6 +39,14 @@ in sequence. Running them in parallel can cause local port conflicts. Use isolat
 profiles, synthetic accounts and loopback fixtures. Keep all profiles, captures,
 certificates and reports out of Git and release packages.
 
+On Windows, a long profile path can prevent Edge from opening the extension or
+completing a disconnect. For persistent Chromium profiles, use
+`createChromiumProfile()` from `scripts/validation-common.mjs`. It creates a fresh
+directory under `node_modules/.cache/validation` independently of the temporary
+directory and the report destination. Reuse the returned path only for restarts
+within the same scenario. The `diagnostics-integration` report records the profile
+path relative to the checkout in `profileDirectory`.
+
 Chromium uses Playwright and the versions listed in
 [the Chrome toolchain](../scripts/browser-toolchain.json) and
 [the Edge toolchain](../scripts/browser-toolchain-edge.json). Only the Edge browser

@@ -6,6 +6,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -47,6 +48,15 @@ export function assertInsideProject(value) {
     throw new Error(`Validation output resolves outside ExtensionsV2: ${target}`);
   }
   return target;
+}
+
+// Edge appends long database and rule filenames to its profile on Windows.
+// Keep the native profile independent of TEMP, suite names and evidence paths.
+// Allocate once per isolated browser, including across intentional restarts.
+export function createChromiumProfile() {
+  const parent = assertInsideProject(join(projectRoot, "node_modules/.cache/validation"));
+  mkdirSync(parent, { recursive: true });
+  return assertInsideProject(mkdtempSync(join(parent, "p-")));
 }
 
 export function scopedEnvironment() {

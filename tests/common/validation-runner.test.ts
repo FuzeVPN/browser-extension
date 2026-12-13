@@ -8,10 +8,11 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 const fixtureRoot = join(root, "audit/local/validation-runner");
@@ -26,6 +27,71 @@ afterEach(() => {
 });
 
 describe("validation runner result", () => {
+  it("isolates Chromium diagnostic profiles from deep temporary and report paths", () => {
+    const fixture = createFixture();
+    const suite = "tests/browser/chromium/browser-diagnostics-integration-check.mjs";
+    mkdirSync(dirname(join(fixture, suite)), { recursive: true });
+    for (const file of [
+      suite,
+      "tests/browser/chromium/synthetic-web-auth.mjs",
+      "tests/browser/chromium/page-error-events.mjs",
+      "tests/browser/account-context.mjs",
+      "scripts/browser-wait.mjs",
+    ])
+      copyFileSync(join(root, file), join(fixture, file));
+
+    // Capture the path passed to Playwright without starting a browser. The suite
+    // records the sentinel in its normal failure report even on a direct launch.
+    const playwright = join(fixture, "playwright.mjs");
+    writeFileSync(
+      playwright,
+      `import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+export const chromium = {
+  async launchPersistentContext(userDataDir) {
+    writeFileSync(join(process.env.DIAGNOSTICS_INTEGRATION_OUTPUT, "profile.txt"), userDataDir);
+    throw new Error("PROFILE_CAPTURED");
+  }
+};
+`,
+    );
+    const temporary = join(fixture, "audit/local", "t".repeat(64), "tmp");
+    const evidence = join(fixture, "audit/local/qualification", "r".repeat(32));
+    mkdirSync(temporary, { recursive: true });
+    const profiles = new Set<string>();
+    for (const target of ["chrome", "edge"]) {
+      const output = join(evidence, "browser-" + target, "diagnostics-integration");
+      const result = spawnSync(process.execPath, [suite], {
+        cwd: fixture,
+        env: {
+          ...process.env,
+          EXTENSION_TARGET: target,
+          PLAYWRIGHT_MODULE_PATH: playwright,
+          CHROMIUM_EXECUTABLE: "unused",
+          TMP: temporary,
+          TEMP: temporary,
+          TMPDIR: temporary,
+          EXTENSIONS_VALIDATION_OUTPUT: evidence,
+          DIAGNOSTICS_INTEGRATION_OUTPUT: output,
+        },
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 15_000,
+      });
+      expect(result.status, result.stderr).toBe(1);
+      const profile = readFileSync(join(output, "profile.txt"), "utf8");
+      expect(JSON.parse(readFileSync(join(output, "report.json"), "utf8"))).toMatchObject({
+        failure: { message: "PROFILE_CAPTURED" },
+        profileDirectory: relative(fixture, profile).replaceAll("\\", "/"),
+      });
+      expect(dirname(profile)).toBe(join(fixture, "node_modules/.cache/validation"));
+      expect(basename(profile)).toMatch(/^p-[a-zA-Z0-9]{6}$/u);
+      expect(statSync(profile).isDirectory()).toBe(true);
+      profiles.add(profile);
+    }
+    expect(profiles.size).toBe(2);
+  });
+
   it("isolates Firefox selectors and requires a complete, matching set of runtime reports", () => {
     const fixture = createFixture();
     const directory = join(fixture, "tests/browser/firefox");

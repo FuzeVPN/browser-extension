@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
@@ -21,9 +22,9 @@ const playwright =
     ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
   );
 const { chromium } = await import(pathToFileURL(resolve(playwright)).href);
-// Chromium's Windows IndexedDB backend needs room for its origin/database suffixes.
-const temporary = await mkdtemp(join(tmpdir(), "renewal-"));
-const output = resolve(process.env.SESSION_RENEWAL_OUTPUT ?? temporary);
+const output = resolve(
+  process.env.SESSION_RENEWAL_OUTPUT ?? (await mkdtemp(join(tmpdir(), "renewal-"))),
+);
 await mkdir(output, { recursive: true });
 const extension = resolve(process.env.CHROME_EXTENSION_DIR ?? join(root, "dist/chrome"));
 const report = {
@@ -373,7 +374,7 @@ async function api(route) {
 }
 
 try {
-  context = await chromium.launchPersistentContext(join(temporary, "profile"), {
+  context = await chromium.launchPersistentContext(createChromiumProfile(), {
     channel: "chromium",
     headless: true,
     viewport: { width: 360, height: 680 },

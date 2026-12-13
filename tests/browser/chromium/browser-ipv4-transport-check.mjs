@@ -8,12 +8,12 @@ import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
-import { assertInsideProject } from "../../../scripts/validation-common.mjs";
+import { assertInsideProject, createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { localeDirectory } from "../../../scripts/supported-locales.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
@@ -25,9 +25,7 @@ const output = assertInsideProject(
 );
 await mkdir(output, { recursive: true });
 const runRoot = await mkdtemp(join(output, "run-"));
-// The validation runner supplies a short scoped TMP; deep evidence paths exceed
-// Windows IndexedDB limits even when the browser can open the extension itself.
-const profileRoot = await mkdtemp(join(assertInsideProject(tmpdir()), "ipv4-"));
+const profileRoot = createChromiumProfile();
 const runtime = join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies");
 const require = createRequire(import.meta.url);
 let playwrightPath = process.env.PLAYWRIGHT_MODULE_PATH;
@@ -459,7 +457,7 @@ async function verify() {
       ");\n" +
       originalWorker,
   );
-  context = await chromium.launchPersistentContext(join(profileRoot, "profile"), {
+  context = await chromium.launchPersistentContext(profileRoot, {
     channel: "chromium",
     headless: true,
     ignoreDefaultArgs: ["--disable-extensions"],

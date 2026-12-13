@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
@@ -132,7 +133,7 @@ try {
   await writeFile(join(rival, "worker.js"), "chrome.runtime.onInstalled.addListener(() => {});\n");
   await writeFile(join(rival, "page.html"), "<!doctype html><title>Proxy rival</title>\n");
 
-  context = await chromium.launchPersistentContext(join(temporary, "profile"), {
+  context = await chromium.launchPersistentContext(createChromiumProfile(), {
     channel: "chromium",
     headless: true,
     viewport: { width: 360, height: 600 },

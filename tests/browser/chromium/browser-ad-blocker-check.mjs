@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
@@ -22,8 +23,9 @@ const playwright =
     ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
   );
 const { chromium } = await import(pathToFileURL(resolve(playwright)).href);
-const temporary = await mkdtemp(join(tmpdir(), "ad-blocker-"));
-const output = resolve(process.env.AD_BLOCKER_OUTPUT ?? temporary);
+const output = resolve(
+  process.env.AD_BLOCKER_OUTPUT ?? (await mkdtemp(join(tmpdir(), "ad-blocker-"))),
+);
 await mkdir(output, { recursive: true });
 const extension = resolve(process.env.CHROME_EXTENSION_DIR ?? join(root, "dist/chrome"));
 const french = JSON.parse(await readFile(join(extension, "_locales/fr/messages.json"), "utf8"));
@@ -97,7 +99,7 @@ function settled(page, matches = () => true) {
 const sent = (from = 0) => filterRequests.slice(from).map(({ method, body }) => body ?? method);
 
 try {
-  context = await chromium.launchPersistentContext(join(temporary, "profile"), {
+  context = await chromium.launchPersistentContext(createChromiumProfile(), {
     channel: "chromium",
     headless: true,
     viewport: { width: 360, height: 600 },
