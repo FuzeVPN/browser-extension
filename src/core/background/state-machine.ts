@@ -1079,12 +1079,14 @@ export class AppController {
       commit.replaced = null;
       this.unpublishedAuthentications.delete(operation.id);
       this.assertCurrent(operation.id);
-      const currentDeviceId = await this.dependencies.identity.getDeviceId(this.requireUserId());
+      const listRevision = this.deviceListRevision;
+      const currentDeviceId = await this.deviceIdForDisplay(this.requireUserId());
       this.assertCurrent(operation.id);
       this.publish({
         status: "disconnected",
         protected: false,
-        currentDeviceId,
+        // A newer device refresh or corrected profile now owns the marker.
+        ...(listRevision === this.deviceListRevision ? { currentDeviceId } : {}),
         error: null,
       });
       if (this.security.protectionRequested)
@@ -3547,9 +3549,7 @@ export class AppController {
       const operation = this.startOperation(observer);
       const currentDeviceId =
         this.persisted.profile && !this.persisted.pendingDeviceCleanup
-          ? await boundedRead(
-              this.dependencies.identity.getDeviceId(this.persisted.profile.userId),
-            ).catch(() => null)
+          ? await this.deviceIdForDisplay(this.persisted.profile.userId)
           : null;
       const cachedAccount = await this.restoreAccountCache();
       // A recent refresh is not repeated by every worker: the popup asks for one when it
@@ -6492,6 +6492,13 @@ export class AppController {
       if (this.persisted === marked) this.persisted = persisted;
     }
     return true;
+  }
+
+  // The account is already stored. A cold IndexedDB open can outlast the read
+  // deadline, so leave the current device unmarked until the next refresh.
+  // Enrollment and deletion still require their own successful identity read.
+  private deviceIdForDisplay(userId: string): Promise<string | null> {
+    return boundedRead(this.dependencies.identity.getDeviceId(userId)).catch(() => null);
   }
 
   private async findBrowserDevice(

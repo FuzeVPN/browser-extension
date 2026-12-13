@@ -7,6 +7,7 @@ import {
   type WebAuthService,
 } from "../../src/core/auth/web-auth";
 import { SafetyError } from "../../src/core/background/network-safety";
+import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../src/core/shared/config";
 import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import { EMPTY_TRANSIENT_STATE } from "../../src/core/storage/storage";
 import { AUTH, NOW, PROFILE, authenticatedState, createHarness, proxySession } from "./helpers";
@@ -325,6 +326,90 @@ describe("web authentication controller", () => {
       });
     },
   );
+
+  it("finishes a committed login when the device label read expires and ignores its late result", async () => {
+    const harness = createHarness({ webAuth: service() });
+    await harness.controller.initialize();
+    const started = deferred<undefined>();
+    const late = deferred<string | null>();
+    const read = vi.spyOn(harness.identity, "getDeviceId").mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return late.promise;
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const login = harness.controller.webLogin(false);
+      await started.promise;
+      expect(harness.storage.persisted.profile).toEqual(PROFILE);
+      await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS);
+      expect(harness.controller.getSnapshot()).toMatchObject({
+        status: "disconnected",
+        profile: PROFILE,
+        webLoginPending: false,
+        currentDeviceId: null,
+        error: null,
+      });
+      expect(await login).toEqual({ ok: true });
+      expect(read).toHaveBeenCalledOnce();
+      expect(harness.api.exchangedCodes).toEqual([AUTHORIZATION]);
+      expect(harness.api.enrollments).toEqual([]);
+      expect(harness.proxy.active).toBeNull();
+
+      harness.identity.deviceIds.set(PROFILE.userId, "current-device");
+      expect(await harness.controller.refreshDevices()).toEqual({ ok: true });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(harness.controller.getSnapshot().currentDeviceId).toBe("current-device");
+      late.resolve("stale-device");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(harness.controller.getSnapshot().currentDeviceId).toBe("current-device");
+    } finally {
+      late.resolve(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a device read failure optional for login but refuses deletion without a fresh read", async () => {
+    const harness = createHarness({ webAuth: service() });
+    await harness.controller.initialize();
+    const read = vi
+      .spyOn(harness.identity, "getDeviceId")
+      .mockRejectedValue(new Error("device_identity_storage_unavailable"));
+    expect(await harness.controller.webLogin(false)).toEqual({ ok: true });
+    expect(harness.controller.getSnapshot()).toMatchObject({
+      profile: PROFILE,
+      status: "disconnected",
+      currentDeviceId: null,
+      error: null,
+    });
+    expect(await harness.controller.deleteDevice("unknown-device")).toMatchObject({ ok: false });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(harness.api.deletedDevices).toEqual([]);
+    expect(harness.api.enrollments).toEqual([]);
+  });
+
+  it("keeps a corrected profile's device when the first login read arrives late", async () => {
+    const harness = createHarness({ webAuth: service() });
+    await harness.controller.initialize();
+    const late = deferred<string>();
+    const started = deferred<undefined>();
+    vi.spyOn(harness.identity, "getDeviceId").mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return late.promise;
+    });
+    const login = harness.controller.webLogin(false);
+    await started.promise;
+    harness.api.profile = { ...PROFILE, userId: "corrected-owner" };
+    harness.identity.deviceIds.set("corrected-owner", "corrected-device");
+    expect(await harness.controller.refreshAccount()).toEqual({ ok: true });
+    expect(await harness.controller.refreshDevices()).toEqual({ ok: true });
+    late.resolve("old-device");
+    expect(await login).toEqual({ ok: true });
+    expect(harness.controller.getSnapshot()).toMatchObject({
+      status: "disconnected",
+      profile: { userId: "corrected-owner" },
+      currentDeviceId: "corrected-device",
+    });
+  });
 
   it("does not restore a device after a reset supersedes post-authentication device hydration", async () => {
     const gate = deferred<string | null>();

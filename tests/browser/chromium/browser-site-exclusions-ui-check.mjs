@@ -507,25 +507,52 @@ try {
       id: document.activeElement.id,
       unavailable: document.activeElement.getAttribute("aria-disabled"),
     }));
-  await page.evaluate(() => {
+  const beforeRemoval = await page.evaluate(() => {
     window.exclusionFixture.hold = new Promise((release) => {
       window.exclusionFixture.release = release;
     });
+    return window.exclusionFixture.commands.length;
   });
   await page.locator(".exclusion-remove").nth(1).focus();
   await page.keyboard.press("Enter");
   await rendered(page);
-  // The worker has not answered: the button pressed keeps the focus, and does nothing more.
-  assert.deepEqual(await focused(), { key: "site1.example.com", id: "", unavailable: "true" });
-  const sent = await page.evaluate(() => window.exclusionFixture.commands.length);
+  const pendingFocus = { key: "site1.example.com", id: "", unavailable: "true" };
+  assert.deepEqual(await focused(), pendingFocus);
+  const afterFirstPress = await page.evaluate(() => window.exclusionFixture.commands.length);
   await page.keyboard.press("Enter");
+  // Keep the worker reply pending through a real popup poll. Its reads can fall
+  // between the key presses or after either one, independently of the removal.
+  await page.waitForFunction((from) => {
+    const messages = window.exclusionFixture.commands.slice(from);
+    return (
+      messages.some(({ type }) => type === "refresh_network") &&
+      messages.some(({ type }) => type === "diagnostics_state")
+    );
+  }, afterFirstPress);
   await rendered(page);
-  assert.equal(await page.evaluate(() => window.exclusionFixture.commands.length), sent);
+  assert.deepEqual(await focused(), pendingFocus);
   await page.evaluate(() => {
     window.exclusionFixture.hold = null;
     window.exclusionFixture.release();
   });
   await rendered(page);
+  const commands = await page.evaluate(
+    (from) => window.exclusionFixture.commands.slice(from),
+    beforeRemoval,
+  );
+  const otherThanPoll = ({ type }) => type !== "refresh_network" && type !== "diagnostics_state";
+  const firstPress = commands.slice(0, afterFirstPress - beforeRemoval);
+  assert.deepEqual(firstPress.filter(otherThanPoll), [
+    {
+      type: "update_site_exclusions",
+      expectedUserId: "synthetic",
+      expectedRevision: full.revision + 1,
+      enabled: true,
+      entries: full.entries.slice(0, -1).filter(({ domain }) => domain !== pendingFocus.key),
+    },
+  ]);
+  assert.deepEqual(commands.slice(firstPress.length).filter(otherThanPoll), []);
+  record("A repeated Enter during a pending removal sends no second command across a popup poll");
   assert.equal(await page.locator(".exclusion-row").count(), 98);
   assert.deepEqual(await focused(), { key: "site2.example.com", id: "", unavailable: "false" });
   record("A site removed from the keyboard leaves the focus to the site which followed it");
