@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
-import { waitForRead } from "../../../scripts/browser-wait.mjs";
+import { waitForPopupSignIn, waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -114,12 +114,7 @@ async function login(page) {
   await page.locator("#loginView").waitFor({ state: "visible" });
   await page.locator("#loginButton").click();
   await page.locator("#mainView").waitFor({ state: "visible" });
-  const current = await waitForRead(
-    () => snapshot(page),
-    (s) => s.profile && !s.webLoginPending && s.status === "disconnected",
-    { message: "Initial sign-in has not finished" },
-  );
-  assert.notEqual(current.profile, null);
+  const current = await waitForPopupSignIn(() => snapshot(page));
   assert.equal(current.logoutOutcome, null);
 }
 async function connect(page) {

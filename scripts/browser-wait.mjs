@@ -44,6 +44,18 @@ export async function waitForRead(
   }
 }
 
+// In these fresh-profile tests the popup can already show the account while
+// the worker is finalizing sign-in. A connect command can then be superseded.
+export async function waitForPopupSignIn(read) {
+  const state = await waitForRead(read, (current) => current.webLoginPending === false, {
+    message: "Sign-in did not finish after the account view appeared",
+  });
+  if (!state.profile || state.status !== "disconnected") {
+    throw new Error("Unexpected state after sign-in: expected a profile and a disconnected VPN");
+  }
+  return state;
+}
+
 export function waitForFirefox(read, predicate, label, timeout = 15000) {
   return waitForRead(read, predicate, {
     timeoutMs: timeout,

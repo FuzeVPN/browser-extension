@@ -5,6 +5,9 @@ import { resolve } from "node:path";
 import { EventEmitter } from "node:events";
 
 interface BrowserWaitModule {
+  waitForPopupSignIn<T extends { profile: unknown; webLoginPending: boolean; status: string }>(
+    read: () => Promise<T>,
+  ): Promise<T>;
   waitForRead<T>(
     read: () => Promise<T>,
     matches: (value: T) => boolean | Promise<boolean>,
@@ -21,7 +24,9 @@ interface BrowserWaitModule {
 const moduleUrl = pathToFileURL(
   resolve(import.meta.dirname, "../../scripts/browser-wait.mjs"),
 ).href;
-const { waitForRead, waitForFirefox } = (await import(moduleUrl)) as BrowserWaitModule;
+const { waitForRead, waitForFirefox, waitForPopupSignIn } = (await import(
+  moduleUrl
+)) as BrowserWaitModule;
 const qualificationUrl = pathToFileURL(
   resolve(import.meta.dirname, "../browser/firefox/qualification.mjs"),
 ).href;
@@ -37,6 +42,33 @@ const { waitForFirefoxExit } = (await import(qualificationUrl)) as {
 describe("asynchronous browser state polling", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it("waits for sign-in to finish even if the popup already displays a profile", async () => {
+    const ready = { profile: {}, status: "disconnected", webLoginPending: false };
+    const read = vi
+      .fn(async () => ready)
+      .mockResolvedValueOnce({ ...ready, status: "connecting", webLoginPending: true })
+      .mockResolvedValueOnce({ ...ready, webLoginPending: true });
+    const connect = vi.fn();
+    const operation = waitForPopupSignIn(read).then(connect);
+    await vi.advanceTimersByTimeAsync(25);
+    expect(connect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(25);
+    await operation;
+    expect(connect).toHaveBeenCalledExactlyOnceWith(ready);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    { profile: null, status: "disconnected" },
+    { profile: {}, status: "error" },
+  ])("rejects a completed but invalid sign-in without polling again", async (state) => {
+    const read = vi.fn(async () => ({ ...state, webLoginPending: false }));
+    await expect(waitForPopupSignIn(read)).rejects.toThrow("Unexpected state after sign-in");
+    expect(read).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it("waits through false asynchronous results and returns the matching snapshot", async () => {
     const connected = { status: "connected", trafficBlocked: false };

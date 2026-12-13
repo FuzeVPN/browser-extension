@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
-import { waitForRead } from "../../../scripts/browser-wait.mjs";
+import { waitForPopupSignIn, waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -162,9 +162,7 @@ async function login(page) {
   await page.locator("#loginView").waitFor({ state: "visible" });
   await page.locator("#loginButton").click();
   await page.locator("#mainView").waitFor({ state: "visible" });
-  const signedIn = await snapshot(page);
-  assert.notEqual(signedIn.profile, null);
-  return signedIn;
+  return waitForPopupSignIn(() => snapshot(page));
 }
 async function waitUntil(condition, failure) {
   const deadline = Date.now() + 15000;
