@@ -471,7 +471,7 @@
     "message": "Բացառված կայքեր չկան։ Ավելացրեք միայն այն կայքերը, որոնցից ցանկանում եք օգտվել առանց VPN-ի։"
   },
   "siteExclusionsCount": {
-    "message": "Կայքեր՝ $1 / 100"
+    "message": "Կայքեր՝ $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Տիրույթ և ենթատիրույթներ"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Անցնել բաց թեմայի"
+  },
+  "subscriptionUnavailable": {
+    "message": "Բաժանորդագրության կարգավիճակը հասանելի չէ"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Սա ժամանակավոր հաշվետվություն է։ Արտահանեք այն հիմա։"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Հասել եք սևագրերի սահմանաչափին։"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Հասել եք սևագրերի սահմանաչափին։ Ջնջեք մեկ տեղային հաշվետվություն։"
+  },
+  "diagnosticsReadError": {
+    "message": "Չհաջողվեց կարդալ այս հաշվետվությունը։ Կրկին փորձեք։"
+  },
+  "diagnosticsRetryAt": {
+    "message": "Հաջորդ փորձը՝ $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Ժամանակավոր"
   }
 }

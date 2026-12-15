@@ -471,7 +471,7 @@
     "message": "Ingen undtagne websteder. Tilføj kun websteder, du vil bruge uden VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 websteder"
+    "message": "$1 / $2 websteder"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domæne og underdomæner"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Skift til lyst tema"
+  },
+  "subscriptionUnavailable": {
+    "message": "Abonnementsstatus er ikke tilgængelig"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Midlertidig rapport. Eksportér den nu."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Du har nået grænsen for antal kladder."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Du har nået grænsen for antal kladder. Slet en lokal rapport."
+  },
+  "diagnosticsReadError": {
+    "message": "Rapporten kunne ikke læses. Prøv igen."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Næste forsøg den $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Midlertidig"
   }
 }

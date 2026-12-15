@@ -471,7 +471,7 @@
     "message": "බැහැර කළ අඩවි නැත. VPN නොමැතිව භාවිතා කිරීමට ඔබට අවශ්‍ය අඩවි පමණක් එක් කරන්න."
   },
   "siteExclusionsCount": {
-    "message": "අඩවි $1 / 100"
+    "message": "අඩවි $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "වසම සහ උප වසම්"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ආලෝක තේමාවට මාරු වන්න"
+  },
+  "subscriptionUnavailable": {
+    "message": "දායකත්වයේ තත්ත්වය ලබා ගත නොහැක"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "මෙය තාවකාලික වාර්තාවකි. දැන්ම නිර්‍යාත කරන්න."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "කෙටුම්පත් සීමාවට ළඟා වී ඇත."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "කෙටුම්පත් සීමාවට ළඟා වී ඇත. මෙම උපාංගයේ ඇති වාර්තාවක් මකන්න."
+  },
+  "diagnosticsReadError": {
+    "message": "මෙම වාර්තාව කියවිය නොහැක. නැවත උත්සාහ කරන්න."
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1 දින නැවත උත්සාහ කරනු ඇත."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "තාවකාලික"
   }
 }

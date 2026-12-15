@@ -471,7 +471,7 @@
     "message": "Nema izuzetih web-mjesta. Dodajte samo web-mjesta koja želite koristiti bez VPN-a."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 web-mjesta"
+    "message": "$1 / $2 web-mjesta"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domena i poddomene"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Prijeđi na svijetlu temu"
+  },
+  "subscriptionUnavailable": {
+    "message": "Status pretplate nije dostupan"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Privremeno izvješće. Odmah ga izvezite."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Dosegnut je najveći broj skica."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Dosegnut je najveći broj skica. Izbrišite lokalno izvješće."
+  },
+  "diagnosticsReadError": {
+    "message": "Nije moguće pročitati ovo izvješće. Pokušajte ponovno."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Sljedeći pokušaj zakazan je za $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Privremeno"
   }
 }

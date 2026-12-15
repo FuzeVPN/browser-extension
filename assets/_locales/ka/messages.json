@@ -471,7 +471,7 @@
     "message": "გამორიცხული საიტები არ არის. დაამატეთ მხოლოდ ის საიტები, რომელთა გამოყენებაც გსურთ VPN-ის გარეშე."
   },
   "siteExclusionsCount": {
-    "message": "საიტები: $1 / 100"
+    "message": "საიტები: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "დომენი და ქვედომენები"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ღია თემაზე გადართვა"
+  },
+  "subscriptionUnavailable": {
+    "message": "გამოწერის სტატუსი მიუწვდომელია"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "ეს დროებითი მოხსენებაა. ახლავე გაიტანეთ ის ექსპორტზე."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "მიღწეულია მონახაზების ლიმიტი."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "მიღწეულია მონახაზების ლიმიტი. წაშალეთ ერთი ლოკალური მოხსენება."
+  },
+  "diagnosticsReadError": {
+    "message": "ამ მოხსენების წაკითხვა ვერ მოხერხდა. სცადეთ ხელახლა."
+  },
+  "diagnosticsRetryAt": {
+    "message": "შემდეგი მცდელობა იქნება $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "დროებითი"
   }
 }

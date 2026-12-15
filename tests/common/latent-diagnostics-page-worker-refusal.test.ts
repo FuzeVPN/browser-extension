@@ -418,7 +418,7 @@ describe("diagnostics page announcements and report selection", () => {
         createdAt,
         status: "pending",
         attempts: 1,
-        nextAttemptAt: NOW + 60_000,
+        nextAttemptAt: null,
         canSend: false,
       })),
     };
@@ -471,6 +471,97 @@ describe("diagnostics page announcements and report selection", () => {
     expect(writes).toEqual(["diagnosticsStatus_pending", "diagnosticsStatus_sending"]);
     expect(context.elements.select.options[0]?.textContent).toContain("diagnosticsStatus_sending");
     expect(context.elements.select.value).toBe(first);
+  });
+
+  it("labels temporary drafts but only suggests export after a successful read", () => {
+    const { context, node, shown, state, publish } = open([first]);
+    context.message = (key, substitutions = []) => [key, ...substitutions].join(" ");
+    const report = state.reports[0]!;
+    report.type = "full";
+    report.status = "ready";
+    report.temporary = true;
+    state.revision++;
+    publish();
+    shown();
+    expect(context.elements.select.options[0]?.textContent).toContain("diagnosticsTemporaryLabel");
+    expect(node("reportStatus").hidden).toBe(true);
+    context.contentFailure = true;
+    shown();
+    expect(node("reportStatus").textContent).toBe("");
+    expect(node("reportContentError").textContent).toBe("diagnosticsReadError");
+    expect(node("retryReportButton").hidden).toBe(false);
+    expect(context.elements.export.disabled).toBe(true);
+    context.contentFailure = false;
+    context.content = { report_id: first, created_at: createdAt, app_version: "1.0.0" };
+    shown();
+    expect(node("reportStatus").textContent).toBe("diagnosticsStatusTemporary");
+    expect(node("reportStatus").hidden).toBe(false);
+    expect(context.elements.export.disabled).toBe(false);
+    delete report.temporary;
+    state.revision++;
+    publish();
+    shown();
+    expect(node("reportStatus").textContent).toBe("diagnosticsStatus_ready");
+    expect(context.elements.select.options[0]?.textContent).toContain("diagnosticsStatus_ready");
+  });
+
+  it("localizes retry times and counts, reserving failure alerts for terminal delivery errors", () => {
+    const { context, node, shown, state, publish } = open([first]);
+    context.message = (key, substitutions = []) => [key, ...substitutions].join(" ");
+    context.language = "fa";
+    state.historyCount = 3;
+    state.connectionHistoryCount = 1;
+    const report = state.reports[0]!;
+    report.nextAttemptAt = Date.now() + 3_600_000;
+    report.error = "delivery_failed";
+    state.revision++;
+    publish();
+    shown();
+    const retry = new Intl.DateTimeFormat("fa", { dateStyle: "medium", timeStyle: "short" }).format(
+      report.nextAttemptAt,
+    );
+    expect(node("historyCount").textContent).toBe("diagnosticsHistoryCount ۴");
+    expect(node("reportStatus").textContent).toBe(
+      `diagnosticsStatus_pending · diagnosticsRetryAt ${retry}`,
+    );
+    expect(node("reportFailure").hidden).toBe(true);
+    report.status = "failed";
+    state.revision++;
+    publish();
+    shown();
+    expect(node("reportStatus").textContent).toBe("diagnosticsStatus_failed");
+    expect(node("reportFailure").hidden).toBe(false);
+  });
+
+  it("OK DG108 only suggests exporting an unavailable delivery when there is a readable local copy", () => {
+    const { client, context, node, shown, state, publish } = open([first]);
+    Object.assign(state.reports[0]!, { status: "failed", error: "content_unavailable" });
+    state.revision++;
+    publish();
+    client.error = "content_unavailable";
+    context.contentFailure = true;
+    expect(shown().banner).toBeNull();
+    expect(node("reportFailure").hidden).toBe(true);
+    expect(node("reportContentError").textContent).toBe("diagnosticsReadError");
+    expect(context.elements.export.disabled).toBe(true);
+    client.error = null;
+    context.contentFailure = false;
+    context.content = { report_id: first, created_at: createdAt, app_version: "1.0.0" };
+    shown();
+    expect(node("reportContentError").hidden).toBe(true);
+    expect(node("reportFailure").textContent).toBe("diagnosticsContentUnavailable");
+    expect(context.elements.export.disabled).toBe(false);
+  });
+
+  it("does not suggest deleting inaccessible drafts or exporting a different report", () => {
+    const empty = open([]);
+    empty.client.error = "draft_limit";
+    expect(empty.shown().banner).toBe("diagnosticsDraftLimitReached");
+    const { client, context, shown } = open([first]);
+    context.content = { report_id: first, created_at: createdAt, app_version: "1.0.0" };
+    client.error = "not_found";
+    expect(shown().banner).toBe("diagnosticsFailure");
+    expect(context.elements.export.disabled).toBe(false);
   });
 
   it("describes the account requirement only when signed out", () => {

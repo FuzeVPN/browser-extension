@@ -471,7 +471,7 @@
     "message": "Nav izslēgtu vietņu. Pievienojiet tikai tās vietnes, kuras vēlaties izmantot bez VPN."
   },
   "siteExclusionsCount": {
-    "message": "Vietnes: $1 / 100"
+    "message": "Vietnes: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domēns un apakšdomēni"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Pārslēgt uz gaišo motīvu"
+  },
+  "subscriptionUnavailable": {
+    "message": "Abonementa statuss nav pieejams"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Pagaidu ziņojums. Eksportējiet to tūlīt."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Sasniegts maksimālais melnrakstu skaits."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Sasniegts maksimālais melnrakstu skaits. Izdzēsiet kādu lokālo ziņojumu."
+  },
+  "diagnosticsReadError": {
+    "message": "Neizdevās nolasīt šo ziņojumu. Mēģiniet vēlreiz."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Nākamais mēģinājums paredzēts $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Pagaidu"
   }
 }

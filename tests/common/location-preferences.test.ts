@@ -2,9 +2,11 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { LocationPreferences } from "../../src/core/background/location-preferences";
-import type { Location } from "../../src/core/api/types";
+import { decodeLocations, type Location } from "../../src/core/api/types";
+import { isExtensionRequest } from "../../src/core/shared/messages";
 import type { NetworkObservation } from "../../src/core/shared/network";
 import { EMPTY_SNAPSHOT } from "../../src/core/shared/state";
+import { decodeAccountCache } from "../../src/core/storage/account-cache-storage";
 import { displayedLocation } from "../../src/ui/popup/location-state";
 
 const LOCATIONS: Location[] = ["fr", "de", "nl", "uk", "es", "it"].map((id) => ({
@@ -69,6 +71,48 @@ function deferred<T>() {
 }
 
 describe("location preferences", () => {
+  it.each([200, 201, 256, 257])(
+    "agrees on a %i-character ID across the catalogue, commands and restored preferences",
+    async (length) => {
+      const id = "x".repeat(length);
+      const valid = length <= 256;
+      const entry = {
+        id,
+        city: "Paris",
+        country_code: "FR",
+        display_name: "Paris 1",
+        supported_protocols: ["browser_proxy"],
+      };
+      const catalog = decodeLocations({ locations: [{ ...entry, id: "other" }, entry] });
+      expect(catalog?.map((row) => row.id)).toEqual(valid ? ["other", id] : ["other"]);
+      const cached = { owner: "owner", refreshedAt: 1, locations: [{ ...LOCATIONS[0]!, id }] };
+      expect(decodeAccountCache(cached, "owner")?.locations[0]?.id).toBe(valid ? id : undefined);
+      for (const type of ["select_location", "change_location", "connect"])
+        expect(isExtensionRequest({ type, locationId: id })).toBe(valid);
+      for (const favorite of [true, false])
+        expect(
+          isExtensionRequest({ type: "set_location_favorite", locationId: id, favorite }),
+        ).toBe(valid);
+
+      const f = setup();
+      if (!valid) {
+        await expect(f.preferences.setFavorite(id, true)).rejects.toThrow("invalid_location");
+        await expect(f.preferences.recordConnected(id)).rejects.toThrow("invalid_location");
+        expect(f.write).not.toHaveBeenCalled();
+        return;
+      }
+      await f.preferences.setFavorite(id, true);
+      await f.preferences.recordConnected(id);
+      const restored = f.restart();
+      await restored.initialize();
+      expect(restored.getState(catalog!)).toMatchObject({
+        favoriteIds: [id],
+        recentIds: [id],
+        recommendedLocationId: id,
+      });
+    },
+  );
+
   it("migrates an absent value to manual mode and the first available location", async () => {
     const f = setup();
     await Promise.all([f.preferences.initialize(), f.preferences.initialize()]);
@@ -107,7 +151,7 @@ describe("location preferences", () => {
     const ids = Array.from({ length: 105 }, (_, index) => `location-${String(index)}`);
     const locations = ids.map((id) => ({ ...LOCATIONS[0]!, id }));
     const f = setup({
-      favoriteIds: ["", " ", 7, null, "x".repeat(201), ids[0], ...ids],
+      favoriteIds: ["", " ", 7, null, "x".repeat(257), ids[0], ...ids],
       recentIds: [...ids, ids[0]],
       automatic: "true",
       ip: "8.8.8.8",
@@ -270,7 +314,7 @@ describe("location preferences", () => {
     const f = setup({ favoriteIds: ids });
     await f.preferences.initialize();
     await expect(f.preferences.setFavorite("fr", true)).rejects.toThrow("location_favorites_limit");
-    for (const id of ["", " ", "x".repeat(201)]) {
+    for (const id of ["", " ", "x".repeat(257)]) {
       await expect(f.preferences.setFavorite(id, true)).rejects.toThrow("invalid_location");
       await expect(f.preferences.recordConnected(id)).rejects.toThrow("invalid_location");
     }

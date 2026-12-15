@@ -471,7 +471,7 @@
     "message": "Inga undantagna webbplatser. Lägg bara till webbplatser som du vill använda utan VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 webbplatser"
+    "message": "$1 / $2 webbplatser"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domän och underdomäner"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Byt till ljust tema"
+  },
+  "subscriptionUnavailable": {
+    "message": "Prenumerationsstatus är inte tillgänglig"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Tillfällig rapport. Exportera den nu."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Gränsen för antalet utkast har nåtts."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Gränsen för antalet utkast har nåtts. Ta bort en lokal rapport."
+  },
+  "diagnosticsReadError": {
+    "message": "Det gick inte att läsa rapporten. Försök igen."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Nästa försök görs $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Tillfällig"
   }
 }

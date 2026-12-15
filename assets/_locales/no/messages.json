@@ -471,7 +471,7 @@
     "message": "Ingen ekskluderte nettsteder. Legg kun til nettsteder du vil bruke uten VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 nettsteder"
+    "message": "$1 / $2 nettsteder"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domene og underdomener"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Bytt til lyst tema"
+  },
+  "subscriptionUnavailable": {
+    "message": "Abonnementsstatus er ikke tilgjengelig"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Midlertidig rapport. Eksporter den nå."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Grensen for antall utkast er nådd."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Grensen for antall utkast er nådd. Slett en lokal rapport."
+  },
+  "diagnosticsReadError": {
+    "message": "Kunne ikke lese denne rapporten. Prøv igjen."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Neste forsøk er $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Midlertidig"
   }
 }

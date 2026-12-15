@@ -471,7 +471,7 @@
     "message": "Geen uitgesloten websites. Voeg alleen websites toe die je zonder VPN wilt gebruiken."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 websites"
+    "message": "$1 / $2 websites"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domein en subdomeinen"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Overschakelen naar licht thema"
+  },
+  "subscriptionUnavailable": {
+    "message": "Abonnementsstatus niet beschikbaar"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Tijdelijk rapport. Exporteer het nu."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Het maximumaantal concepten is bereikt."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Het maximumaantal concepten is bereikt. Verwijder een lokaal rapport."
+  },
+  "diagnosticsReadError": {
+    "message": "Dit rapport kan niet worden gelezen. Probeer het opnieuw."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Volgende poging op $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Tijdelijk"
   }
 }

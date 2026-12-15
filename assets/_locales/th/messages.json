@@ -471,7 +471,7 @@
     "message": "ไม่มีไซต์ที่ยกเว้น เพิ่มเฉพาะไซต์ที่คุณต้องการใช้โดยไม่มี VPN"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 แห่ง"
+    "message": "$1 / $2 แห่ง"
   },
   "siteExclusionScopeSubdomains": {
     "message": "โดเมนและโดเมนย่อย"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "เปลี่ยนเป็นธีมสว่าง"
+  },
+  "subscriptionUnavailable": {
+    "message": "ตรวจสอบสถานะการสมัครสมาชิกไม่ได้"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "รายงานนี้เป็นรายงานชั่วคราว โปรดส่งออกทันที"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "บันทึกฉบับร่างครบตามขีดจำกัดแล้ว"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "บันทึกฉบับร่างครบตามขีดจำกัดแล้ว โปรดลบรายงานในเครื่องหนึ่งฉบับ"
+  },
+  "diagnosticsReadError": {
+    "message": "อ่านรายงานนี้ไม่ได้ โปรดลองอีกครั้ง"
+  },
+  "diagnosticsRetryAt": {
+    "message": "จะลองอีกครั้งในวันที่ $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "ชั่วคราว"
   }
 }

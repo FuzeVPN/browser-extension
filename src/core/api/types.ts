@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { isLocationId } from "../shared/location-preferences";
+
 export interface AuthSession {
   accessToken: string;
   expiresAt: string;
@@ -217,7 +219,7 @@ export function decodeLocations(value: unknown): Location[] | null {
     // the catalogue stands with the others.
     if (
       !data ||
-      !nonEmptyString(data.id) ||
+      !isLocationId(data.id) ||
       !string(data.city) ||
       !string(data.country_code) ||
       !string(data.display_name) ||

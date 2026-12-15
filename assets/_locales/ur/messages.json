@@ -471,7 +471,7 @@
     "message": "کوئی خارج شدہ سائٹس نہیں۔ صرف وہی سائٹیں شامل کریں جنہیں آپ VPN کے بغیر استعمال کرنا چاہتے ہیں۔"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 سائٹس"
+    "message": "$1 / $2 سائٹس"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ڈومین اور ذیلی ڈومینز"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ہلکی تھیم پر جائیں"
+  },
+  "subscriptionUnavailable": {
+    "message": "رکنیت کی صورتِ حال دستیاب نہیں"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "یہ عارضی رپورٹ ہے۔ اسے ابھی برآمد کریں۔"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "مسودوں کی حد پوری ہو گئی ہے۔"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "مسودوں کی حد پوری ہو گئی ہے۔ ایک مقامی رپورٹ حذف کریں۔"
+  },
+  "diagnosticsReadError": {
+    "message": "یہ رپورٹ پڑھی نہیں جا سکی۔ دوبارہ کوشش کریں۔"
+  },
+  "diagnosticsRetryAt": {
+    "message": "اگلی کوشش $1 پر ہوگی۔"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "عارضی"
   }
 }

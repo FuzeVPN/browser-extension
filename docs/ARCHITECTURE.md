@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.8 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.11 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -32,6 +32,19 @@ La page Diagnostic envoie `workerId` et `accountEpoch` de la vue confirmée pour
 l’état avant une nouvelle collecte. Si les brouillons sont momentanément
 indisponibles, la page conserve la cible de l’action. Une suppression refusée
 ne doit jamais sélectionner le brouillon voisin à la place du rapport concerné.
+
+## Lieux et préférences
+
+Le catalogue, les commandes, les favoris, les lieux récents et les sélections
+enregistrées partagent le prédicat `isLocationId`. Un identifiant opaque non
+vide, comportant au moins un caractère autre qu’un blanc, peut atteindre 256
+unités UTF-16. Sa valeur ne subit ni découpe ni normalisation. Un lieu dépassant
+la limite est ignoré lors du décodage du catalogue.
+
+Quand le catalogue est vide et que sa lecture n’est pas confirmée, la fenêtre
+ne propose pas de retirer les favoris dont elle ignore le nom. Une réponse
+valide vide permet de gérer les favoris devenus indisponibles. La recherche
+indexe le libellé distinguant les serveurs homonymes en plus des champs bruts.
 
 ## Frontière entre le cœur et les navigateurs
 
@@ -436,11 +449,36 @@ les rétablir. La restauration du journal de connexion est limitée à une secon
 Chaque groupe de lectures natives du diagnostic dispose de deux secondes et
 conserve les résultats déjà disponibles.
 
+Si l’écriture du lot de brouillons échoue, le service tente une écriture plus
+petite sous `fuzevpnDiagnosticDraftRecovery`, dans le même stockage de session.
+Cette copie contient les brouillons absents du lot principal. Elle ne modifie
+ni les consentements ni les envois. Au redémarrage, le service vérifie le
+titulaire, la validité, l’âge et les quotas des deux lots. Il tient compte des
+rapports déjà transmis avant de compter les places. Si les reçus nécessaires
+à la fusion ne sont pas disponibles, les deux lots sont conservés.
+La prochaine écriture complète efface la copie de secours dans la même opération.
+Si les deux écritures échouent, le rapport reste marqué temporaire. Une lecture
+déclenche un nouvel essai, en plus de la reprise planifiée.
+
 Après une panne de lecture du stockage de session, le service fusionne les
 brouillons retrouvés avec ceux préparés depuis la panne avant de les enregistrer.
 Si le lot retrouvé laisse trop peu de place, les brouillons excédentaires déjà
 acceptés restent exportables en mémoire par leur titulaire jusqu’à leur retrait,
-leur expiration ou l’arrêt du worker.
+leur expiration ou l’arrêt du worker. Quand une suppression libère assez
+de place, la même écriture enregistre le brouillon en attente.
+
+Le résumé d’un nouveau brouillon porte `temporary: true` jusqu’à la confirmation
+d’une écriture qui inclut ce brouillon. Une écriture antérieure ne peut pas le
+confirmer. La page conserve l’export local après un refus d’écriture et indique
+quand il faut exporter sans attendre. Si le contenu ne peut pas être lu,
+la page propose de réessayer. Le code `draft_limit` désigne le quota de
+brouillons, `queue_full` la saturation de la file d’envoi.
+
+La page visible donne priorité aux notifications. Pendant une préparation ou
+un envoi, elle vérifie l’état toutes les cinq secondes. Quand seules des
+tentatives différées restent en attente, elle tient compte de l’échéance la
+plus proche, avec une vérification de secours au plus tard après cinq minutes.
+La page masquée suspend ces vérifications.
 
 L’effacement explicite de l’historique attend jusqu’à cinq secondes la confirmation
 des écritures des deux journaux. Faute de confirmation, `historyClearPending`

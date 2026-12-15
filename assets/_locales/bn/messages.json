@@ -471,7 +471,7 @@
     "message": "কোনো বাদ দেওয়া সাইট নেই। শুধু সেই সাইটগুলো যোগ করুন যেগুলো VPN ছাড়া ব্যবহার করতে চান।"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100টি সাইট"
+    "message": "$1 / $2টি সাইট"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ডোমেইন ও সাবডোমেইন"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "লাইট থিমে যান"
+  },
+  "subscriptionUnavailable": {
+    "message": "সাবস্ক্রিপশনের অবস্থা জানা যাচ্ছে না"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "এটি একটি অস্থায়ী রিপোর্ট। এখনই এক্সপোর্ট করুন।"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "খসড়ার সীমা পূর্ণ হয়েছে।"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "খসড়ার সীমা পূর্ণ হয়েছে। একটি স্থানীয় রিপোর্ট মুছুন।"
+  },
+  "diagnosticsReadError": {
+    "message": "এই রিপোর্টটি পড়া যায়নি। আবার চেষ্টা করুন।"
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1-এ আবার চেষ্টা করা হবে।"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "অস্থায়ী"
   }
 }

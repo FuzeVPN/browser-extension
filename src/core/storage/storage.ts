@@ -10,6 +10,7 @@ import type {
   ProxySession,
 } from "../api/types";
 import { normalizeSubscription } from "../shared/subscription";
+import { isLocationId } from "../shared/location-preferences";
 import { boundedRead, type WaitForRead } from "../shared/read-deadline";
 
 const LOCAL_KEY = "fuzevpnState";
@@ -130,8 +131,7 @@ function sanitizePersisted(value: unknown): PersistedState {
       ? { pendingDeviceCleanup }
       : {}),
     subscription: normalizeSubscription(value.subscription),
-    selectedLocationId:
-      typeof value.selectedLocationId === "string" ? value.selectedLocationId : null,
+    selectedLocationId: isLocationId(value.selectedLocationId) ? value.selectedLocationId : null,
     autoConnect: value.autoConnect === true,
   };
 }

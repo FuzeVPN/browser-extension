@@ -41,6 +41,17 @@ describe("diagnostic UI contract", () => {
     expect(isDiagnosticUiState(state())).toBe(true);
     expect(state().reports[0]?.canSend).toBe(false);
   });
+  it("only flags a ready full report as temporary and requires a displayable retry date", () => {
+    const report = state().reports[0]!;
+    const accepts = (fields: object) =>
+      isDiagnosticUiState({ ...state(), reports: [{ ...report, ...fields }] });
+    expect(accepts({ temporary: true })).toBe(true);
+    expect(accepts({ temporary: false })).toBe(false);
+    expect(accepts({ temporary: "true" })).toBe(false);
+    expect(accepts({ temporary: true, type: "simple" })).toBe(false);
+    expect(accepts({ temporary: true, status: "pending" })).toBe(false);
+    expect(accepts({ status: "pending", nextAttemptAt: Number.MAX_SAFE_INTEGER })).toBe(false);
+  });
   it("accepts a separate bounded connection journal count", () => {
     expect(isDiagnosticUiState(state({ historyCount: 200, connectionHistoryCount: 200 }))).toBe(
       true,
@@ -91,6 +102,24 @@ describe("diagnostic UI contract", () => {
 
 describe("diagnostic UI communication", () => {
   afterEach(() => vi.useRealTimers());
+  it.each(["queue_full", "draft_limit"])(
+    "keeps the original quota code after a worker restart (%s)",
+    async (error) => {
+      const client = new DiagnosticConnection(
+        () => undefined,
+        async () => ({
+          diagnosticsVersion: 1,
+          ok: false,
+          error,
+          state: state({ workerId: "worker-2", accountEpoch: 0 }),
+        }),
+      );
+      client.receive({ type: "diagnostics_changed", state: state({ accountEpoch: 1 }) });
+      await client.request({ type: "diagnostics_run" });
+      expect(client.error).toBe(error);
+      expect(client.available).toBe(true);
+    },
+  );
   it.each([true, false])(
     "clears history only for the displayed context (signed in %s)",
     async (signedIn) => {

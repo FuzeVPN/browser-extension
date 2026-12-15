@@ -471,7 +471,7 @@
     "message": "ಹೊರಗಿಡಲಾದ ಸೈಟ್‌ಗಳಿಲ್ಲ. VPN ಇಲ್ಲದೆ ಬಳಸಲು ಬಯಸುವ ಸೈಟ್‌ಗಳನ್ನು ಮಾತ್ರ ಸೇರಿಸಿ."
   },
   "siteExclusionsCount": {
-    "message": "ಸೈಟ್‌ಗಳು: $1 / 100"
+    "message": "ಸೈಟ್‌ಗಳು: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ಡೊಮೇನ್ ಮತ್ತು ಉಪಡೊಮೇನ್‌ಗಳು"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ತಿಳಿ ಥೀಮ್‌ಗೆ ಬದಲಿಸಿ"
+  },
+  "subscriptionUnavailable": {
+    "message": "ಚಂದಾದಾರಿಕೆಯ ಸ್ಥಿತಿ ಲಭ್ಯವಿಲ್ಲ"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "ಇದು ತಾತ್ಕಾಲಿಕ ವರದಿ. ಈಗಲೇ ರಫ್ತು ಮಾಡಿ."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "ಕರಡುಗಳ ಮಿತಿ ತಲುಪಿದೆ."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "ಕರಡುಗಳ ಮಿತಿ ತಲುಪಿದೆ. ಒಂದು ಸ್ಥಳೀಯ ವರದಿಯನ್ನು ಅಳಿಸಿ."
+  },
+  "diagnosticsReadError": {
+    "message": "ಈ ವರದಿಯನ್ನು ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1 ರಂದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲಾಗುತ್ತದೆ."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "ತಾತ್ಕಾಲಿಕ"
   }
 }

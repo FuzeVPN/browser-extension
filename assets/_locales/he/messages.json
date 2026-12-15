@@ -471,7 +471,7 @@
     "message": "אין אתרים מוחרגים. הוסיפו רק אתרים שבהם תרצו להשתמש בלי VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 אתרים"
+    "message": "$1 / $2 אתרים"
   },
   "siteExclusionScopeSubdomains": {
     "message": "דומיין ותת-דומיינים"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "מעבר לערכת נושא בהירה"
+  },
+  "subscriptionUnavailable": {
+    "message": "מצב המינוי אינו זמין"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "זהו דוח זמני. ייצאו אותו עכשיו."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "הגעתם למגבלת הטיוטות."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "הגעתם למגבלת הטיוטות. מחקו דוח מקומי."
+  },
+  "diagnosticsReadError": {
+    "message": "לא ניתן לקרוא את הדוח הזה. נסו שוב."
+  },
+  "diagnosticsRetryAt": {
+    "message": "הניסיון הבא ב-$1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "זמני"
   }
 }

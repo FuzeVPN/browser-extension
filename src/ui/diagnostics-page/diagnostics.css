@@ -425,6 +425,7 @@ select {
 .status {
   display: inline-flex;
   align-items: center;
+  overflow-wrap: anywhere;
   gap: 8px;
   max-width: 100%;
   margin: 0;
@@ -454,6 +455,7 @@ select {
 }
 
 .status[data-status="pending"],
+.status[data-status="temporary"],
 .status[data-status="sending"],
 .status[data-status="session_required"] {
   border-color: #d9c593;

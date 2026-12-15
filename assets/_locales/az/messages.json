@@ -471,7 +471,7 @@
     "message": "İstisna sayt yoxdur. Yalnız VPN-siz istifadə etmək istədiyiniz saytları əlavə edin."
   },
   "siteExclusionsCount": {
-    "message": "Saytlar: $1 / 100"
+    "message": "Saytlar: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domen və alt domenlər"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Açıq mövzuya keç"
+  },
+  "subscriptionUnavailable": {
+    "message": "Abunə statusu əlçatan deyil"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Bu hesabat müvəqqətidir. Onu indi ixrac edin."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Qaralama limitinə çatmısınız."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Qaralama limitinə çatmısınız. Bir lokal hesabatı silin."
+  },
+  "diagnosticsReadError": {
+    "message": "Bu hesabatı oxumaq mümkün olmadı. Yenidən cəhd edin."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Növbəti cəhd $1 tarixində olacaq."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Müvəqqəti"
   }
 }

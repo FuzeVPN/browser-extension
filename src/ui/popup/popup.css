@@ -2007,6 +2007,10 @@ h3,
   cursor: pointer;
 }
 @media (forced-colors: active) {
+  .location-filters button[aria-pressed="true"] {
+    text-decoration: underline 2px;
+    text-underline-offset: 3px;
+  }
   .setting-label input {
     appearance: auto;
   }

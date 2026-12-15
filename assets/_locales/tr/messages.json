@@ -471,7 +471,7 @@
     "message": "Hariç tutulan site yok. Yalnızca VPN olmadan kullanmak istediğiniz siteleri ekleyin."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 site"
+    "message": "$1 / $2 site"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Etki alanı ve alt alanlar"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Açık temaya geç"
+  },
+  "subscriptionUnavailable": {
+    "message": "Abonelik durumu kullanılamıyor"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Geçici rapor. Şimdi dışa aktarın."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Taslak sınırına ulaşıldı."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Taslak sınırına ulaşıldı. Yerel bir raporu silin."
+  },
+  "diagnosticsReadError": {
+    "message": "Bu rapor okunamadı. Tekrar deneyin."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Bir sonraki deneme $1 tarihinde yapılacak."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Geçici"
   }
 }

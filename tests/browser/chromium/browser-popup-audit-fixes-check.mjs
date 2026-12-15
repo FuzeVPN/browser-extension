@@ -7,7 +7,6 @@ import { readFile, writeFile, mkdir, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { resolve, join, extname, relative } from "node:path";
 import { pathToFileURL } from "node:url";
-import ts from "typescript";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
 import {
   inspectDesign,
@@ -744,6 +743,178 @@ async function reviewProxyConflict() {
   });
   await page.close();
 }
+
+async function reviewSubscriptionRecovery() {
+  const page = await open();
+  const status = page.locator("#subscriptionStatus");
+  const expiry = page.locator("#subscriptionExpiry");
+  const refresh = page.locator("#refreshSubscriptionButton");
+  const originalExpiry = await expiry.textContent();
+  assert.equal(await status.textContent(), catalog.subscriptionActive.message);
+  assert.ok(originalExpiry && originalExpiry !== catalog.noExpiry.message);
+  await page.evaluate(() => {
+    const f = window.fixture;
+    f.responsePatches.refresh_account = { subscription: f.snapshot.subscription };
+    f.publish({
+      status: "disconnected",
+      protected: false,
+      protectionRequested: false,
+      activeLocationId: null,
+      subscription: null,
+    });
+  });
+  await rendered(page);
+  assert.equal(await status.textContent(), catalog.subscriptionUnavailable.message);
+  assert.equal(await status.isVisible(), true);
+  assert.equal(await expiry.textContent(), "");
+  assert.equal(await expiry.isVisible(), false);
+  assert.equal(await page.locator("#protectButton").isDisabled(), true);
+  assert.equal(await refresh.isEnabled(), true);
+  await refresh.click();
+  await page.waitForFunction(
+    (expected) => document.getElementById("subscriptionStatus").textContent === expected,
+    catalog.subscriptionActive.message,
+  );
+  assert.equal(await expiry.isVisible(), true);
+  assert.equal(await expiry.textContent(), originalExpiry);
+  assert.equal(await page.locator("#protectButton").isEnabled(), true);
+  await page.evaluate(() => {
+    const f = window.fixture;
+    f.publish({
+      subscription: {
+        ...f.snapshot.subscription,
+        status: "inactive",
+        hasAccess: false,
+        expiresAt: null,
+      },
+    });
+  });
+  await rendered(page);
+  assert.equal(await status.textContent(), catalog.subscriptionInactive.message);
+  assert.equal(await expiry.textContent(), catalog.noExpiry.message);
+  assert.equal(await page.locator("#protectButton").isDisabled(), true);
+  report.checks.push({
+    passed: true,
+    name: "Missing billing data hides the expiry and allows refresh without reporting an inactive subscription",
+  });
+  await page.close();
+}
+
+async function reviewLocationSearchAndFocus(language) {
+  const page = await open();
+  const locations = Array.from({ length: 30 }, (_, index) => ({
+    ...connected.locations[0],
+    id: index ? `paris-${index}` : "fr",
+  }));
+  await page.evaluate(
+    ({ language, locations }) => {
+      window.fixture.applyFavorites = true;
+      window.fixture.publish({
+        languagePreference: language,
+        effectiveLanguage: language,
+        locations,
+      });
+    },
+    { language, locations },
+  );
+  await page.waitForFunction((lang) => document.documentElement.lang === lang, language);
+  assert.equal(await page.locator("html").getAttribute("dir"), language === "fa" ? "rtl" : "ltr");
+  await page.locator("#changeLocationButton").click();
+  const search = page.locator("#locationSearch");
+  await search.fill("Paris");
+  const options = page.locator("#locationList .location-option");
+  assert.equal(await options.count(), locations.length);
+  const last = options.last();
+  assert.equal(await last.getAttribute("data-focus-key"), "paris-29");
+  const label = await last.locator(".option-title").textContent();
+  assert.notEqual(label, "Paris");
+  await search.fill(label);
+  for (const rows of [locations, [...locations].reverse()]) {
+    await page.evaluate((locations) => window.fixture.publish({ locations }), rows);
+    await rendered(page);
+    assert.equal(await options.count(), 1);
+    assert.equal(await options.getAttribute("data-focus-key"), "paris-29");
+  }
+  report.checks.push({
+    passed: true,
+    name: `${language}: the full displayed name finds the same server among homonyms after catalog reordering`,
+  });
+  await page.evaluate((locations) => window.fixture.publish({ locations }), locations);
+  await search.fill("Paris");
+  const star = page.locator('.location-favorite[data-focus-key="favorite:paris-29"]');
+  await star.scrollIntoViewIfNeeded();
+  await star.focus();
+  for (const selected of [true, false]) {
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(
+      (selected) =>
+        window.fixture.snapshot.locationPreferences.favoriteIds.includes("paris-29") === selected,
+      selected,
+    );
+    await rendered(page);
+    assert.equal(
+      await (selected ? options.first() : options.last()).getAttribute("data-focus-key"),
+      "paris-29",
+    );
+    assert.equal(await star.getAttribute("aria-pressed"), String(selected));
+    const visibleFocus = await star.evaluate((button) => {
+      const dialog = button.closest("dialog");
+      const header = dialog.querySelector(".dialog-head").getBoundingClientRect();
+      const bounds = dialog.getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      return {
+        focused: document.activeElement === button,
+        visible:
+          rect.top >= Math.max(0, header.bottom, bounds.top) - 1 &&
+          rect.bottom <= Math.min(innerHeight, bounds.bottom) + 1,
+      };
+    });
+    assert.deepEqual(visibleFocus, { focused: true, visible: true });
+  }
+  report.checks.push({
+    passed: true,
+    name: `${language}: keyboard focus remains visible below the sticky heading when a favorite moves to the first and back to the last row`,
+  });
+
+  // Keep the search, list dimensions and focus identical. Only the active filter changes.
+  await page.evaluate(() => {
+    const f = window.fixture;
+    f.publish({
+      locationPreferences: {
+        ...f.snapshot.locationPreferences,
+        favoriteIds: f.snapshot.locations.map((location) => location.id),
+      },
+    });
+  });
+  const filters = page.locator(".location-filters");
+  for (const forcedColors of ["none", "active"]) {
+    await page.emulateMedia({ forcedColors });
+    assert.equal(
+      await page.evaluate(() => matchMedia("(forced-colors: active)").matches),
+      forcedColors === "active",
+    );
+    const images = [];
+    for (const id of ["allLocationsFilter", "favoriteLocationsFilter"]) {
+      await page.locator("#" + id).click();
+      await search.focus();
+      await page.mouse.move(1, 1);
+      await rendered(page);
+      assert.equal(await filters.locator('[aria-pressed="true"]').getAttribute("id"), id);
+      images.push(await filters.screenshot({ animations: "disabled" }));
+    }
+    assert.equal(
+      images[0].equals(images[1]),
+      false,
+      `${language}: indistinguishable filters with forced colors ${forcedColors}`,
+    );
+  }
+  report.checks.push({
+    passed: true,
+    name: `${language}: the active filter remains visually distinct with normal and forced colors`,
+  });
+  await page.close();
+}
+
 async function reviewPopupDesign() {
   const design = { screenshots: [], measurements: [] };
   report.design = design;
@@ -1020,6 +1191,8 @@ async function reviewPopupDesign() {
   }
 }
 try {
+  await reviewSubscriptionRecovery();
+  for (const language of ["fr", "fa"]) await reviewLocationSearchAndFocus(language);
   let page = await open();
   const unchanged = {};
   const observe = async (view) => {
@@ -1734,6 +1907,7 @@ try {
   await page.close();
 
   for (const limit of [1, 5, 12]) {
+    const numbers = new Intl.NumberFormat(connected.effectiveLanguage);
     page = await open();
     await page.evaluate((limit) => {
       window.fixture.publish({ deviceLimit: null });
@@ -1751,7 +1925,9 @@ try {
     await page.evaluate(() => window.fixture.held());
     await page.waitForFunction(
       (expected) => document.getElementById("deviceCount").textContent === expected,
-      catalog.deviceCount.message.replace("$1", "0").replace("$2", String(limit)),
+      catalog.deviceCount.message
+        .replace("$1", numbers.format(0))
+        .replace("$2", numbers.format(limit)),
     );
     report.checks.push({
       passed: true,
@@ -2448,14 +2624,16 @@ try {
   await page.close();
 
   // Use the production preference class for the quota and durable-storage contract.
-  const locationPreferencesModule = ts.transpileModule(
-    await readFile(join(root, "src/core/background/location-preferences.ts"), "utf8"),
-    {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-    },
-  ).outputText;
+  const { build } = await import("esbuild");
+  const { outputFiles } = await build({
+    entryPoints: [join(root, "src/core/background/location-preferences.ts")],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    write: false,
+  });
   const { LocationPreferences, LocationPreferenceError } = await import(
-    `data:text/javascript;base64,${Buffer.from(locationPreferencesModule).toString("base64")}`
+    `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`
   );
   let storedFavorites = {
     favoriteIds: Array.from({ length: 100 }, (_, index) => `retired-${index}`),
@@ -3007,6 +3185,26 @@ try {
     await page.waitForFunction((language) => document.documentElement.lang === language, language);
     await page.evaluate(() => document.fonts.ready);
     await rendered(page);
+    const translated = JSON.parse(
+      await readFile(
+        join(extension, `_locales/${localeDirectory(language)}/messages.json`),
+        "utf8",
+      ),
+    );
+    const [zero, devices, sites] = await page.evaluate(
+      (language) => [0, 5, 100].map(new Intl.NumberFormat(language).format),
+      language,
+    );
+    assert.equal(
+      await page.locator("#deviceCount").textContent(),
+      translated.deviceCount.message.replace("$1", zero).replace("$2", devices),
+      `Device count in ${language}`,
+    );
+    assert.equal(
+      await page.locator("#exclusionsCount").textContent(),
+      translated.siteExclusionsCount.message.replace("$1", zero).replace("$2", sites),
+      `Excluded site count in ${language}`,
+    );
     const fit = await page.evaluate(() => {
       const panel = document.getElementById("settingsPanel");
       const lines = (node) => {
@@ -3035,6 +3233,10 @@ try {
   report.checks.push({
     passed: true,
     name: "Settings keep their width and whole theme labels in all seventy languages beside a classic scrollbar",
+  });
+  report.checks.push({
+    passed: true,
+    name: "Device and site exclusion counts and limits use the selected language's digits in every supported locale",
   });
 
   await page.evaluate(() =>

@@ -3,6 +3,7 @@
 import {
   DiagnosticService,
   DIAGNOSTIC_DRAFTS_KEY,
+  DIAGNOSTIC_RECOVERY_KEY,
   DIAGNOSTIC_DELIVERY_KEY,
   DIAGNOSTIC_ALARM,
   DIAGNOSTIC_HISTORY_KEY,
@@ -216,7 +217,7 @@ describe("diagnostic service manual consent and account boundaries", () => {
       expect(await f.send({ type: "diagnostics_run" })).toMatchObject({ ok: true });
     expect(await f.send({ type: "diagnostics_run" })).toMatchObject({
       ok: false,
-      error: "queue_full",
+      error: "draft_limit",
     });
     const originals = f.service.state().reports;
     f.setAccount(accountB);
@@ -244,11 +245,25 @@ describe("diagnostic service manual consent and account boundaries", () => {
     f.service.syncAccount();
     expect(await f.send({ type: "diagnostics_run" })).toMatchObject({
       ok: false,
-      error: "queue_full",
+      error: "draft_limit",
       state: { reports: [] },
     });
     f.setNow(NOW + 86_400_000);
     expect(await f.send({ type: "diagnostics_run" })).toMatchObject({ ok: true });
+  });
+
+  it("OK DG107 le quota de brouillons sans compte se libère après une suppression", async () => {
+    const f = fixture(false);
+    for (let i = 0; i < 20; i++) expect((await f.send({ type: "diagnostics_run" })).ok).toBe(true);
+    const refused = await f.send({ type: "diagnostics_run" });
+    expect(refused).toMatchObject({ ok: false, error: "draft_limit", state: { signedIn: false } });
+    expect(refused.state.reports).toHaveLength(20);
+    expect(refused.state.reports.every((item) => item.status === "ready")).toBe(true);
+    expect(f.dependencies.probe).toHaveBeenCalledTimes(20);
+    const reportId = refused.state.reports[0]!.id;
+    expect((await f.send({ type: "diagnostics_delete", reportId })).ok).toBe(true);
+    expect((await f.send({ type: "diagnostics_run" })).ok).toBe(true);
+    expect(f.fetcher).not.toHaveBeenCalled();
   });
 
   it("leaves no delivery owner after an idle login, account switch and logout", async () => {
@@ -1218,6 +1233,216 @@ describe("diagnostic service automatic incident policy", () => {
 describe("diagnostic service worker restart and failed storage", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("OK DG113 restores a rejected batch from session storage before the first retry", async () => {
+    const f = fixture(false);
+    const first = await f.send({ type: "diagnostics_run" });
+    const write = f.storage.session.set.getMockImplementation()!;
+    f.storage.session.set.mockImplementation(async (values) => {
+      if (DIAGNOSTIC_DRAFTS_KEY in values) throw new Error("primary batch refused");
+      await write(values);
+    });
+    const second = await f.send({ type: "diagnostics_run" });
+    const third = await f.send({ type: "diagnostics_run" });
+    expect(second.ok && third.ok).toBe(true);
+    expect(third.state.reports.every((item) => !item.temporary)).toBe(true);
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toHaveLength(1);
+    expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toMatchObject([
+      { report: { report_id: second.reportId } },
+      { report: { report_id: third.reportId } },
+    ]);
+    expect(JSON.stringify(f.local)).not.toContain(second.reportId!);
+    f.setNow(NOW + 1000);
+    f.storage.session.set.mockImplementation(write);
+    const worker = f.restart();
+    await worker.initialize();
+    expect(worker.state().reports.map((item) => item.id)).toEqual([
+      first.reportId,
+      second.reportId,
+      third.reportId,
+    ]);
+    expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toBeNull();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toHaveLength(3);
+    expect(
+      (await sendTo(worker, { type: "diagnostics_report", reportId: second.reportId })).report
+        ?.report_id,
+    ).toBe(second.reportId);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("keeps a recovered draft with its owner and never restores it after confirmed deletion", async () => {
+    const f = fixture();
+    await f.service.initialize();
+    await f.settle();
+    f.storage.session.set.mockRejectedValueOnce(new Error("primary batch refused"));
+    const draft = await f.send({ type: "diagnostics_run" });
+    expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toHaveLength(1);
+    const recovery = structuredClone(f.session[DIAGNOSTIC_RECOVERY_KEY]);
+    f.setAccount(accountB);
+    const other = f.restart();
+    await other.initialize();
+    expect(other.state().reports).toEqual([]);
+    expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toBeNull();
+    f.setAccount(accountA);
+    // A duplicated or malformed recovery entry must not reintroduce a duplicate.
+    f.session[DIAGNOSTIC_RECOVERY_KEY] = [null, ...(recovery as unknown[]), { report: {} }];
+    const back = f.restart();
+    await back.initialize();
+    expect(back.state().reports.map((item) => item.id)).toEqual([draft.reportId]);
+    expect((await sendTo(back, { type: "diagnostics_delete", reportId: draft.reportId })).ok).toBe(
+      true,
+    );
+    const finalWorker = f.restart();
+    await finalWorker.initialize();
+    expect(finalWorker.state().reports).toEqual([]);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("retries an unconfirmed draft on read when both session writes had failed", async () => {
+    const f = fixture(false);
+    await f.service.initialize();
+    await f.settle();
+    f.storage.session.set
+      .mockRejectedValueOnce(new Error("primary"))
+      .mockRejectedValueOnce(new Error("recovery"));
+    const draft = await f.send({ type: "diagnostics_run" });
+    expect(draft.state.reports[0]?.temporary).toBe(true);
+    const view = await f.send({ type: "diagnostics_report", reportId: draft.reportId });
+    expect(view.report?.report_id).toBe(draft.reportId);
+    await f.settle();
+    expect(f.service.state().reports[0]?.temporary).toBeUndefined();
+    const worker = f.restart();
+    await worker.initialize();
+    expect(worker.state().reports.map((item) => item.id)).toEqual([draft.reportId]);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "marks only the unwritten draft as temporary until restart (retry: %s)",
+    async (retry) => {
+      const f = fixture(false);
+      const first = await f.send({ type: "diagnostics_run" });
+      expect(first.state.reports[0]).not.toHaveProperty("temporary");
+      const write = f.storage.session.set.getMockImplementation()!;
+      f.storage.session.set.mockRejectedValue(new Error("session unavailable"));
+      const second = await f.send({ type: "diagnostics_run" });
+      expect(second.ok).toBe(true);
+      const temporary = (state: DiagnosticUiState) =>
+        state.reports.filter((item) => item.temporary).map((item) => item.id);
+      expect(temporary(second.state)).toEqual([second.reportId]);
+      const viewed = await f.send({ type: "diagnostics_report", reportId: second.reportId });
+      expect(viewed.report?.report_id).toBe(second.reportId);
+      expect(viewed.state.reports.find((item) => item.id === second.reportId)).toMatchObject({
+        status: "ready",
+        temporary: true,
+      });
+      expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toHaveLength(1);
+      expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
+      await f.settle();
+      f.storage.session.set.mockImplementation(write);
+      if (retry) {
+        f.changes.length = 0;
+        f.setNow(NOW + 60_000);
+        await f.service.historyAlarm();
+        expect(f.changes.at(-1)?.reports).toHaveLength(2);
+        expect(temporary(f.changes.at(-1)!)).toEqual([]);
+        expect(temporary(f.service.state())).toEqual([]);
+      }
+      f.setNow(NOW + (retry ? 61_000 : 1_000));
+      const restarted = f.restart();
+      await restarted.initialize();
+      expect(restarted.state().reports.map((item) => item.id)).toEqual(
+        retry ? [first.reportId, second.reportId] : [first.reportId],
+      );
+      expect(temporary(restarted.state())).toEqual([]);
+      expect(f.fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it("OK DG101 une écriture antérieure ne confirme pas un nouveau brouillon temporaire", async () => {
+    const f = fixture(false);
+    await f.service.initialize();
+    await f.settle();
+    const started = deferred<undefined>();
+    const release = deferred<undefined>();
+    const write = f.storage.session.set.getMockImplementation()!;
+    f.storage.session.set
+      .mockImplementationOnce(async (value) => {
+        started.resolve(undefined);
+        await release.promise;
+        return write(value);
+      })
+      .mockRejectedValueOnce(new Error("new draft"))
+      .mockRejectedValueOnce(new Error("recovery copy"));
+    const earlier = f.service.startupNews("disconnected");
+    await started.promise;
+    const creating = f.send({ type: "diagnostics_run" });
+    await vi.waitFor(() => expect(f.service.state().reports).toMatchObject([{ temporary: true }]));
+    release.resolve(undefined);
+    await earlier;
+    expect(await creating).toMatchObject({
+      ok: true,
+      state: { reports: [{ status: "ready", temporary: true }] },
+    });
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toEqual([]);
+  });
+
+  it("does not revive a recovered draft deleted before the first restart", async () => {
+    const f = fixture(false);
+    await f.service.initialize();
+    await f.settle();
+    f.storage.session.set.mockRejectedValueOnce(new Error("primary"));
+    const draft = await f.send({ type: "diagnostics_run" });
+    expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toHaveLength(1);
+    expect((await f.send({ type: "diagnostics_delete", reportId: draft.reportId })).ok).toBe(true);
+    expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toBeNull();
+    const worker = f.restart();
+    await worker.initialize();
+    expect(worker.state().reports).toEqual([]);
+  });
+
+  it.each([false, true])(
+    "keeps the replacement for a sent draft at quota across restart (delayed receipts: %s)",
+    async (delayed) => {
+      const f = fixture();
+      const first = await f.send({ type: "diagnostics_run" });
+      for (let i = 1; i < 20; i++)
+        expect((await f.send({ type: "diagnostics_run" })).ok).toBe(true);
+      const write = f.storage.session.set.getMockImplementation()!;
+      f.storage.session.set.mockImplementation(async (values) => {
+        if (DIAGNOSTIC_DRAFTS_KEY in values) throw new Error("primary");
+        await write(values);
+      });
+      expect(
+        (
+          await f.send({
+            type: "diagnostics_send",
+            reportId: first.reportId,
+            consent: true,
+            noticeVersion: 1,
+          })
+        ).ok,
+      ).toBe(true);
+      await f.settle();
+      const replacement = await f.send({ type: "diagnostics_run" });
+      expect(replacement.ok).toBe(true);
+      expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toHaveLength(1);
+      f.storage.session.set.mockImplementation(write);
+      const worker = f.restart();
+      if (delayed) {
+        f.storage.local.get.mockRejectedValueOnce(new Error("receipts unavailable"));
+        await expect(worker.initialize()).rejects.toThrow();
+        expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toHaveLength(1);
+      }
+      await worker.initialize();
+      const ready = worker.state().reports.filter((item) => item.status === "ready");
+      expect(ready).toHaveLength(20);
+      expect(ready.map((x) => x.id)).toContain(replacement.reportId);
+      expect(ready.map((x) => x.id)).not.toContain(first.reportId);
+      expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toBeNull();
+      expect(f.fetcher).toHaveBeenCalledOnce();
+    },
+  );
+
   it("drops the previous owner's in-memory events even if a partial load never completed", async () => {
     const f = fixture();
     await f.service.initialize();
@@ -1254,7 +1479,10 @@ describe("diagnostic service worker restart and failed storage", () => {
     const read = f.storage.session.get.getMockImplementation()!;
     f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
     const second = await sendTo(restored, { type: "diagnostics_run" });
-    expect(second).toMatchObject({ ok: true, state: { reports: [{ canSend: false }] } });
+    expect(second).toMatchObject({
+      ok: true,
+      state: { reports: [{ canSend: false, temporary: true }] },
+    });
     expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toEqual(original);
     expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
     await restored.historyAlarm();
@@ -1265,6 +1493,7 @@ describe("diagnostic service worker restart and failed storage", () => {
       ],
     });
     expect(restored.state().reports).toMatchObject([{ id: second.reportId, canSend: true }]);
+    expect(restored.state().reports[0]).not.toHaveProperty("temporary");
     f.setAccount(accountA);
     const again = f.restart();
     expect(
@@ -1285,7 +1514,7 @@ describe("diagnostic service worker restart and failed storage", () => {
     expect(transient.ok).toBe(true);
     expect(await sendTo(restored, { type: "diagnostics_run" })).toMatchObject({
       ok: false,
-      error: "queue_full",
+      error: "draft_limit",
     });
     const again = f.restart();
     await again.initialize();
@@ -1307,10 +1536,11 @@ describe("diagnostic service worker restart and failed storage", () => {
     const viewed = await retrieve();
     expect(viewed).toMatchObject({ ok: true, report: { report_id: reportId } });
     expect(viewed.state.reports).toHaveLength(21);
+    expect(viewed.state.reports.filter((item) => item.temporary)).toMatchObject([{ id: reportId }]);
     expect(serializeDiagnosticReport(viewed.report)).toContain(reportId!);
     expect(await sendTo(restored, { type: "diagnostics_run" })).toMatchObject({
       ok: false,
-      error: "queue_full",
+      error: "draft_limit",
     });
     f.setAccount(accountB);
     restored.syncAccount(true);
@@ -1330,6 +1560,34 @@ describe("diagnostic service worker restart and failed storage", () => {
     expect(f.session[DIAGNOSTIC_DRAFTS_KEY]).toEqual(saved);
     expect(restored.state().reports).toHaveLength(20);
     expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("promotes an overflow draft only after the deletion freeing its slot succeeds", async () => {
+    const f = fixture(false);
+    const first = await f.send({ type: "diagnostics_run" });
+    for (let i = 1; i < 20; i++) expect((await f.send({ type: "diagnostics_run" })).ok).toBe(true);
+    const restored = f.restart();
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementationOnce(read).mockRejectedValueOnce(new Error("drafts"));
+    const transient = await sendTo(restored, { type: "diagnostics_run" });
+    await restored.initialize();
+    await f.settle(restored);
+    const remove = { type: "diagnostics_delete", reportId: first.reportId };
+    f.storage.session.set.mockRejectedValueOnce(new Error("deletion"));
+    expect((await sendTo(restored, remove)).ok).toBe(false);
+    expect(
+      restored
+        .state()
+        .reports.filter((r) => r.temporary)
+        .map((r) => r.id),
+    ).toEqual([transient.reportId]);
+    expect((await sendTo(restored, remove)).ok).toBe(true);
+    const next = f.restart();
+    await next.initialize();
+    const ids = next.state().reports.map((r) => r.id);
+    expect(ids).toHaveLength(20);
+    expect(ids).toContain(transient.reportId);
+    expect(ids).not.toContain(first.reportId);
   });
 
   it("keeps the byte budget on recovery even when the last export fits the count budget", async () => {
@@ -1408,6 +1666,9 @@ describe("diagnostic service worker restart and failed storage", () => {
     });
     expect(viewed.ok).toBe(true);
     expect(viewed.state.reports).toHaveLength(20);
+    expect(viewed.state.reports.filter((item) => item.temporary)).toMatchObject([
+      { id: transient.reportId },
+    ]);
     const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
     expect(bytes(drafts)).toBeLessThanOrEqual(1_048_576);
     expect(bytes([...drafts, { owner, report: viewed.report }])).toBeGreaterThan(1_048_576);
@@ -1913,7 +2174,7 @@ describe("DiagnosticService en usage depuis une page ou après redémarrage", ()
     expect(kept).toEqual(expect.arrayContaining([...others, replacement.reportId]));
     expect(await current.request({ type: "diagnostics_run" })).toMatchObject({
       ok: false,
-      error: "queue_full",
+      error: "draft_limit",
     });
     expect(f.fetcher).toHaveBeenCalledOnce();
   });

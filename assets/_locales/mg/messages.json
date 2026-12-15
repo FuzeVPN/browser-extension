@@ -471,7 +471,7 @@
     "message": "Tsy misy tranonkala maningana. Ampio fotsiny ireo tranonkala tianao hampiasaina tsy misy VPN."
   },
   "siteExclusionsCount": {
-    "message": "Tranonkala $1 / 100"
+    "message": "Tranonkala $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Sehatra sy zana-tsehatra"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Hiova ho endrika mazava"
+  },
+  "subscriptionUnavailable": {
+    "message": "Tsy hita ny satan’ny famandrihana"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Tatitra vonjimaika ity. Aondrano izao."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Feno ny isan’ny volavolan-tatitra azo tehirizina."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Feno ny isan’ny volavolan-tatitra azo tehirizina. Fafao ny tatitra iray eo an-toerana."
+  },
+  "diagnosticsReadError": {
+    "message": "Tsy voavaky ity tatitra ity. Andramo indray."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Andrana manaraka amin’ny $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Vonjimaika"
   }
 }

@@ -471,7 +471,7 @@
     "message": "제외된 사이트가 없습니다. VPN 없이 사용하고 싶은 사이트만 추가하세요."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 사이트 100개"
+    "message": "$1 / 사이트 $2개"
   },
   "siteExclusionScopeSubdomains": {
     "message": "도메인 및 하위 도메인"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "라이트 테마로 전환"
+  },
+  "subscriptionUnavailable": {
+    "message": "구독 상태를 확인할 수 없습니다"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "임시 보고서입니다. 지금 내보내세요."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "임시 저장 한도에 도달했습니다."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "임시 저장 한도에 도달했습니다. 기기에 저장된 보고서 하나를 삭제하세요."
+  },
+  "diagnosticsReadError": {
+    "message": "이 보고서를 읽을 수 없습니다. 다시 시도하세요."
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1에 다시 시도합니다."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "임시"
   }
 }

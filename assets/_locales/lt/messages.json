@@ -471,7 +471,7 @@
     "message": "Neįtrauktų svetainių nėra. Pridėkite tik tas svetaines, kurias norite naudoti be VPN."
   },
   "siteExclusionsCount": {
-    "message": "Svetainės: $1 / 100"
+    "message": "Svetainės: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domenas ir subdomenai"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Perjungti į šviesią temą"
+  },
+  "subscriptionUnavailable": {
+    "message": "Prenumeratos būsena nepasiekiama"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Laikina ataskaita. Eksportuokite ją dabar."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Pasiektas juodraščių limitas."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Pasiektas juodraščių limitas. Ištrinkite vietinę ataskaitą."
+  },
+  "diagnosticsReadError": {
+    "message": "Nepavyko perskaityti šios ataskaitos. Bandykite dar kartą."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Kitas bandymas numatytas $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Laikina"
   }
 }

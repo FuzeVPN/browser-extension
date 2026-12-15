@@ -3,7 +3,11 @@
 import { extensionApi } from "@platform/bridge";
 import { DiagnosticConnection, diagnosticErrorKey } from "./client";
 import { DiagnosticLanguageLoader } from "./language-loader";
-import type { DiagnosticRequest, DiagnosticReportSummary } from "../../core/shared/diagnostics-ui";
+import type {
+  DiagnosticRequest,
+  DiagnosticReportSummary,
+  DiagnosticUiError,
+} from "../../core/shared/diagnostics-ui";
 import {
   parseDiagnosticReport,
   serializeDiagnosticReport,
@@ -113,7 +117,7 @@ window.addEventListener("pagehide", () => {
   for (const url of urls) URL.revokeObjectURL(url);
   urls.clear();
 });
-document.addEventListener("visibilitychange", schedulePoll);
+document.addEventListener("visibilitychange", () => schedulePoll(true));
 
 languageLoader.request(language);
 render();
@@ -301,20 +305,33 @@ async function command(request: DiagnosticRequest): Promise<void> {
   }
 }
 
-function schedulePoll(): void {
+function schedulePoll(visibilityChanged = false): void {
   clearTimeout(poll);
-  if (!client.available || document.visibilityState !== "visible" || busy) return;
-  if (
-    client.state?.preparing ||
-    client.state?.reports.some((item) => ["pending", "sending"].includes(item.status))
-  ) {
-    poll = setTimeout(() => {
-      void client.refresh({ type: "diagnostics_state" }).then(schedulePoll);
-    }, 5_000);
+  const state = client.state;
+  if (!client.available || !state || document.visibilityState !== "visible" || busy) return;
+  // Broadcasts remain authoritative. Keep a bounded fallback for a missed update,
+  // using the earliest retry across all reports, not just the selected one.
+  const active = 5_000;
+  const fallback = 5 * 60_000;
+  const now = Date.now();
+  let delay = state.preparing ? active : Infinity;
+  for (const item of state.reports) {
+    if (item.status === "sending") delay = active;
+    if (item.status === "pending") {
+      const wait = item.nextAttemptAt === null ? active : item.nextAttemptAt - now;
+      delay = Math.min(delay, fallback, Math.max(active, wait));
+    }
   }
+  if (!Number.isFinite(delay)) return;
+  poll = setTimeout(
+    () => {
+      void client.refresh({ type: "diagnostics_state" }).then(() => schedulePoll());
+    },
+    visibilityChanged ? 0 : delay,
+  );
 }
 
-function date(value: string): string {
+function date(value: string | number): string {
   return new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(
     new Date(value),
   );
@@ -334,6 +351,18 @@ function render(): void {
   });
   const state = client.state;
   const unavailable = !client.available;
+  const exportable = !unavailable && content !== null;
+  const errorKey = (error: DiagnosticUiError, forSelectedReport = false) => {
+    // The session quota can be used up by drafts that belong to other accounts.
+    if (error === "draft_limit" && !state?.reports.some((item) => item.status === "ready"))
+      return "diagnosticsDraftLimitReached";
+    const key = diagnosticErrorKey(error);
+    if (key !== "diagnosticsContentUnavailable") return key;
+    if (contentFailure) return null;
+    // A command may have failed for a different report before selection changed.
+    if (!forSelectedReport) return "diagnosticsFailure";
+    return exportable ? key : "diagnosticsReadError";
+  };
   const historyCount = (state?.historyCount ?? 0) + (state?.connectionHistoryCount ?? 0);
   // A worker which answered "unavailable" refused a command: it is not a dead worker,
   // and reloading the extension would not help.
@@ -345,7 +374,7 @@ function render(): void {
       : client.error
         ? client.error === "unavailable" && !workerLost
           ? "diagnosticsFailure"
-          : diagnosticErrorKey(client.error)
+          : errorKey(client.error)
         : settingUnknown || state?.historyClearPending || state?.draftsUnavailable
           ? "diagnosticsFailure"
           : null;
@@ -374,7 +403,9 @@ function render(): void {
     elements.auto.setAttribute("aria-describedby", description);
   setText(
     element("historyCount"),
-    state ? message("diagnosticsHistoryCount", [String(historyCount)]) : "",
+    state
+      ? message("diagnosticsHistoryCount", [new Intl.NumberFormat(language).format(historyCount)])
+      : "",
   );
   element("preparing").hidden = state?.preparing !== true;
   const reports = state?.reports ?? [];
@@ -399,7 +430,7 @@ function render(): void {
       message("diagnosticsReportLabel", [
         message(item.type === "full" ? "diagnosticsTypeFull" : "diagnosticsTypeSimple"),
         date(item.createdAt),
-        message(`diagnosticsStatus_${item.status}`),
+        message(item.temporary ? "diagnosticsTemporaryLabel" : `diagnosticsStatus_${item.status}`),
       ]),
   );
   const options = elements.select.options;
@@ -418,30 +449,36 @@ function render(): void {
   const summary = selected();
   element("reportView").hidden = !summary;
   const status = element("reportStatus");
-  const statusValue = summary?.status ?? "";
+  const statusValue = summary?.temporary ? "temporary" : (summary?.status ?? "");
   if (status.dataset.status !== statusValue) status.dataset.status = statusValue;
-  setText(
-    status,
-    summary
-      ? message(`diagnosticsStatus_${summary.status}`) +
-          (summary.status === "received" && summary.receipt
-            ? ` · ${message("diagnosticsReceivedAt", [date(summary.receipt.received_at)])}`
-            : "")
-      : "",
-  );
-  element("reportFailure").hidden = !summary?.error;
-  setText(
-    element("reportFailure"),
-    summary?.error ? message(diagnosticErrorKey(summary.error)) : "",
-  );
+  let statusText = "";
+  if (summary?.temporary) {
+    if (exportable) statusText = message("diagnosticsStatusTemporary");
+  } else if (summary) {
+    statusText = message(`diagnosticsStatus_${summary.status}`);
+    if (summary.status === "received" && summary.receipt)
+      statusText += ` · ${message("diagnosticsReceivedAt", [date(summary.receipt.received_at)])}`;
+    else if (
+      summary.status === "pending" &&
+      summary.nextAttemptAt !== null &&
+      summary.nextAttemptAt > Date.now()
+    )
+      statusText += ` · ${message("diagnosticsRetryAt", [date(summary.nextAttemptAt)])}`;
+  }
+  status.hidden = !statusText;
+  setText(status, statusText);
+  const failure =
+    summary?.error && !(summary.status === "pending" && summary.error === "delivery_failed")
+      ? errorKey(summary.error, true)
+      : null;
+  const failureNode = element("reportFailure");
+  failureNode.hidden = !failure;
+  setText(failureNode, failure ? message(failure) : "");
   element("reportContentError").hidden = !contentFailure;
   const retryReport = element<HTMLButtonElement>("retryReportButton");
   retryReport.hidden = !contentFailure || unavailable;
   retryReport.disabled = unavailable || busy;
-  setText(
-    element("reportContentError"),
-    contentFailure ? message("diagnosticsContentUnavailable") : "",
-  );
+  setText(element("reportContentError"), contentFailure ? message("diagnosticsReadError") : "");
   setText(
     element("reportSummary"),
     content
@@ -476,7 +513,7 @@ function render(): void {
   );
   element("jsonDetails").hidden = content === null;
   setText(element("reportJson"), content ? JSON.stringify(content, null, 2) : "");
-  elements.export.disabled = unavailable || content === null;
+  elements.export.disabled = !exportable;
   elements.delete.disabled = unavailable || busy || !summary;
   const canSend =
     !unavailable &&

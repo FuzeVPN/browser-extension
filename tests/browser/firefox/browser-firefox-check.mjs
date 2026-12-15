@@ -1374,15 +1374,26 @@ async function verifyDeviceRecovery(protectedUrl) {
   assert.equal(quota.snapshot.nextRetryAt, null);
   assert.equal(received.sessionAttempts.length, previousAttempts + 1);
   assert.equal(received.deviceEnrollments.length, previousEnrollments + 1);
+  const french = JSON.parse(await readFile(join(dist, "_locales", "fr", "messages.json"), "utf8"));
   const banner = await waitFor(
     () =>
       driver.executeScript(
-        "return {text:document.querySelector('#errorMessage').textContent,visible:document.querySelector('#errorManageDevicesButton').getClientRects().length>0}",
+        `const action = document.querySelector('#errorManageDevicesButton');
+         return {
+           text: document.querySelector('#errorMessage').textContent,
+           visible: action.getClientRects().length > 0,
+           label: action.textContent.trim(),
+           enabled: !action.disabled
+         };`,
       ),
-    (value) => value.visible && value.text.includes("liste des appareils est complète"),
+    (value) =>
+      value.visible && value.enabled && value.text === french.error_device_revoked_limit.message,
     "Contextual removed-device quota message and list action",
   );
-  assert(banner.text.includes("Liste des appareils"));
+  assert.equal(banner.label, french.manageDevices.message);
+  assert.equal(banner.label, "Gérer les appareils");
+  assert(banner.text.includes(`« ${banner.label} »`));
+  assert(banner.text.includes("limite d’appareils"));
   await click("#errorManageDevicesButton");
   await waitFor(
     deviceUi,

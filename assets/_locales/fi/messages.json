@@ -471,7 +471,7 @@
     "message": "Ei poissuljettuja sivustoja. Lisää vain sivustot, joita haluat käyttää ilman VPN:ää."
   },
   "siteExclusionsCount": {
-    "message": "Sivustot: $1 / 100"
+    "message": "Sivustot: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Verkkotunnus ja aliverkkotunnukset"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Vaihda vaaleaan teemaan"
+  },
+  "subscriptionUnavailable": {
+    "message": "Tilauksen tila ei ole saatavilla"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Tilapäinen raportti. Vie se nyt."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Luonnosten enimmäismäärä on saavutettu."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Luonnosten enimmäismäärä on saavutettu. Poista paikallinen raportti."
+  },
+  "diagnosticsReadError": {
+    "message": "Tätä raporttia ei voitu lukea. Yritä uudelleen."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Seuraava yritys on $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Tilapäinen"
   }
 }

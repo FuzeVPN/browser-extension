@@ -471,7 +471,7 @@
     "message": "Kò sí ojú-òpó tí a yọ sílẹ̀. Fi kìkì àwọn ojú-òpó tí o fẹ́ lò láìsí VPN kún un."
   },
   "siteExclusionsCount": {
-    "message": "Ojú-òpó $1 / 100"
+    "message": "Ojú-òpó $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Dòméènì àti àwọn dòméènì abẹ́"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Yí padà sí àkòrí ìmọ́lẹ̀"
+  },
+  "subscriptionUnavailable": {
+    "message": "Ìpo àsansílẹ̀ kò sí ní àkókò yìí"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Ìjábọ̀ ìgbà díẹ̀ ni èyí. Gbé e jáde nísinsìnyí."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "O ti dé ààlà iye àkọpamọ́."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "O ti dé ààlà iye àkọpamọ́. Pa ìjábọ̀ kan lórí ẹ̀rọ rẹ́."
+  },
+  "diagnosticsReadError": {
+    "message": "Kò ṣeé ka ìjábọ̀ yìí. Tún gbìyànjú."
+  },
+  "diagnosticsRetryAt": {
+    "message": "A ó tún gbìyànjú ní $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Fún ìgbà díẹ̀"
   }
 }

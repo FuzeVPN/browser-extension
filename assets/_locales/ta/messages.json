@@ -471,7 +471,7 @@
     "message": "விலக்கப்பட்ட தளங்கள் எதுவுமில்லை. VPN இல்லாமல் பயன்படுத்த விரும்பும் தளங்களை மட்டும் சேர்க்கவும்."
   },
   "siteExclusionsCount": {
-    "message": "தளங்கள்: $1 / 100"
+    "message": "தளங்கள்: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "டொமைனும் துணை டொமைன்களும்"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "லைட் தீமுக்கு மாறு"
+  },
+  "subscriptionUnavailable": {
+    "message": "சந்தா நிலை கிடைக்கவில்லை"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "இது தற்காலிக அறிக்கை. இப்போதே ஏற்றுமதி செய்யவும்."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "வரைவுகளின் வரம்பை எட்டிவிட்டீர்கள்."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "வரைவுகளின் வரம்பை எட்டிவிட்டீர்கள். சாதனத்தில் உள்ள ஓர் அறிக்கையை நீக்கவும்."
+  },
+  "diagnosticsReadError": {
+    "message": "இந்த அறிக்கையைப் படிக்க முடியவில்லை. மீண்டும் முயலவும்."
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1 அன்று மீண்டும் முயற்சி செய்யப்படும்."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "தற்காலிகம்"
   }
 }

@@ -78,7 +78,7 @@ describe("extension message validation", () => {
         isExtensionRequest({ type: "set_location_favorite", locationId: "fr", favorite }),
       ).toBe(false);
     }
-    for (const locationId of [undefined, null, false, "", "a".repeat(201)]) {
+    for (const locationId of [undefined, null, false, "", " ", "a".repeat(257)]) {
       expect(
         isExtensionRequest({ type: "set_location_favorite", locationId, favorite: true }),
       ).toBe(false);

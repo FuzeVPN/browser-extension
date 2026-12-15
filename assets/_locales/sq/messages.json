@@ -471,7 +471,7 @@
     "message": "Asnjë sajt i përjashtuar. Shtoni vetëm sajtet që doni t’i përdorni pa VPN."
   },
   "siteExclusionsCount": {
-    "message": "Sajte: $1 / 100"
+    "message": "Sajte: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domeni dhe nëndomenet"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Kalo te tema e çelët"
+  },
+  "subscriptionUnavailable": {
+    "message": "Statusi i abonimit nuk është i disponueshëm"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Raport i përkohshëm. Eksportojeni tani."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Është arritur kufiri i drafteve."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Është arritur kufiri i drafteve. Fshini një raport lokal."
+  },
+  "diagnosticsReadError": {
+    "message": "Ky raport nuk mund të lexohej. Provoni përsëri."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Përpjekja tjetër më $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "I përkohshëm"
   }
 }

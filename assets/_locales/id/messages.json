@@ -471,7 +471,7 @@
     "message": "Tidak ada situs yang dikecualikan. Tambahkan hanya situs yang ingin Anda gunakan tanpa VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 situs"
+    "message": "$1 / $2 situs"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domain dan subdomain"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Beralih ke tema terang"
+  },
+  "subscriptionUnavailable": {
+    "message": "Status langganan tidak tersedia"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Laporan sementara. Ekspor sekarang."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Batas draf tercapai."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Batas draf tercapai. Hapus satu laporan lokal."
+  },
+  "diagnosticsReadError": {
+    "message": "Laporan ini tidak dapat dibaca. Coba lagi."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Percobaan berikutnya pada $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Sementara"
   }
 }

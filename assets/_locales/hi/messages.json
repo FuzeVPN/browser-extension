@@ -471,7 +471,7 @@
     "message": "कोई बहिष्कृत साइटें नहीं. केवल वही साइटें जोड़ें जिन्हें आप वीपीएन के बिना उपयोग करना चाहते हैं।"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 साइटें"
+    "message": "$1 / $2 साइटें"
   },
   "siteExclusionScopeSubdomains": {
     "message": "डोमेन और उपडोमेन"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "हल्की थीम पर जाएँ"
+  },
+  "subscriptionUnavailable": {
+    "message": "सदस्यता की स्थिति उपलब्ध नहीं है"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "यह अस्थायी रिपोर्ट है। इसे अभी निर्यात करें।"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "ड्राफ़्ट की सीमा पूरी हो गई है।"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "ड्राफ़्ट की सीमा पूरी हो गई है। कोई स्थानीय रिपोर्ट हटाएँ।"
+  },
+  "diagnosticsReadError": {
+    "message": "यह रिपोर्ट पढ़ी नहीं जा सकी। फिर से प्रयास करें।"
+  },
+  "diagnosticsRetryAt": {
+    "message": "अगला प्रयास $1 को होगा।"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "अस्थायी"
   }
 }

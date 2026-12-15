@@ -471,7 +471,7 @@
     "message": "మినహాయించిన సైట్‌లు ఏవీ లేవు. VPN లేకుండా ఉపయోగించాలనుకునే సైట్‌లను మాత్రమే జోడించండి."
   },
   "siteExclusionsCount": {
-    "message": "సైట్‌లు: $1 / 100"
+    "message": "సైట్‌లు: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "డొమైన్, సబ్‌డొమైన్‌లు"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "లైట్ థీమ్‌కు మారండి"
+  },
+  "subscriptionUnavailable": {
+    "message": "సబ్‌స్క్రిప్షన్ స్థితి అందుబాటులో లేదు"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "ఇది తాత్కాలిక రిపోర్ట్. ఇప్పుడే ఎక్స్‌పోర్ట్ చేయండి."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "డ్రాఫ్ట్‌ల పరిమితిని చేరుకున్నారు."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "డ్రాఫ్ట్‌ల పరిమితిని చేరుకున్నారు. ఒక లోకల్ రిపోర్ట్‌ను తొలగించండి."
+  },
+  "diagnosticsReadError": {
+    "message": "ఈ రిపోర్ట్‌ను చదవలేకపోయాము. మళ్లీ ప్రయత్నించండి."
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1న మళ్లీ ప్రయత్నిస్తాము."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "తాత్కాలికం"
   }
 }

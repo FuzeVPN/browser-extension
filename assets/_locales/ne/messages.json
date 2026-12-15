@@ -471,7 +471,7 @@
     "message": "कुनै बहिष्कृत साइट छैन। VPN बिना प्रयोग गर्न चाहेका साइटहरू मात्र थप्नुहोस्।"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 साइट"
+    "message": "$1 / $2 साइट"
   },
   "siteExclusionScopeSubdomains": {
     "message": "डोमेन र सबडोमेनहरू"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "उज्यालो थिममा बदल्नुहोस्"
+  },
+  "subscriptionUnavailable": {
+    "message": "सदस्यताको स्थिति उपलब्ध छैन"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "यो अस्थायी रिपोर्ट हो। यसलाई अहिले नै निर्यात गर्नुहोस्।"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "मस्यौदाको सीमा पुगेको छ।"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "मस्यौदाको सीमा पुगेको छ। एउटा स्थानीय रिपोर्ट मेटाउनुहोस्।"
+  },
+  "diagnosticsReadError": {
+    "message": "यो रिपोर्ट पढ्न सकिएन। फेरि प्रयास गर्नुहोस्।"
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1 मा फेरि प्रयास गरिनेछ।"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "अस्थायी"
   }
 }

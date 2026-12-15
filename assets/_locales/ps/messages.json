@@ -471,7 +471,7 @@
     "message": "هېڅ استثنا شوی سایټ نشته. یوازې هغه سایټونه اضافه کړئ چې غواړئ پرته له VPN یې وکاروئ."
   },
   "siteExclusionsCount": {
-    "message": "سایټونه: $1 / 100"
+    "message": "سایټونه: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ډومېن او فرعي ډومېنونه"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "روښانه بڼې ته واوړئ"
+  },
+  "subscriptionUnavailable": {
+    "message": "د ګډون حالت نه دی معلوم"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "دا لنډمهالی راپور دی. همدا اوس یې صادر کړئ."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "د مسودو شمېر ټاکلي حد ته رسېدلی."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "د مسودو شمېر ټاکلي حد ته رسېدلی. یو محلي راپور ړنګ کړئ."
+  },
+  "diagnosticsReadError": {
+    "message": "دا راپور ونه لوستل شو. بیا هڅه وکړئ."
+  },
+  "diagnosticsRetryAt": {
+    "message": "بله هڅه په $1 کېږي."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "لنډمهالی"
   }
 }

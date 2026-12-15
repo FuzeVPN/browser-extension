@@ -20,6 +20,7 @@ export type DiagnosticUiError =
   | "consent_required"
   | "data_collection_required"
   | "not_found"
+  | "draft_limit"
   | "queue_full"
   | "invalid_report"
   | "delivery_failed"
@@ -40,6 +41,8 @@ export interface DiagnosticReportSummary {
   type: "simple" | "full";
   createdAt: string;
   status: DiagnosticDeliveryStatus;
+  /** A ready draft that the current worker can export, pending confirmation by session storage. */
+  temporary?: true;
   attempts: number;
   nextAttemptAt: number | null;
   canSend: boolean;

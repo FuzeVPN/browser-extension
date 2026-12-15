@@ -36,8 +36,17 @@ jobs:
         run: npm run audit:publication
       - name: Check release inventory against the Git index
         run: node scripts/release-inputs.mjs --check
-      - name: Validate and build Chrome, Edge and Firefox
+      - name: Validate acceptance tests and build Chrome, Edge and Firefox
+        id: validation
         run: npm run validate
+      - name: Save the unit and acceptance summary
+        if: ${{ !cancelled() && steps.validation.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzevpn-unit-${{ github.sha }}
+          path: audit/local/unit-tests/*-all/run.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify the native suite inputs without launching browsers
         run: node scripts/validate-browser.mjs --verify-only
       - name: Audit development dependencies

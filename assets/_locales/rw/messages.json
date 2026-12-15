@@ -471,7 +471,7 @@
     "message": "Nta mbuga zisonewe. Ongeraho gusa imbuga ushaka gukoresha udakoresheje VPN."
   },
   "siteExclusionsCount": {
-    "message": "Imbuga: $1 / 100"
+    "message": "Imbuga: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domeni n'iziyishamikiyeho"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Hindukira ku nsanganyamatsiko y'urumuri"
+  },
+  "subscriptionUnavailable": {
+    "message": "Imiterere y’ifatabuguzi ntiboneka"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Iyi raporo ni iy’igihe gito. Yohereze hanze nonaha."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Wageze ku mubare ntarengwa w’inyandiko z’agateganyo."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Wageze ku mubare ntarengwa w’inyandiko z’agateganyo. Siba raporo imwe ibitswe hano."
+  },
+  "diagnosticsReadError": {
+    "message": "Iyi raporo ntiyashoboye gusomwa. Ongera ugerageze."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Hazongera kugeragezwa ku wa $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "By’agateganyo"
   }
 }

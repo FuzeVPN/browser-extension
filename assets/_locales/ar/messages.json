@@ -471,7 +471,7 @@
     "message": "لا توجد مواقع مستبعدة. أضف فقط المواقع التي تريد استخدامها بدون VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 موقع"
+    "message": "$1 / $2 موقع"
   },
   "siteExclusionScopeSubdomains": {
     "message": "المجال والمجالات الفرعية"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "التبديل إلى المظهر الفاتح"
+  },
+  "subscriptionUnavailable": {
+    "message": "حالة الاشتراك غير متاحة"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "تقرير مؤقت. صدّره الآن."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "بلغت الحد الأقصى للمسودات."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "بلغت الحد الأقصى للمسودات. احذف تقريرًا محليًا."
+  },
+  "diagnosticsReadError": {
+    "message": "تعذّرت قراءة هذا التقرير. أعد المحاولة."
+  },
+  "diagnosticsRetryAt": {
+    "message": "المحاولة التالية في $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "مؤقت"
   }
 }

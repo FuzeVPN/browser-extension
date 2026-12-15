@@ -471,7 +471,7 @@
     "message": "Välistatud saite pole. Lisa ainult saidid, mida soovid kasutada ilma VPN-ita."
   },
   "siteExclusionsCount": {
-    "message": "Saidid: $1 / 100"
+    "message": "Saidid: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domeen ja alamdomeenid"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Lülitu heledale teemale"
+  },
+  "subscriptionUnavailable": {
+    "message": "Tellimuse olek pole saadaval"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Ajutine aruanne. Ekspordi see kohe."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Mustandite ülempiir on saavutatud."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Mustandite ülempiir on saavutatud. Kustuta mõni kohalik aruanne."
+  },
+  "diagnosticsReadError": {
+    "message": "Seda aruannet ei saanud lugeda. Proovi uuesti."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Järgmine katse toimub $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Ajutine"
   }
 }
