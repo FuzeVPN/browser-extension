@@ -36,10 +36,7 @@ export async function inventory(directory) {
   return result;
 }
 
-export async function verifyDist(target) {
-  readPublicSources();
-  const directory = distributionDirectory(target);
-  const before = canonical(sourceHashes());
+async function reconstruct(target, directory) {
   const manifest = await manifestFor(target);
   const { module: configuration } = await runnerImport(resolve(projectRoot, "vite.config.ts"));
   const result = await build({
@@ -64,6 +61,14 @@ export async function verifyDist(target) {
       expected[output.fileName] = digest(output.type === "chunk" ? output.code : output.source);
     }
   }
+  return { manifest, expected };
+}
+
+export async function verifyDist(target) {
+  readPublicSources();
+  const directory = distributionDirectory(target);
+  const before = canonical(sourceHashes());
+  const { manifest, expected } = await reconstruct(target, directory);
   const actual = await inventory(directory);
   readPublicTree(directory);
   const differences = [...new Set([...Object.keys(expected), ...Object.keys(actual)])].filter(
@@ -80,9 +85,24 @@ export async function verifyDist(target) {
   };
 }
 
-export async function verifyChromiumParity() {
-  const chrome = await inventory(distributionDirectory("chrome"));
-  const edge = await inventory(distributionDirectory("edge"));
+async function parityInventory(target, optionalPeer) {
+  const directory = distributionDirectory(target);
+  if (target === optionalPeer) {
+    // Only the absence of the entire peer permits reconstruction. A partial
+    // or unreadable distribution must fail the same checks as a complete one.
+    try {
+      await lstat(directory);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return (await reconstruct(target, directory)).expected;
+    }
+  }
+  return inventory(directory);
+}
+
+export async function verifyChromiumParity({ optionalPeer } = {}) {
+  const chrome = await parityInventory("chrome", optionalPeer);
+  const edge = await parityInventory("edge", optionalPeer);
   delete chrome["manifest.json"];
   delete edge["manifest.json"];
   if (canonical(chrome) !== canonical(edge))

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { requiresAccountContext } from "../../src/core/shared/messages";
-import { setContent, setText } from "../../src/ui/popup/dom";
+import { MAX_SITE_EXCLUSIONS } from "../../src/core/shared/site-exclusions";
+import { formatCount, setContent, setText } from "../../src/ui/popup/dom";
 import { awaitPopupReply, PopupReplyTimeout } from "../../src/ui/popup/reply";
 
 /**
@@ -23,6 +24,8 @@ export const popupDom = {
   performance: { now: () => globalThis.performance.now() },
   locationDialogEpoch: 0,
   queueMicrotask,
+  MAX_SITE_EXCLUSIONS,
+  formatCount,
   setText,
   setContent,
   // Suites with no settings panel omit its reset. The communication suite loads the

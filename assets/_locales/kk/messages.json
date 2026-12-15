@@ -471,7 +471,7 @@
     "message": "Ерекшелік сайттары жоқ. Тек VPN-сіз пайдаланғыңыз келетін сайттарды қосыңыз."
   },
   "siteExclusionsCount": {
-    "message": "Сайттар: $1 / 100"
+    "message": "Сайттар: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Домен және ішкі домендер"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Ашық тақырыпқа ауысу"
+  },
+  "subscriptionUnavailable": {
+    "message": "Жазылым күйі қолжетімсіз"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Бұл уақытша есеп. Оны қазір экспорттаңыз."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Есеп жобаларының саны шегіне жетті."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Есеп жобаларының саны шегіне жетті. Бір жергілікті есепті жойыңыз."
+  },
+  "diagnosticsReadError": {
+    "message": "Бұл есепті оқу мүмкін болмады. Қайталап көріңіз."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Келесі әрекет $1 уақытында жасалады."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Уақытша"
   }
 }

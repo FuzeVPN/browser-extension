@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.8**.
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.10**.
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -17,6 +17,16 @@ Authentication opens the FuzeVPN client at **https://app.fuzevpn.com/extension/c
 Chrome and Edge use the same compiled files except `manifest.json`. Their public manifest keys are distinct. Firefox retains its native background, proxy, authentication and Mozilla consent integration.
 
 See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
+
+## What changed in 1.1.10
+
+- **Diagnostic recovery.** If the browser rejects a batch, FuzeVPN tries to save just the missing drafts in a separate session entry before returning. A restarted background worker restores them. If both writes fail, export any report marked temporary while it is still available.
+
+## What changed in 1.1.9
+
+- **Diagnostics.** A report that could only be kept in memory is marked temporary. Export it while it is available. The page distinguishes a full draft store from an upload queue, offers a retry when it cannot read a report and shows when an upload will be attempted again.
+- **Locations.** Search accepts the full displayed name of a server, including its number. A missing catalogue no longer offers removal of unidentified favourites while it loads or after a failed read. The focused star stays in view after sorting.
+- **Account and accessibility.** Missing subscription data has a separate status. The selected location filter has a visible marker in forced colours. Automatic language selection respects an explicit Chinese script preference.
 
 ## What changed in 1.1.8
 
@@ -48,8 +58,8 @@ Validation builds all three distributions under `dist/chrome`, `dist/edge` and
 `dist/firefox`. To build without running checks, use `npm run build`. Individual
 targets are available as `build:chrome`, `build:edge` and `build:firefox`.
 
-Run `npm run validate:tests` without a filter to check that each registered
-acceptance test passes exactly once. The [release checks](docs/TESTING.md#release-blockers)
+Validation includes an unfiltered `npm run validate:tests` run to check that each
+registered acceptance test passes exactly once. The [release checks](docs/TESTING.md#release-blockers)
 also require a clean candidate commit and a complete native run on all three browsers.
 
 Normal builds use the included graphics and a single lockfile. They do not need

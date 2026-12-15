@@ -471,7 +471,7 @@
     "message": "Δεν υπάρχουν αποκλεισμένοι ιστότοποι. Προσθέστε μόνο τοποθεσίες που θέλετε να χρησιμοποιήσετε χωρίς το VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 ιστότοποι"
+    "message": "$1 / $2 ιστότοποι"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Τομέας και υποτομείς"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Μετάβαση σε ανοιχτό θέμα"
+  },
+  "subscriptionUnavailable": {
+    "message": "Η κατάσταση της συνδρομής δεν είναι διαθέσιμη"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Προσωρινή αναφορά. Κάντε εξαγωγή τώρα."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Συμπληρώθηκε το όριο προσχεδίων."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Συμπληρώθηκε το όριο προσχεδίων. Διαγράψτε μια τοπική αναφορά."
+  },
+  "diagnosticsReadError": {
+    "message": "Δεν ήταν δυνατή η ανάγνωση αυτής της αναφοράς. Δοκιμάστε ξανά."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Επόμενη προσπάθεια στις $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Προσωρινή"
   }
 }

@@ -471,7 +471,7 @@
     "message": "કોઈ બાકાત સાઇટ નથી. ફક્ત એવી સાઇટ ઉમેરો જેનો તમે VPN વિના ઉપયોગ કરવા માગો છો."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 સાઇટ"
+    "message": "$1 / $2 સાઇટ"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ડોમેન અને સબડોમેન"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "લાઇટ થીમ પર સ્વિચ કરો"
+  },
+  "subscriptionUnavailable": {
+    "message": "સબ્સ્ક્રિપ્શનની સ્થિતિ ઉપલબ્ધ નથી"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "આ કામચલાઉ રિપોર્ટ છે. તેને હમણાં જ એક્સપોર્ટ કરો."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "ડ્રાફ્ટની મર્યાદા પૂરી થઈ ગઈ છે."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "ડ્રાફ્ટની મર્યાદા પૂરી થઈ ગઈ છે. એક સ્થાનિક રિપોર્ટ ડિલીટ કરો."
+  },
+  "diagnosticsReadError": {
+    "message": "આ રિપોર્ટ વાંચી શકાયો નથી. ફરી પ્રયાસ કરો."
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1ના રોજ ફરી પ્રયાસ કરવામાં આવશે."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "કામચલાઉ"
   }
 }

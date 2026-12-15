@@ -24,3 +24,19 @@ export function focusNeighbour(
       .find((key) => remaining.has(key)) ?? null
   );
 }
+
+type VerticalBounds = Pick<DOMRect, "top" | "bottom">;
+
+/** Scroll to the nearest visible edge only if a list change moved the focused row.
+ * A refresh must not undo the user's own scrolling when the row stayed in place. */
+export function focusScrollOffset(
+  before: VerticalBounds,
+  after: VerticalBounds,
+  visible: VerticalBounds,
+): number {
+  if (before.top === after.top && before.bottom === after.bottom) return 0;
+  if (after.top < visible.top && after.bottom < visible.bottom) return after.top - visible.top;
+  if (after.bottom > visible.bottom && after.top > visible.top)
+    return after.bottom - visible.bottom;
+  return 0;
+}

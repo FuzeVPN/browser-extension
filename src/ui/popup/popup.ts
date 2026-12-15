@@ -34,12 +34,16 @@ import { displayedLocation, locationDisplayNames, missingLocationMessage } from 
 import { matchesLocationSearch, normalizeLocationSearch } from "./location-search";
 import { countryFlagPath } from "../../core/shared/country-flags";
 import { NETWORK_OBSERVATION_POLL_MS, networkRouteKey } from "../../core/shared/network";
-import { normalizeSiteExclusion, type SiteExclusion } from "../../core/shared/site-exclusions";
+import {
+  MAX_SITE_EXCLUSIONS,
+  normalizeSiteExclusion,
+  type SiteExclusion,
+} from "../../core/shared/site-exclusions";
 import { PopupSnapshotOrder, popupSnapshot, type PopupSnapshot } from "./snapshot";
 import { awaitPopupReply, PopupReplyTimeout } from "./reply";
 import { exclusionRefusal, exclusionRetry, type ExclusionIntent } from "./exclusion-retry";
-import { focusNeighbour } from "./list-focus";
-import { setContent, setDisabled, setText } from "./dom";
+import { focusNeighbour, focusScrollOffset } from "./list-focus";
+import { formatCount, setContent, setDisabled, setText } from "./dom";
 import { keepPopupFitted } from "./fit";
 import { DiagnosticConnection, diagnosticErrorKey } from "../diagnostics-page/client";
 import { requestDiagnosticsConsent } from "../../core/shared/data-consent";
@@ -925,7 +929,7 @@ function renderExclusionPreview(): void {
   const entry = input ? exclusionCandidate() : null;
   const saved = snapshot?.siteExclusions.saved;
   const duplicate = Boolean(entry && saved?.entries.some(({ domain }) => domain === entry.domain));
-  const limit = (saved?.entries.length ?? 0) >= 100;
+  const limit = (saved?.entries.length ?? 0) >= MAX_SITE_EXCLUSIONS;
   const error = limit
     ? "siteExclusionsLimit"
     : duplicate
@@ -995,13 +999,17 @@ function renderSiteExclusions(next: PopupSnapshot): void {
       ? "siteExclusionsOn"
       : "siteExclusionsOff";
   setText(elements.exclusionsState, message(stateKey));
+  const count = formatCount(saved.entries.length, locale);
   setText(
     elements.exclusionsSummary,
     message(busy ? stateKey : saved.enabled ? "siteExclusionsSummary" : "siteExclusionsOff", [
-      String(saved.entries.length),
+      count,
     ]),
   );
-  setText(elements.exclusionsCount, message("siteExclusionsCount", [String(saved.entries.length)]));
+  setText(
+    elements.exclusionsCount,
+    message("siteExclusionsCount", [count, formatCount(MAX_SITE_EXCLUSIONS, locale)]),
+  );
   elements.exclusionsEmpty.classList.toggle("hidden", saved.entries.length > 0);
   setDisabled(elements.exclusionInput, busy);
   setDisabled(elements.exclusionSubdomains, busy);
@@ -1468,7 +1476,7 @@ function renderCurrent(next: PopupSnapshot): void {
   setText(
     elements.statusLabel,
     status === "statusProtected" && exclusionCount > 0
-      ? message("statusProtectedExceptions", [String(exclusionCount)])
+      ? message("statusProtectedExceptions", [formatCount(exclusionCount, locale)])
       : message(status),
   );
   elements.statusOrb.className = `status-orb ${
@@ -1501,8 +1509,15 @@ function renderCurrent(next: PopupSnapshot): void {
   setDisabled(elements.changeLocationButton, isBusy(next.status));
   setText(
     elements.subscriptionStatus,
-    message(next.subscription?.hasAccess ? "subscriptionActive" : "subscriptionInactive"),
+    message(
+      next.subscription === null
+        ? "subscriptionUnavailable"
+        : next.subscription.hasAccess
+          ? "subscriptionActive"
+          : "subscriptionInactive",
+    ),
   );
+  elements.subscriptionExpiry.classList.toggle("hidden", next.subscription === null);
   setText(elements.subscriptionExpiry, subscriptionExpiry(next));
   setDisabled(
     elements.refreshSubscriptionButton,
@@ -1979,8 +1994,10 @@ function renderLocations(next: AppSnapshot): void {
   const visible = next.locations.filter((location) => {
     if (locationFilter === "favorites" && !favoriteIds.has(location.id)) return false;
     if (locationFilter === "recent" && !recentIds.has(location.id)) return false;
+    if (!search.length) return true;
     const text = [
       location.displayName,
+      locationLabel(location, next, true),
       location.city,
       countryLabel(location.countryCode, countryNames),
     ].join(" ");
@@ -2015,7 +2032,8 @@ function renderLocations(next: AppSnapshot): void {
   const rows: HTMLElement[] = hierarchical
     ? buildLocationGroups(visible, locale).map((group) => locationCountryGroup(group, next))
     : visible.map((location) => locationServerRow(location, next));
-  if (locationFilter === "favorites" && search.length === 0) {
+  // An empty catalogue being restored cannot distinguish retired servers from saved ones.
+  if (!unknown && locationFilter === "favorites" && search.length === 0) {
     rows.push(
       ...(preferences.unavailableFavoriteIds ?? []).map((id, index) =>
         unavailableFavoriteRow(id, index),
@@ -2032,9 +2050,7 @@ function renderLocations(next: AppSnapshot): void {
 function unavailableFavoriteRow(id: string, index: number): HTMLElement {
   const row = document.createElement("div");
   row.className = "location-row location-unavailable-favorite";
-  const label = message("unavailableFavoriteLocation", [
-    new Intl.NumberFormat(locale).format(index + 1),
-  ]);
+  const label = message("unavailableFavoriteLocation", [formatCount(index + 1, locale)]);
   const title = document.createElement("span");
   title.className = "location-unavailable-label";
   title.textContent = label;
@@ -2266,9 +2282,7 @@ function locationGroupSelect(
   title.textContent = label;
   const count = document.createElement("span");
   count.className = "option-country";
-  count.textContent = message("locationAvailableServers", [
-    new Intl.NumberFormat(locale).format(locations.length),
-  ]);
+  count.textContent = message("locationAvailableServers", [formatCount(locations.length, locale)]);
   if (first) {
     count.id = `${labelKey}-count-${encodeURIComponent(JSON.stringify(first.id))}`;
     button.setAttribute("aria-describedby", count.id);
@@ -2374,7 +2388,8 @@ function isolatedText(value: string, direction: "auto" | "ltr" = "auto"): HTMLEl
 }
 
 function renderDevices(next: AppSnapshot): void {
-  const quotaUnknown = next.deviceLimit === null || next.deviceListIncomplete;
+  const limit = next.deviceLimit;
+  const quotaUnknown = limit === null || next.deviceListIncomplete;
   // Only a complete list can establish that a refused device has since gone.
   if (!quotaUnknown) {
     for (const deviceId of deviceRefusals.keys())
@@ -2399,7 +2414,10 @@ function renderDevices(next: AppSnapshot): void {
     elements.deviceCount,
     quotaUnknown
       ? message(refreshing ? "deviceQuotaLoading" : "deviceQuotaUnknown")
-      : message("deviceCount", [String(next.devices.length), String(next.deviceLimit)]),
+      : message("deviceCount", [
+          formatCount(next.devices.length, locale),
+          formatCount(limit, locale),
+        ]),
   );
   setDisabled(elements.refreshDevicesButton, refreshing || isBusy(next.status));
   elements.refreshDevicesButton.classList.toggle("refreshing", refreshing);
@@ -2481,7 +2499,8 @@ function replaceListChildren(
     active instanceof HTMLElement
       ? active.closest<HTMLElement>(".location-country-group")?.dataset.countryCode
       : null;
-  const scrollTop = list.scrollTop;
+  const previousBounds =
+    focusKey && list === elements.locationList ? active?.getBoundingClientRect() : undefined;
   list.replaceChildren(...children);
   if (focusKey !== null && focusKey !== undefined) {
     const visibleButtons = Array.from(list.querySelectorAll<HTMLButtonElement>("button")).filter(
@@ -2495,8 +2514,19 @@ function replaceListChildren(
     ]
       .map((key) => visibleButtons.find((button) => button.dataset.focusKey === key))
       .find(Boolean);
-    (replacement ?? fallbackFocus).focus({ preventScroll: true });
-    list.scrollTop = scrollTop;
+    const target = replacement ?? fallbackFocus;
+    target.focus({ preventScroll: true });
+    if (previousBounds && document.activeElement === target) {
+      // The dialog scrolls, not its grid. Allow room for the sticky heading and focus ring.
+      const dialog = elements.locationDialog;
+      const bounds = dialog.getBoundingClientRect();
+      const header = dialog.querySelector(".dialog-head")?.getBoundingClientRect();
+      const offset = focusScrollOffset(previousBounds, target.getBoundingClientRect(), {
+        top: (header?.bottom ?? bounds.top) + 6,
+        bottom: bounds.bottom - 6,
+      });
+      if (offset) dialog.scrollTop += offset;
+    }
   }
 }
 
@@ -2706,7 +2736,8 @@ function isBusy(status: MachineState): boolean {
 }
 
 function subscriptionExpiry(state: AppSnapshot): string {
-  const expiresAt = state.subscription?.expiresAt;
+  if (state.subscription === null) return "";
+  const expiresAt = state.subscription.expiresAt;
   if (!expiresAt) return message("noExpiry");
   return message("expiresOn", [dateFormat.format(new Date(expiresAt))]);
 }

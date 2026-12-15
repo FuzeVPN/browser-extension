@@ -9,6 +9,7 @@ import {
 } from "../../src/core/shared/language";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import { Translator, type Catalog } from "../../src/core/shared/translator";
+import { ACTIVE_SUBSCRIPTION, INACTIVE_SUBSCRIPTION } from "./helpers";
 import {
   deferred,
   type FakeElement,
@@ -36,6 +37,53 @@ async function openWithoutWorker() {
   expect(popup.endBoot).toHaveBeenCalled();
   return popup;
 }
+
+it("OK PU103 keeps unavailable billing distinct from inactive billing until refresh restores the date", async () => {
+  const { subject, elements, pending } = setup();
+  const show = (revision: number, subscription: AppSnapshot["subscription"]) =>
+    subject.render({ ...signedIn(revision), subscription }, true);
+  expect(show(1, INACTIVE_SUBSCRIPTION)).toBe(true);
+  expect(elements.subscriptionStatus!.textContent).toBe("subscriptionInactive");
+  expect(elements.subscriptionExpiry!.textContent).toBe("noExpiry");
+  expect(elements.subscriptionExpiry!.visible).toBe(true);
+
+  expect(show(2, null)).toBe(true);
+  expect(elements.subscriptionStatus!.textContent).toBe("subscriptionUnavailable");
+  expect(elements.subscriptionExpiry!.textContent).toBe("");
+  expect(elements.subscriptionExpiry!.visible).toBe(false);
+  expect(elements.refreshSubscriptionButton!.disabled).toBe(false);
+  elements.refreshSubscriptionButton!.click();
+  expect(pending[0]!.message.type).toBe("refresh_account");
+  pending[0]!.resolve({
+    ok: true,
+    snapshot: { ...signedIn(3), subscription: ACTIVE_SUBSCRIPTION },
+  });
+  await settle();
+  expect(elements.subscriptionStatus!.textContent).toBe("subscriptionActive");
+  expect(elements.subscriptionExpiry!.visible).toBe(true);
+  expect(elements.subscriptionExpiry!.textContent).toMatch(/^expiresOn\[.+\]$/);
+});
+
+it.each(["en", "fa", "bn"] as const)("formats all exclusion counts in %s", (locale) => {
+  const { subject, elements } = setup();
+  Object.assign(subject, { locale, loadedLocale: locale });
+  const state = { ...signedIn(1), effectiveLanguage: locale };
+  const policy = {
+    revision: 1,
+    enabled: true,
+    entries: [{ domain: "example.com", includeSubdomains: true }],
+  };
+  state.siteExclusions = { ...state.siteExclusions, saved: policy, applied: policy };
+  expect(subject.render(state, true)).toBe(true);
+  const number = new Intl.NumberFormat(locale);
+  expect(elements.statusLabel!.textContent).toBe(`statusProtectedExceptions[${number.format(1)}]`);
+  expect(elements.exclusionsSummary!.textContent).toBe(
+    `siteExclusionsSummary[${number.format(1)}]`,
+  );
+  expect(elements.exclusionsCount!.textContent).toBe(
+    `siteExclusionsCount[${number.format(1)},${number.format(100)}]`,
+  );
+});
 
 describe("rendering while waiting for a language catalog", () => {
   it.each(["ready", "unavailable"])(

@@ -471,7 +471,7 @@
     "message": "Немає виключених сайтів. Додайте лише ті сайти, якими ви хочете користуватися без VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 сайтів"
+    "message": "$1 / $2 сайтів"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Домен і субдомени"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Увімкнути світлу тему"
+  },
+  "subscriptionUnavailable": {
+    "message": "Статус підписки недоступний"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Тимчасовий звіт. Експортуйте його зараз."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Досягнуто ліміту чернеток."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Досягнуто ліміту чернеток. Видаліть локальний звіт."
+  },
+  "diagnosticsReadError": {
+    "message": "Не вдалося прочитати цей звіт. Спробуйте ще раз."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Наступна спроба — $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Тимчасовий"
   }
 }

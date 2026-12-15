@@ -471,7 +471,7 @@
     "message": "Нет исключенных сайтов. Добавляйте только те сайты, которые вы хотите использовать без VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 сайтов"
+    "message": "$1 / $2 сайтов"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Домен и поддомены"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Включить светлую тему"
+  },
+  "subscriptionUnavailable": {
+    "message": "Статус подписки недоступен"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Временный отчёт. Экспортируйте его сейчас."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Достигнут лимит черновиков."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Достигнут лимит черновиков. Удалите локальный отчёт."
+  },
+  "diagnosticsReadError": {
+    "message": "Не удалось прочитать этот отчёт. Повторите попытку."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Следующая попытка — $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Временный"
   }
 }

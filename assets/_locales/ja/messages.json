@@ -471,7 +471,7 @@
     "message": "除外サイトはありません。 VPN なしで使用したいサイトのみを追加します。"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 サイト"
+    "message": "$1 / $2 サイト"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ドメインとサブドメイン"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ライトテーマに切り替え"
+  },
+  "subscriptionUnavailable": {
+    "message": "定期購入の状態を確認できません"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "一時レポートです。今すぐエクスポートしてください。"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "下書きが上限に達しました。"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "下書きが上限に達しました。端末内のレポートを1件削除してください。"
+  },
+  "diagnosticsReadError": {
+    "message": "このレポートを読み込めません。もう一度お試しください。"
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1に再試行します。"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "一時保存"
   }
 }

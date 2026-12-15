@@ -471,7 +471,7 @@
     "message": "Istisno saytlar yoʻq. Faqat VPN ishlatmasdan foydalanmoqchi boʻlgan saytlarni qoʻshing."
   },
   "siteExclusionsCount": {
-    "message": "Saytlar: $1 / 100"
+    "message": "Saytlar: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domen va subdomenlar"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Yorugʻ mavzuga oʻtish"
+  },
+  "subscriptionUnavailable": {
+    "message": "Obuna holatini aniqlab boʻlmadi"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Bu vaqtinchalik hisobot. Uni hozir eksport qiling."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Qoralamalar soni chegaraga yetdi."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Qoralamalar soni chegaraga yetdi. Bitta mahalliy hisobotni oʻchiring."
+  },
+  "diagnosticsReadError": {
+    "message": "Bu hisobotni oʻqib boʻlmadi. Qayta urinib koʻring."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Keyingi urinish $1 da boʻladi."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Vaqtinchalik"
   }
 }

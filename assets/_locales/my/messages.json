@@ -471,7 +471,7 @@
     "message": "ချန်လှပ်ထားသော ဆိုက် မရှိပါ။ VPN မပါဘဲ အသုံးပြုလိုသော ဆိုက်များကိုသာ ထည့်ပါ။"
   },
   "siteExclusionsCount": {
-    "message": "ဆိုက် $1 / 100"
+    "message": "ဆိုက် $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ဒိုမိန်းနှင့် ဆပ်ဒိုမိန်းများ"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "အလင်း အပြင်အဆင်သို့ ပြောင်းရန်"
+  },
+  "subscriptionUnavailable": {
+    "message": "စာရင်းသွင်းမှု အခြေအနေကို မသိနိုင်ပါ"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "ယာယီအစီရင်ခံစာ ဖြစ်သည်။ ယခုပင် ထုတ်ယူပါ။"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "မူကြမ်းများ သိမ်းဆည်းနိုင်သည့် ကန့်သတ်ချက်သို့ ရောက်ပါပြီ။"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "မူကြမ်းများ သိမ်းဆည်းနိုင်သည့် ကန့်သတ်ချက်သို့ ရောက်ပါပြီ။ စက်တွင်း အစီရင်ခံစာတစ်ခုကို ဖျက်ပါ။"
+  },
+  "diagnosticsReadError": {
+    "message": "ဤအစီရင်ခံစာကို ဖတ်၍မရပါ။ ထပ်စမ်းပါ။"
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1 တွင် ထပ်မံကြိုးစားပါမည်။"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "ယာယီ"
   }
 }

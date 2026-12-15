@@ -471,7 +471,7 @@
     "message": "कोणत्याही वगळलेल्या साइट्स नाहीत. VPN शिवाय वापरायच्या असलेल्याच साइट्स जोडा."
   },
   "siteExclusionsCount": {
-    "message": "साइट्स: $1 / 100"
+    "message": "साइट्स: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "डोमेन आणि सबडोमेन"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "फिकट थीमवर स्विच करा"
+  },
+  "subscriptionUnavailable": {
+    "message": "सदस्यतेची स्थिती उपलब्ध नाही"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "हा तात्पुरता अहवाल आहे. तो आताच एक्सपोर्ट करा."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "मसुद्यांची मर्यादा गाठली आहे."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "मसुद्यांची मर्यादा गाठली आहे. एक स्थानिक अहवाल हटवा."
+  },
+  "diagnosticsReadError": {
+    "message": "हा अहवाल वाचता आला नाही. पुन्हा प्रयत्न करा."
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1 रोजी पुन्हा प्रयत्न केला जाईल."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "तात्पुरता"
   }
 }

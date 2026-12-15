@@ -130,6 +130,7 @@ const functionNames = new Set([
   "locationCityGroup",
   "locationGroupSelect",
   "locationServerRow",
+  "unavailableFavoriteRow",
   "locationDisclosure",
   "locationLabel",
   "renderLocations",
@@ -274,8 +275,9 @@ function setup() {
     // The country wrapper is omitted. City and server rows use the production renderers.
     renderCurrent: (next: AppSnapshot) => subject.renderLocations(next),
     locationCountryGroup: () => new FakeElement(),
-    unavailableFavoriteRow: () => new FakeElement(),
-    replaceListChildren: vi.fn(),
+    replaceListChildren(list: FakeElement, rows: FakeElement[]) {
+      list.children.splice(0, list.children.length, ...rows);
+    },
   };
   // Execute the production functions against the scripted worker and the fake DOM.
   runInNewContext(executable, Object.assign(context, popupDom));
@@ -539,6 +541,68 @@ function londonServers(rows: readonly (readonly [string, string])[]) {
     answer("select_location", { ok: true }, { ...subject.snapshot, selectedLocationId });
   return { rendered, pending, confirm };
 }
+
+it("OK PU102 offers removal of unavailable favorites only after an empty catalogue is confirmed", async () => {
+  const { openDialog, elements, published, pending, answer } = setup();
+  await openDialog();
+  elements.favoriteLocationsFilter!.click();
+  const unavailable = {
+    ...EMPTY_SNAPSHOT.locationPreferences,
+    unavailableFavoriteIds: [PARIS.id, BERLIN.id],
+  };
+  const rows = elements.locationList!.children;
+  for (const locationsStatus of ["idle", "loading", "error"] as const) {
+    published({ locations: [], locationsStatus, locationPreferences: unavailable });
+    expect(rows).toHaveLength(0);
+    expect(elements.locationEmpty!.visible).toBe(false);
+  }
+  published({
+    locations: [PARIS, BERLIN],
+    locationsStatus: "ready",
+    locationPreferences: {
+      ...EMPTY_SNAPSHOT.locationPreferences,
+      favoriteIds: [PARIS.id, BERLIN.id],
+    },
+  });
+  expect(rows.map((row) => row.children[0]!.dataset.focusKey)).toEqual([PARIS.id, BERLIN.id]);
+  expect(pending).toHaveLength(0);
+  published({ locations: [], locationsStatus: "ready", locationPreferences: unavailable });
+  expect(rows).toHaveLength(2);
+  rows[1]!.children[1]!.click();
+  expect(pending.map(({ message }) => message)).toEqual([
+    { type: "set_location_favorite", locationId: BERLIN.id, favorite: false },
+  ]);
+  await answer(
+    "set_location_favorite",
+    { ok: true },
+    {
+      locationPreferences: { ...unavailable, unavailableFavoriteIds: [PARIS.id] },
+    },
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0]!.children[1]!.dataset.focusKey).toBe("favorite:fr");
+});
+
+it("OK PU105 finds the displayed server name in either catalogue order and still matches raw geography", async () => {
+  const { openDialog, elements, published } = setup();
+  await openDialog();
+  const locations = [PARIS, { ...PARIS, id: "fr2" }];
+  const search = (value: string) => {
+    elements.locationSearch!.value = value;
+    elements.locationSearch!.dispatch("input");
+    return elements.locationList!.children.map((row) => row.children[0]!);
+  };
+  published({ locations });
+  const matches = search("Paris");
+  expect(matches).toHaveLength(2);
+  const label = matches[1]!.children[1]!.textContent;
+  expect(label).toBe("Paris (2)");
+  for (const order of [locations, [...locations].reverse()]) {
+    published({ locations: order });
+    expect(search(label).map((button) => button.dataset.focusKey)).toEqual(["fr2"]);
+    expect(search("France Paris")).toHaveLength(2);
+  }
+});
 
 it("OK AC6 Un serveur sans nom reste identifiable dans une ville à plusieurs serveurs", async () => {
   const { rendered, pending, confirm } = londonServers([

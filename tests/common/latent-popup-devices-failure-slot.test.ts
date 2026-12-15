@@ -533,6 +533,18 @@ describe("the failure of a device deletion in the devices dialog", () => {
   );
 });
 
+it.each(["fr", "fa", "bn"] as const)("formats both device count and quota in %s", (locale) => {
+  const { subject, elements } = setup();
+  Object.assign(subject, {
+    locale,
+    message: (key: string, args?: string[]) =>
+      key === "deviceCount" && args ? args.join("/") : key,
+  });
+  subject.renderDevices(subject.snapshot);
+  const number = new Intl.NumberFormat(locale);
+  expect(elements.deviceCount!.textContent).toBe(`${number.format(3)}/${number.format(5)}`);
+});
+
 function visible(snapshot: AppSnapshot) {
   const fixture = setup();
   Object.assign(fixture.subject, {

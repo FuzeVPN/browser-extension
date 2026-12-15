@@ -471,7 +471,7 @@
     "message": "Žiadne vylúčené weby. Pridajte iba weby, ktoré chcete používať bez VPN."
   },
   "siteExclusionsCount": {
-    "message": "Weby: $1 / 100"
+    "message": "Weby: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Doména a subdomény"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Prepnúť na svetlý motív"
+  },
+  "subscriptionUnavailable": {
+    "message": "Stav predplatného nie je k dispozícii"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Dočasné hlásenie. Exportujte ho teraz."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Dosiahli ste limit konceptov."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Dosiahli ste limit konceptov. Odstráňte lokálne hlásenie."
+  },
+  "diagnosticsReadError": {
+    "message": "Toto hlásenie sa nepodarilo prečítať. Skúste to znova."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Ďalší pokus prebehne $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Dočasná"
   }
 }

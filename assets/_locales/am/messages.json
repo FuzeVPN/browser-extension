@@ -471,7 +471,7 @@
     "message": "ምንም የተገለለ ጣቢያ የለም። ያለ VPN ሊጠቀሟቸው የሚፈልጓቸውን ጣቢያዎች ብቻ ያክሉ።"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 ጣቢያዎች"
+    "message": "$1 / $2 ጣቢያዎች"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ጎራ እና ንዑስ ጎራዎች"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ወደ ብሩህ ገጽታ ቀይር"
+  },
+  "subscriptionUnavailable": {
+    "message": "የደንበኝነት ምዝገባ ሁኔታ አይገኝም"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "ይህ ጊዜያዊ ሪፖርት ነው። አሁኑኑ ወደ ውጭ ይላኩት።"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "የረቂቆች ብዛት ገደቡ ላይ ደርሷል።"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "የረቂቆች ብዛት ገደቡ ላይ ደርሷል። በመሣሪያው ላይ የተቀመጠ አንድ ሪፖርት ይሰርዙ።"
+  },
+  "diagnosticsReadError": {
+    "message": "ይህን ሪፖርት ማንበብ አልተቻለም። እንደገና ይሞክሩ።"
+  },
+  "diagnosticsRetryAt": {
+    "message": "ቀጣዩ ሙከራ በ$1 ይሆናል።"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "ጊዜያዊ"
   }
 }

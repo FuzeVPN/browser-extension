@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { Location } from "../api/types";
-import type { LocationPreferencesState } from "../shared/location-preferences";
+import { isLocationId, type LocationPreferencesState } from "../shared/location-preferences";
 import type { NetworkObservation } from "../shared/network";
 import type { LocalCommit } from "../storage/storage";
 
@@ -324,10 +324,6 @@ function ownValue(value: unknown, key: string): unknown {
   if (!value || typeof value !== "object") return undefined;
   // Ignore inherited properties and accessor descriptors from malformed input.
   return Object.getOwnPropertyDescriptor(value, key)?.value;
-}
-
-function isLocationId(value: unknown): value is string {
-  return typeof value === "string" && value.length <= 200 && value.trim().length > 0;
 }
 
 function assertLocationId(value: unknown): asserts value is string {

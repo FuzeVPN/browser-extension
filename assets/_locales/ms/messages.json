@@ -471,7 +471,7 @@
     "message": "Tiada tapak yang dikecualikan. Tambahkan hanya tapak yang anda mahu gunakan tanpa VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 tapak"
+    "message": "$1 / $2 tapak"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domain dan subdomain"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Tukar ke tema cerah"
+  },
+  "subscriptionUnavailable": {
+    "message": "Status langganan tidak tersedia"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Laporan sementara. Eksport sekarang."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Had draf telah dicapai."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Had draf telah dicapai. Padamkan satu laporan pada peranti ini."
+  },
+  "diagnosticsReadError": {
+    "message": "Laporan ini tidak dapat dibaca. Cuba lagi."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Percubaan seterusnya pada $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Sementara"
   }
 }

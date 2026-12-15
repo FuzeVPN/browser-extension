@@ -471,7 +471,7 @@
     "message": "Walang mga ibinukod na site. Magdagdag lamang ng mga site na gusto mong gamitin nang walang VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 site"
+    "message": "$1 / $2 site"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domain at mga subdomain"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Lumipat sa maliwanag na tema"
+  },
+  "subscriptionUnavailable": {
+    "message": "Hindi makuha ang status ng subscription"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Pansamantala ang ulat na ito. I-export ito ngayon."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Naabot na ang limitasyon sa mga draft."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Naabot na ang limitasyon sa mga draft. Magtanggal ng isang lokal na ulat."
+  },
+  "diagnosticsReadError": {
+    "message": "Hindi mabasa ang ulat na ito. Subukan muli."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Susubukan muli sa $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Pansamantala"
   }
 }

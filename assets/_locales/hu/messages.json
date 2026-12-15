@@ -471,7 +471,7 @@
     "message": "Nincsenek kizárt webhelyek. Csak olyan webhelyeket adjon hozzá, amelyeket VPN nélkül szeretne használni."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 webhely"
+    "message": "$1 / $2 webhely"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domain és aldomainek"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Váltás világos témára"
+  },
+  "subscriptionUnavailable": {
+    "message": "Az előfizetés állapota nem érhető el"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Ideiglenes jelentés. Exportálja most."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Elérte a piszkozatok maximális számát."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Elérte a piszkozatok maximális számát. Töröljön egy helyi jelentést."
+  },
+  "diagnosticsReadError": {
+    "message": "A jelentést nem sikerült beolvasni. Próbálja újra."
+  },
+  "diagnosticsRetryAt": {
+    "message": "A következő próbálkozás időpontja $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Ideiglenes"
   }
 }

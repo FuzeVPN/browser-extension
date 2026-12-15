@@ -471,7 +471,7 @@
     "message": "Няма изключени сайтове. Добавяйте само сайтове, които искате да използвате без VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 сайта"
+    "message": "$1 / $2 сайта"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Домейн и поддомейни"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Превключи към светла тема"
+  },
+  "subscriptionUnavailable": {
+    "message": "Статусът на абонамента не е наличен"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Временен отчет. Експортирайте го сега."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Достигнат е лимитът за чернови."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Достигнат е лимитът за чернови. Изтрийте локален отчет."
+  },
+  "diagnosticsReadError": {
+    "message": "Този отчет не може да бъде прочетен. Опитайте отново."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Следващ опит на $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Временен"
   }
 }

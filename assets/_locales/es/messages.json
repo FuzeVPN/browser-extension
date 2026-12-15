@@ -471,7 +471,7 @@
     "message": "No hay sitios excluidos. Añade solo los sitios que quieras usar sin VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 sitios"
+    "message": "$1 / $2 sitios"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Dominio y subdominios"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Cambiar al tema claro"
+  },
+  "subscriptionUnavailable": {
+    "message": "Estado de la suscripción no disponible"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Informe temporal. Expórtalo ahora."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Se ha alcanzado el límite de borradores."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Se ha alcanzado el límite de borradores. Elimina un informe local."
+  },
+  "diagnosticsReadError": {
+    "message": "No se ha podido leer este informe. Vuelve a intentarlo."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Próximo intento el $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Temporal"
   }
 }

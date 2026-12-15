@@ -471,7 +471,7 @@
     "message": "هیچ سایتی مستثنی نشده است. فقط سایت هایی را که می خواهید بدون VPN استفاده کنید اضافه کنید."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 سایت"
+    "message": "$1 / $2 سایت"
   },
   "siteExclusionScopeSubdomains": {
     "message": "دامنه و زیر دامنه"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "تغییر به پوستهٔ روشن"
+  },
+  "subscriptionUnavailable": {
+    "message": "وضعیت اشتراک در دسترس نیست"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "این گزارش موقتی است. همین حالا از آن خروجی بگیرید."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "تعداد پیش‌نویس‌ها به حد مجاز رسیده است."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "تعداد پیش‌نویس‌ها به حد مجاز رسیده است. یک گزارش محلی را حذف کنید."
+  },
+  "diagnosticsReadError": {
+    "message": "خواندن این گزارش ممکن نیست. دوباره امتحان کنید."
+  },
+  "diagnosticsRetryAt": {
+    "message": "تلاش بعدی در $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "موقت"
   }
 }

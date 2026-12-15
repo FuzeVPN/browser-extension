@@ -471,7 +471,7 @@
     "message": "没有排除的站点。仅添加您想要在不使用 VPN 的情况下使用的站点。"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 个站点"
+    "message": "$1 / $2 个站点"
   },
   "siteExclusionScopeSubdomains": {
     "message": "域和子域"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "切换到浅色主题"
+  },
+  "subscriptionUnavailable": {
+    "message": "无法获取订阅状态"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "这是临时报告。请立即导出。"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "已达草稿保存上限。"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "已达草稿保存上限。请删除一份本地报告。"
+  },
+  "diagnosticsReadError": {
+    "message": "无法读取此报告。请重试。"
+  },
+  "diagnosticsRetryAt": {
+    "message": "将于 $1 重试。"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "临时"
   }
 }

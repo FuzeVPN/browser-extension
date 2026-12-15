@@ -471,7 +471,7 @@
     "message": "Không có trang web bị loại trừ. Chỉ thêm các trang web bạn muốn sử dụng mà không cần VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 trang web"
+    "message": "$1 / $2 trang web"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Tên miền và tên miền phụ"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Chuyển sang giao diện sáng"
+  },
+  "subscriptionUnavailable": {
+    "message": "Không thể xem trạng thái đăng ký"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Báo cáo tạm thời. Hãy xuất ngay."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Đã đạt giới hạn bản nháp."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Đã đạt giới hạn bản nháp. Hãy xóa một báo cáo trên thiết bị."
+  },
+  "diagnosticsReadError": {
+    "message": "Không thể đọc báo cáo này. Hãy thử lại."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Sẽ thử lại vào $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Tạm thời"
   }
 }

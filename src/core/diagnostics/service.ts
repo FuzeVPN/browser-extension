@@ -40,6 +40,7 @@ export const DIAGNOSTIC_ALARM = "fuzevpn-diagnostics-delivery";
 export const DIAGNOSTIC_HISTORY_ALARM = "fuzevpn-diagnostics-history";
 export const DIAGNOSTIC_HISTORY_KEY = "fuzevpnDiagnosticHistory";
 export const DIAGNOSTIC_DRAFTS_KEY = "fuzevpnDiagnosticDrafts";
+export const DIAGNOSTIC_RECOVERY_KEY = "fuzevpnDiagnosticDraftRecovery";
 export const DIAGNOSTIC_DELIVERY_KEY = "fuzevpnDiagnosticDelivery";
 const TTL = 86_400_000;
 const MAX_RESTORED_CLOCK_SKEW_MS = 60_000;
@@ -135,6 +136,11 @@ export class DiagnosticService {
   private drafts: Draft[] = [];
   private draftsLoaded = false;
   private readonly draftStarts = new WeakMap<DiagnosticReport, number>();
+  // Restored drafts are already confirmed. New drafts stay temporary until a
+  // successful write actually includes them, including after a partial load.
+  private readonly unconfirmedDrafts = new WeakSet<Draft>();
+  // Only the drafts missing from the primary batch need a session recovery copy.
+  private recoveryDrafts: WeakSet<Draft> | undefined;
   // Only the first successful read can overflow. The pending batch and the
   // restored one were each admitted under the same owner and session quotas.
   private readonly memoryOnly = new WeakSet<Draft>();
@@ -240,14 +246,52 @@ export class DiagnosticService {
     let historyEpoch = this.epoch;
     try {
       await this.history.initialize(this.owner);
+      const ready = await deliveryReady;
+      const alreadySent = ({ owner, report }: Draft) => {
+        if (!ready || owner === null) return false;
+        const queued = this.delivery.getReport(report.report_id, owner);
+        return !!queued && serializeDiagnosticReport(queued) === serializeDiagnosticReport(report);
+      };
       if (!this.draftsLoaded) {
-        const stored: unknown = (
-          await boundedRead(extensionApi.storage.session.get(DIAGNOSTIC_DRAFTS_KEY))
-        )[DIAGNOSTIC_DRAFTS_KEY];
+        const [primary, backup] = await boundedRead(
+          Promise.all([
+            extensionApi.storage.session.get(DIAGNOSTIC_DRAFTS_KEY),
+            extensionApi.storage.session.get(DIAGNOSTIC_RECOVERY_KEY),
+          ]),
+        );
+        const stored = primary[DIAGNOSTIC_DRAFTS_KEY];
+        const recovery = backup[DIAGNOSTIC_RECOVERY_KEY];
         // Local exports may have been prepared while the store was inaccessible.
         // Restore existing drafts first so a partial view can never evict another owner.
         const localDrafts = this.drafts;
         this.drafts = [];
+        this.recoveryDrafts = recovery == null ? undefined : new WeakSet<Draft>();
+        const restore = (items: unknown, recovered = false) => {
+          if (!Array.isArray(items)) return;
+          for (const value of items.slice(-MAX_DRAFTS)) {
+            try {
+              if (!value || typeof value !== "object") continue;
+              const { owner, report: raw } = value as Draft;
+              if (owner !== null && (typeof owner !== "string" || owner.length > 256)) continue;
+              const report = parseDiagnosticReport(raw);
+              const candidate = { owner, report };
+              if (
+                report.report_type === "full" &&
+                this.isFresh(report) &&
+                !alreadySent(candidate) &&
+                !this.drafts.some(
+                  (draft) => draft.owner === owner && draft.report.report_id === report.report_id,
+                ) &&
+                this.hasDraftSpace(candidate)
+              ) {
+                this.drafts.push(candidate);
+                if (recovered) this.recoveryDrafts?.add(candidate);
+              }
+            } catch {
+              /* Invalid diagnostic drafts never affect the account. */
+            }
+          }
+        };
         if (stored && typeof stored === "object") {
           const data = stored as { drafts?: unknown; incidents?: unknown; startup?: unknown };
           if (data.startup && typeof data.startup === "object") {
@@ -259,32 +303,7 @@ export class DiagnosticService {
             )
               this.startup = { owner, outcome };
           }
-          if (Array.isArray(data.drafts))
-            for (const value of data.drafts.slice(-MAX_DRAFTS)) {
-              try {
-                if (!value || typeof value !== "object") continue;
-                const item = value as Draft;
-                if (
-                  item.owner !== null &&
-                  (typeof item.owner !== "string" || item.owner.length > 256)
-                )
-                  continue;
-                const report = parseDiagnosticReport(item.report);
-                const candidate = { owner: item.owner, report };
-                if (
-                  report.report_type === "full" &&
-                  this.isFresh(report) &&
-                  !this.drafts.some(
-                    (draft) =>
-                      draft.owner === item.owner && draft.report.report_id === report.report_id,
-                  ) &&
-                  this.hasDraftSpace(candidate)
-                )
-                  this.drafts.push(candidate);
-              } catch {
-                /* Invalid diagnostic drafts never affect the account. */
-              }
-            }
+          restore(data.drafts);
           const restoredAt = this.dependencies.now();
           const restoredTick = performance.now();
           if (Array.isArray(data.incidents))
@@ -350,6 +369,7 @@ export class DiagnosticService {
               this.incidents.push(restored);
             }
         }
+        restore(recovery, true);
         for (const draft of localDrafts) {
           if (
             !this.isFresh(draft.report) ||
@@ -364,21 +384,15 @@ export class DiagnosticService {
           if (!this.hasDraftSpace(draft)) this.memoryOnly.add(draft);
           this.drafts.push(draft);
         }
-        this.draftsLoaded = true;
+        // A failed post-send cleanup may leave a full primary store and a
+        // replacement in recovery. Never commit a partial merge before we
+        // can identify the already delivered report occupying its slot.
+        this.draftsLoaded = ready || recovery == null;
       }
       // An accepted send and the removal of its draft use different stores.
       // Finish interrupted removals before quota checks or receipt eviction.
-      const ready = await deliveryReady;
       if (ready) {
-        this.drafts = this.drafts.filter(({ owner, report }) => {
-          if (owner === null) return true;
-          const queued = this.delivery.getReport(report.report_id, owner);
-          return !queued || serializeDiagnosticReport(queued) !== serializeDiagnosticReport(report);
-        });
-        // A duplicate may have occupied the last slot during the merge.
-        for (const draft of this.drafts)
-          if (this.memoryOnly.has(draft) && this.hasDraftSpace(draft))
-            this.memoryOnly.delete(draft);
+        this.drafts = this.drafts.filter((draft) => !alreadySent(draft));
       }
       // Rewrite the accepted drafts, including any overdue purge, even if the
       // local delivery store is unavailable.
@@ -468,6 +482,7 @@ export class DiagnosticService {
         type: "full",
         createdAt: item.report.created_at,
         status: "ready",
+        ...(this.unconfirmedDrafts.has(item) ? { temporary: true as const } : {}),
         attempts: 0,
         nextAttemptAt: null,
         canSend: this.loaded && account !== null && item.owner === account.ownerId,
@@ -548,13 +563,23 @@ export class DiagnosticService {
         case "diagnostics_run":
           // A full store is known without a probe, even on a worker restart.
           this.pruneDrafts();
-          if (!this.hasDraftSpace()) throw new DiagnosticDeliveryError("queue_full");
+          if (!this.hasDraftSpace()) throw new DiagnosticDeliveryError("draft_limit");
           if (request.workerId !== this.workerId || request.accountEpoch !== this.epoch)
             throw new DiagnosticDeliveryError("invalid_report");
           reportId = await this.run();
           break;
         case "diagnostics_report":
           report = this.findReport(request.reportId);
+          // A manual read is an opportunity to save again before the worker sleeps.
+          if (
+            this.drafts.some(
+              (item) =>
+                item.owner === this.owner &&
+                item.report.report_id === request.reportId &&
+                this.unconfirmedDrafts.has(item),
+            )
+          )
+            void this.persist().catch(() => undefined);
           break;
         case "diagnostics_send": {
           const account = this.requireConsentContext(request);
@@ -836,7 +861,8 @@ export class DiagnosticService {
       this.draftStarts.set(report, started);
       if (!this.isFresh(report)) throw new DiagnosticDeliveryError("expired");
       const draft = { owner, report };
-      if (!this.hasDraftSpace(draft)) throw new DiagnosticDeliveryError("queue_full");
+      if (!this.hasDraftSpace(draft)) throw new DiagnosticDeliveryError("draft_limit");
+      this.unconfirmedDrafts.add(draft);
       this.drafts.push(draft);
       // A storage failure still leaves a sanitized in-memory report available to export.
       await this.persist().catch(() => undefined);
@@ -999,8 +1025,10 @@ export class DiagnosticService {
     const elapsed = Math.floor((performance.now() - started) / 1_000) * 1_000;
     return Math.min(created, this.dependencies.now() - elapsed) + TTL;
   }
-  private hasDraftSpace(draft?: Draft): boolean {
-    const stored = this.drafts.filter((item) => !this.memoryOnly.has(item));
+  private hasDraftSpace(
+    draft?: Draft,
+    stored = this.drafts.filter((item) => !this.memoryOnly.has(item)),
+  ): boolean {
     const owner = draft ? draft.owner : this.owner;
     const own = stored.filter((item) => item.owner === owner);
     if (stored.length >= MAX_DRAFTS || own.length >= DRAFTS_PER_OWNER) return false;
@@ -1048,6 +1076,15 @@ export class DiagnosticService {
       return false;
     }
   }
+  private confirmDrafts(drafts: Draft[]): void {
+    let confirmed = false;
+    for (const draft of drafts) {
+      this.memoryOnly.delete(draft);
+      if (this.unconfirmedDrafts.delete(draft)) confirmed = true;
+    }
+    if (confirmed && !this.preparing) this.changed(true);
+  }
+
   private persist(remove?: Draft): Promise<void> {
     this.draftRevision++;
     // Unknown contents are never equivalent to an empty store. Housekeeping
@@ -1058,17 +1095,46 @@ export class DiagnosticService {
       .then(async () => {
         const revision = this.draftRevision;
         try {
-          await extensionApi.storage.session.set({
-            [DIAGNOSTIC_DRAFTS_KEY]: {
-              drafts: structuredClone(
-                this.drafts.filter((item) => item !== remove && !this.memoryOnly.has(item)),
-              ),
-              incidents: structuredClone(this.incidents),
-              ...(this.startup ? { startup: { ...this.startup } } : {}),
-            },
-          });
+          const drafts = this.drafts.filter(
+            (item) => item !== remove && !this.memoryOnly.has(item),
+          );
+          // Use space freed by a deletion in the same commit. A rejected
+          // write leaves both the deleted item and the overflow flags intact.
+          for (const draft of this.drafts)
+            if (draft !== remove && this.memoryOnly.has(draft) && this.hasDraftSpace(draft, drafts))
+              drafts.push(draft);
+          try {
+            await extensionApi.storage.session.set({
+              [DIAGNOSTIC_DRAFTS_KEY]: {
+                drafts: structuredClone(drafts),
+                incidents: structuredClone(this.incidents),
+                ...(this.startup ? { startup: { ...this.startup } } : {}),
+              },
+              // Clear the recovery copy in the same write, including on deletion.
+              ...(this.recoveryDrafts ? { [DIAGNOSTIC_RECOVERY_KEY]: null } : {}),
+            });
+          } catch (error) {
+            // A smaller, independent write can succeed after a rejected batch.
+            // A recovery copy cannot commit a deletion, an incident or a history reset.
+            if (!remove && drafts.some((draft) => this.unconfirmedDrafts.has(draft))) {
+              const pending = drafts.filter(
+                (draft) => this.unconfirmedDrafts.has(draft) || this.recoveryDrafts?.has(draft),
+              );
+              await extensionApi.storage.session.set({
+                [DIAGNOSTIC_RECOVERY_KEY]: structuredClone(pending),
+              });
+              this.recoveryDrafts = new WeakSet(pending);
+              this.confirmDrafts(pending);
+            }
+            // Keep housekeeping scheduled until the complete batch is persisted.
+            throw error;
+          }
+          this.recoveryDrafts = undefined;
           if (remove) this.drafts = this.drafts.filter((item) => item !== remove);
           this.persistedDraftRevision = revision;
+          // A retry can complete while a page is idle. Publish the confirmation
+          // here unless run() is about to publish the completed collection.
+          this.confirmDrafts(drafts);
         } finally {
           // Scheduling has its own retry. Only the storage write determines
           // whether deletion was committed.

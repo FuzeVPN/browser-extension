@@ -54,6 +54,27 @@ describe("independent security preferences", () => {
     );
   });
 
+  it.each([200, 201, 256, 257])(
+    "restores a %i-character location ID consistently",
+    async (length) => {
+      const id = "x".repeat(length);
+      const expected = length <= 256 ? id : null;
+      local.fuzevpnState = { selectedLocationId: id };
+      local[SECURITY_STORAGE_KEY] = {
+        ...DEFAULT_SECURITY_STATE,
+        selectedLocationId: id,
+        capacityBlockedLocationId: id,
+      };
+      await expect(new ExtensionStorageService().readPersisted()).resolves.toMatchObject({
+        selectedLocationId: expected,
+      });
+      await expect(new ExtensionSecurityStorage().read(false, null)).resolves.toMatchObject({
+        selectedLocationId: expected,
+        capacityBlockedLocationId: expected,
+      });
+    },
+  );
+
   it("verifies the temporary guard marker before trusting a disconnected transaction", async () => {
     const storage = new ExtensionSecurityStorage();
     ignoreWrite = true;

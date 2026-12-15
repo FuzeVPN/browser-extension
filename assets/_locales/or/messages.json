@@ -471,7 +471,7 @@
     "message": "କୌଣସି ବାଦ ଦିଆଯାଇଥିବା ସାଇଟ୍ ନାହିଁ। କେବଳ VPN ବିନା ବ୍ୟବହାର କରିବାକୁ ଚାହୁଁଥିବା ସାଇଟ୍ ଯୋଡ଼ନ୍ତୁ।"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 ସାଇଟ୍"
+    "message": "$1 / $2 ସାଇଟ୍"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ଡୋମେନ୍ ଏବଂ ସବଡୋମେନ୍"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ହାଲୁକା ଥିମକୁ ବଦଳାନ୍ତୁ"
+  },
+  "subscriptionUnavailable": {
+    "message": "ସଦସ୍ୟତାର ସ୍ଥିତି ଉପଲବ୍ଧ ନାହିଁ"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "ଏହା ଏକ ଅସ୍ଥାୟୀ ରିପୋର୍ଟ। ଏବେ ହିଁ ଏକ୍ସପୋର୍ଟ କରନ୍ତୁ।"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "ଡ୍ରାଫ୍ଟର ସୀମା ପୂରା ହୋଇଛି।"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "ଡ୍ରାଫ୍ଟର ସୀମା ପୂରା ହୋଇଛି। ଏକ ସ୍ଥାନୀୟ ରିପୋର୍ଟ ଡିଲିଟ୍ କରନ୍ତୁ।"
+  },
+  "diagnosticsReadError": {
+    "message": "ଏହି ରିପୋର୍ଟ ପଢ଼ି ହେଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ।"
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1ରେ ପୁଣି ଚେଷ୍ଟା କରାଯିବ।"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "ଅସ୍ଥାୟୀ"
   }
 }

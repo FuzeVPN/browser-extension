@@ -28,6 +28,7 @@ const errors = new Set([
   "data_collection_required",
   "not_found",
   "queue_full",
+  "draft_limit",
   "invalid_report",
   "delivery_failed",
   "content_unavailable",
@@ -81,9 +82,12 @@ export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState 
       !Number.isFinite(Date.parse(summary.createdAt)) ||
       typeof summary.status !== "string" ||
       !statuses.has(summary.status) ||
+      (summary.temporary !== undefined &&
+        (summary.temporary !== true || summary.status !== "ready" || summary.type !== "full")) ||
       !integer(summary.attempts) ||
       typeof summary.canSend !== "boolean" ||
-      (summary.nextAttemptAt !== null && !integer(summary.nextAttemptAt)) ||
+      // The deadline will be passed to Intl.DateTimeFormat. Not every safe integer is a Date.
+      (summary.nextAttemptAt !== null && !integer(summary.nextAttemptAt, 8_640_000_000_000_000)) ||
       (summary.error !== undefined &&
         (typeof summary.error !== "string" || !errors.has(summary.error)))
     )
@@ -336,7 +340,9 @@ export class DiagnosticConnection {
               previous.workerId !== next.workerId &&
               previous.reports.some(({ id }) => next.reports.some((item) => item.id === id)));
           this.error =
-            sameList && response.error === "queue_full" ? "queue_full" : "invalid_report";
+            sameList && (response.error === "draft_limit" || response.error === "queue_full")
+              ? response.error
+              : "invalid_report";
         } else if (
           request.type === "diagnostics_delete" ||
           (response.error === "invalid_report" &&
@@ -378,6 +384,7 @@ export function diagnosticErrorKey(error: DiagnosticUiError): string {
   if (error === "consent_required") return "diagnosticsConsent";
   if (error === "data_collection_required") return "diagnosticsDataCollectionRequired";
   if (error === "queue_full") return "diagnosticsQueueFull";
+  if (error === "draft_limit") return "diagnosticsDraftLimit";
   // This generic message asks the user to check their settings and try again.
   if (error === "invalid_report" || error === "storage_unavailable")
     return "siteExclusionsSaveError";

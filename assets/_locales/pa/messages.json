@@ -471,7 +471,7 @@
     "message": "ਕੋਈ ਬਾਹਰ ਰੱਖੀ ਸਾਈਟ ਨਹੀਂ। ਸਿਰਫ਼ ਉਹ ਸਾਈਟਾਂ ਸ਼ਾਮਲ ਕਰੋ ਜਿਨ੍ਹਾਂ ਨੂੰ ਤੁਸੀਂ VPN ਤੋਂ ਬਿਨਾਂ ਵਰਤਣਾ ਚਾਹੁੰਦੇ ਹੋ।"
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 ਸਾਈਟਾਂ"
+    "message": "$1 / $2 ਸਾਈਟਾਂ"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ਡੋਮੇਨ ਅਤੇ ਸਬਡੋਮੇਨ"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ਹਲਕੇ ਥੀਮ 'ਤੇ ਜਾਓ"
+  },
+  "subscriptionUnavailable": {
+    "message": "ਸਬਸਕ੍ਰਿਪਸ਼ਨ ਦੀ ਸਥਿਤੀ ਉਪਲਬਧ ਨਹੀਂ ਹੈ"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "ਇਹ ਅਸਥਾਈ ਰਿਪੋਰਟ ਹੈ। ਇਸ ਨੂੰ ਹੁਣੇ ਨਿਰਯਾਤ ਕਰੋ।"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "ਡਰਾਫਟਾਂ ਦੀ ਸੀਮਾ ਪੂਰੀ ਹੋ ਗਈ ਹੈ।"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "ਡਰਾਫਟਾਂ ਦੀ ਸੀਮਾ ਪੂਰੀ ਹੋ ਗਈ ਹੈ। ਇੱਕ ਸਥਾਨਕ ਰਿਪੋਰਟ ਮਿਟਾਓ।"
+  },
+  "diagnosticsReadError": {
+    "message": "ਇਹ ਰਿਪੋਰਟ ਪੜ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
+  },
+  "diagnosticsRetryAt": {
+    "message": "$1 ਨੂੰ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕੀਤੀ ਜਾਵੇਗੀ।"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "ਅਸਥਾਈ"
   }
 }

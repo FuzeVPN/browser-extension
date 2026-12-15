@@ -471,7 +471,7 @@
     "message": "Keine ausgeschlossenen Websites. Fügen Sie nur Websites hinzu, die Sie ohne VPN nutzen möchten."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 Websites"
+    "message": "$1 / $2 Websites"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domain und Subdomains"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Zum hellen Design wechseln"
+  },
+  "subscriptionUnavailable": {
+    "message": "Abonnementstatus nicht verfügbar"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Temporärer Bericht. Exportieren Sie ihn jetzt."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Die maximale Anzahl an Entwürfen ist erreicht."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Die maximale Anzahl an Entwürfen ist erreicht. Löschen Sie einen lokalen Bericht."
+  },
+  "diagnosticsReadError": {
+    "message": "Dieser Bericht konnte nicht gelesen werden. Versuchen Sie es erneut."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Nächster Versuch am $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Temporär"
   }
 }

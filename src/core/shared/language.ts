@@ -93,8 +93,15 @@ export function resolveLanguage(preference: LanguagePreference, browserLanguage:
   const parts = browserLanguage.trim().toLowerCase().replaceAll("_", "-").split("-");
   const base = parts[0];
   if (base === "zh") {
-    const traditional = parts.some((part) => ["hant", "tw", "hk", "mo"].includes(part));
-    return traditional ? "zh-TW" : "zh-CN";
+    // Prefer the requested script. Only the region subtag can supply a fallback.
+    let index = 1;
+    // Older tags can include an extended language subtag, e.g. zh-yue-HK.
+    while (index <= 3 && /^[a-z]{3}$/.test(parts[index] ?? "")) index++;
+    const script = parts[index]?.length === 4 ? parts[index] : undefined;
+    if (script === "hans") return "zh-CN";
+    if (script === "hant") return "zh-TW";
+    const region = parts[script ? index + 1 : index];
+    return region === "tw" || region === "hk" || region === "mo" ? "zh-TW" : "zh-CN";
   }
   if (base === "pt") return "pt-BR";
   if (base === "nb" || base === "nn") return "no";

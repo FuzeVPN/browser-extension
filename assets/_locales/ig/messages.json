@@ -471,7 +471,7 @@
     "message": "Enweghị saịtị ewepụrụ. Tinye naanị saịtị ị chọrọ iji na-enweghị VPN."
   },
   "siteExclusionsCount": {
-    "message": "Saịtị $1 / 100"
+    "message": "Saịtị $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Ngalaba na ngalaba nta"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Gbanwee gaa na isiokwu ìhè"
+  },
+  "subscriptionUnavailable": {
+    "message": "Enweghị ike igosi ọnọdụ ndenye aha"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Akụkọ a bụ nke nwa oge. Bupụ ya ugbu a."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "I ruola oke ọnụọgụ akụkọ a na-emechabeghị."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "I ruola oke ọnụọgụ akụkọ a na-emechabeghị. Hichapụ otu akụkọ dị na ngwaọrụ a."
+  },
+  "diagnosticsReadError": {
+    "message": "Enweghị ike ịgụ akụkọ a. Nwaa ọzọ."
+  },
+  "diagnosticsRetryAt": {
+    "message": "A ga-anwa ọzọ na $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Nwa oge"
   }
 }

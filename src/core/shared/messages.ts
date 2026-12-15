@@ -2,6 +2,7 @@
 
 import type { AppErrorCode, AppSnapshot } from "./state";
 import { isLanguagePreference, type LanguagePreference } from "./language";
+import { isLocationId } from "./location-preferences";
 import { validateSiteExclusionPolicy, type SiteExclusion } from "./site-exclusions";
 
 type ExtensionCommand =
@@ -104,12 +105,7 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
     });
   }
   if (type === "set_location_favorite") {
-    return (
-      typeof candidate.locationId === "string" &&
-      candidate.locationId.length > 0 &&
-      candidate.locationId.length <= 200 &&
-      typeof candidate.favorite === "boolean"
-    );
+    return isLocationId(candidate.locationId) && typeof candidate.favorite === "boolean";
   }
   if (type === "set_language_preference") return isLanguagePreference(candidate.preference);
   if (type === "update_security_preferences") {
@@ -125,8 +121,7 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
     );
   if (type === "connect" || type === "change_location" || type === "select_location") {
     return (
-      typeof candidate.locationId === "string" &&
-      candidate.locationId.length > 0 &&
+      isLocationId(candidate.locationId) &&
       (type !== "connect" ||
         !("automatic" in candidate) ||
         typeof candidate.automatic === "boolean")

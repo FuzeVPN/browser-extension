@@ -442,6 +442,72 @@ try {
   record("A search with no matches is distinct from an empty catalog and unavailable favorites");
   await page.close();
 
+  // Two saved locations may both be present in a catalog that has yet to arrive.
+  page = await open();
+  await page.evaluate(() => {
+    window.fixture.publish({
+      status: "disconnected",
+      protected: false,
+      protectionRequested: false,
+      activeLocationId: null,
+      locations: [],
+      locationsStatus: "loading",
+      locationPreferences: {
+        ...window.fixture.snapshot.locationPreferences,
+        unavailableFavoriteIds: ["fr", "de"],
+        recommendedLocationId: null,
+      },
+    });
+  });
+  await page.locator("#changeLocationButton").click();
+  await page.locator("#favoriteLocationsFilter").click();
+  for (const status of ["loading", "error"]) {
+    await page.evaluate((locationsStatus) => window.fixture.publish({ locationsStatus }), status);
+    await rendered(page);
+    assert.equal(await page.locator("#locationLoadStatus").isVisible(), true);
+    assert.equal(
+      await page.locator("#locationLoadStatus").textContent(),
+      catalog[status === "loading" ? "refreshingLocations" : "locationsRefreshError"].message,
+    );
+    assert.equal(await page.locator("#locationEmpty").isVisible(), false);
+    assert.equal(await page.locator("#locationList .location-favorite").count(), 0);
+    assert.equal(await page.locator("#refreshLocationsButton").isDisabled(), status === "loading");
+  }
+  await page.evaluate(
+    (locations) => {
+      const f = window.fixture;
+      f.responsePatches.refresh_locations = {
+        locations,
+        locationsStatus: "ready",
+        locationPreferences: {
+          ...f.snapshot.locationPreferences,
+          favoriteIds: f.snapshot.locationPreferences.unavailableFavoriteIds,
+          unavailableFavoriteIds: [],
+          recommendedLocationId: "fr",
+        },
+      };
+    },
+    [connected.locations[0], otherLocation],
+  );
+  await page.locator("#refreshLocationsButton").click();
+  await refreshed(page);
+  assert.equal(await page.locator("#locationLoadStatus").isVisible(), false);
+  assert.deepEqual(
+    await page
+      .locator('#locationList .location-favorite[aria-pressed="true"]')
+      .evaluateAll((buttons) => buttons.map((button) => button.dataset.focusKey)),
+    ["favorite:fr", "favorite:de"],
+  );
+  assert.equal(await page.locator("#locationList .location-unavailable-favorite").count(), 0);
+  assert.equal(
+    await page.evaluate(() => window.fixture.commands.includes("set_location_favorite")),
+    false,
+  );
+  record(
+    "Loading and failed empty catalogs withhold anonymous removal actions until both saved favorites return on refresh",
+  );
+  await page.close();
+
   page = await open();
   await page.evaluate(() => {
     window.fixture.applyFavorites = true;

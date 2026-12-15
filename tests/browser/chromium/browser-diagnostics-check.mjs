@@ -53,6 +53,7 @@ const contents = new Map();
 const requests = [];
 let serial = 0;
 let legacy = false;
+let draftLimitReached = false;
 let heldType = null;
 let held = null;
 const clone = (value) => structuredClone(value);
@@ -183,6 +184,10 @@ await context.exposeBinding("diagnosticFixtureRequest", async (_source, request)
     case "diagnostics_state":
       break;
     case "diagnostics_run":
+      if (draftLimitReached) {
+        error = "draft_limit";
+        break;
+      }
       await publish({ preparing: true });
       reportId = makeReport();
       await publish({ preparing: false });
@@ -393,6 +398,18 @@ try {
   assert.equal(await page.locator("#checkList li").count(), 3);
   assert.equal(await page.locator("#sendConsent").isChecked(), false);
   assert.equal(await page.locator("#sendButton").isDisabled(), true);
+  state.reports[0].temporary = true;
+  await publish();
+  assert.ok(
+    (await page.locator("#reportSelect option:checked").textContent()).includes(
+      catalog.diagnosticsTemporaryLabel.message,
+    ),
+  );
+  assert.equal(
+    await page.locator("#reportStatus").textContent(),
+    catalog.diagnosticsStatusTemporary.message,
+  );
+  assert.equal(await page.locator("#exportButton").isEnabled(), true);
   const downloadEvent = page.waitForEvent("download");
   await page.locator("#exportButton").click();
   const download = await downloadEvent;
@@ -400,6 +417,17 @@ try {
   const saved = join(output, "synthetic-export.json");
   await download.saveAs(saved);
   assert.deepEqual(JSON.parse(await readFile(saved, "utf8")), contents.get(anonymousId));
+  delete state.reports[0].temporary;
+  await publish();
+  assert.equal(
+    await page.locator("#reportStatus").textContent(),
+    catalog.diagnosticsStatus_ready.message,
+  );
+  assert.equal(await page.locator("#reportSelect").inputValue(), anonymousId);
+  assert.equal(await page.locator("#exportButton").isEnabled(), true);
+  record(
+    "A temporary draft remains exportable and the warning clears when storage confirms the same report",
+  );
   assert.equal(
     requests.some((request) => request.type === "diagnostics_send"),
     false,
@@ -407,6 +435,18 @@ try {
   record(
     "Without an account: local report, check summary and validated Blob export; no sending or opt-in",
   );
+
+  draftLimitReached = true;
+  await page.locator("#runButton").click();
+  await page.locator("#pageError").waitFor({ state: "visible" });
+  draftLimitReached = false;
+  assert.equal(
+    await page.locator("#pageError").textContent(),
+    catalog.diagnosticsDraftLimit.message,
+  );
+  assert.equal(await page.locator("#reportSelect").inputValue(), anonymousId);
+  assert.equal(await page.locator("#exportButton").isEnabled(), true);
+  record("A signed-out draft limit points to local storage and keeps the selected draft available");
 
   await publish({ signedIn: true, autoReportingUnavailable: true });
   assert.equal(
@@ -499,6 +539,27 @@ try {
   await reportLoaded(page);
   assert.equal(await page.locator("#sendConsent").isChecked(), false);
   assert.equal(await page.locator("#cancelButton").isVisible(), true);
+  const nextAttemptAt = Date.now() + 3_600_000;
+  Object.assign(state.reports[0], { attempts: 1, nextAttemptAt, error: "delivery_failed" });
+  await publish();
+  const retryTime = await page.evaluate(
+    (when) =>
+      new Intl.DateTimeFormat(document.documentElement.lang, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(when)),
+    nextAttemptAt,
+  );
+  assert.equal(
+    await page.locator("#reportStatus").textContent(),
+    catalog.diagnosticsStatus_pending.message +
+      " · " +
+      catalog.diagnosticsRetryAt.message.replace("$1", retryTime),
+  );
+  assert.equal(await page.locator("#reportFailure").isVisible(), false);
+  record("A deferred delivery displays the localized retry time without a terminal error alert");
+  state.reports[0].nextAttemptAt = null;
+  delete state.reports[0].error;
   await page.locator("#cancelButton").click();
   await page.waitForFunction(
     () => document.getElementById("reportStatus").textContent === "Envoi annulé",
@@ -563,6 +624,12 @@ try {
   contents.get(malformedId).email = "synthetic-secret@example.invalid";
   await publish({ signedIn: true });
   await page.locator("#reportContentError").waitFor({ state: "visible" });
+  assert.equal(
+    await page.locator("#reportContentError").textContent(),
+    catalog.diagnosticsReadError.message,
+  );
+  assert.equal(await page.locator("#retryReportButton").isVisible(), true);
+  assert.equal(await page.locator("#retryReportButton").isEnabled(), true);
   assert.equal(await page.locator("#reportJson").textContent(), "");
   assert.equal(await page.locator("#exportButton").isDisabled(), true);
   assert.equal(await page.locator("#sendButton").isDisabled(), true);

@@ -2,6 +2,7 @@
 
 import { extensionApi } from "@platform/bridge";
 import type { LocalCommit } from "./storage";
+import { isLocationId } from "../shared/location-preferences";
 import { boundedRead } from "../shared/read-deadline";
 import {
   DEFAULT_SECURITY_STATE,
@@ -136,18 +137,10 @@ function sanitize(value: unknown): SecurityState {
     value.retryNotBefore > 0
       ? { retryAfterMs: value.retryAfterMs }
       : {}),
-    selectedLocationId:
-      typeof value.selectedLocationId === "string" &&
-      value.selectedLocationId.length > 0 &&
-      value.selectedLocationId.length <= 256
-        ? value.selectedLocationId
-        : null,
-    capacityBlockedLocationId:
-      typeof value.capacityBlockedLocationId === "string" &&
-      value.capacityBlockedLocationId.length > 0 &&
-      value.capacityBlockedLocationId.length <= 256
-        ? value.capacityBlockedLocationId
-        : null,
+    selectedLocationId: isLocationId(value.selectedLocationId) ? value.selectedLocationId : null,
+    capacityBlockedLocationId: isLocationId(value.capacityBlockedLocationId)
+      ? value.capacityBlockedLocationId
+      : null,
     // A deadline without its marker, or one which cannot be read, suspends nothing more
     // than the marker alone does.
     ...(value.proxyCreationUncertain === true &&

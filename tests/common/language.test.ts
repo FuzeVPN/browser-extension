@@ -65,9 +65,21 @@ describe("language selection", () => {
     ["zh-CN", "zh-CN"],
     ["zh-SG", "zh-CN"],
     ["zh-Hans", "zh-CN"],
+    ["zh-Hans-HK", "zh-CN"],
+    ["zh-Hans-TW", "zh-CN"],
+    ["zh-Hans-MO", "zh-CN"],
+    ["ZH_hans_HK", "zh-CN"],
+    ["zh-CN-x-hk", "zh-CN"],
+    ["zh-yue-HK", "zh-TW"],
+    ["zh-cmn-Hant-TW", "zh-TW"],
+    ["zh-cmn-Hans-HK", "zh-CN"],
+    ["zh-x-hant", "zh-CN"],
     ["zh-TW", "zh-TW"],
     ["zh-HK", "zh-TW"],
+    ["zh-MO", "zh-TW"],
     ["zh-Hant", "zh-TW"],
+    ["zh-Hant-CN", "zh-TW"],
+    ["zh-Hant-SG", "zh-TW"],
     ["fa-IR", "fa"],
     ["ur-PK", "ur"],
     ["fil-PH", "fil"],
@@ -126,6 +138,11 @@ describe("language selection", () => {
     ["", "en"],
   ])("resolves automatic %s to %s", (browser, expected) => {
     expect(resolveLanguage("auto", browser)).toBe(expected);
+  });
+  it("OK LG110 prefers the requested Chinese script over a conflicting region", () => {
+    expect(resolveLanguage("auto", "zh-Hans-HK")).toBe("zh-CN");
+    expect(resolveLanguage("auto", "zh-Hant-CN")).toBe("zh-TW");
+    expect(resolveLanguage("zh-TW", "zh-Hans-HK")).toBe("zh-TW");
   });
   it("exposes the seventy supported languages in the requested order", () => {
     expect(Object.keys(LANGUAGE_NAMES)).toEqual([

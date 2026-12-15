@@ -471,7 +471,7 @@
     "message": "Нема изузетих сајтова. Додајте само сајтове које желите да користите без VPN-а."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 сајтова"
+    "message": "$1 / $2 сајтова"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Домен и поддомени"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Пређи на светлу тему"
+  },
+  "subscriptionUnavailable": {
+    "message": "Статус претплате није доступан"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Привремени извештај. Извезите га одмах."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Достигнут је највећи број нацрта."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Достигнут је највећи број нацрта. Избришите локални извештај."
+  },
+  "diagnosticsReadError": {
+    "message": "Није могуће прочитати овај извештај. Покушајте поново."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Следећи покушај је заказан за $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Привремено"
   }
 }

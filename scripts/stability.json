@@ -875,5 +875,124 @@
     "priority": "P3",
     "status": "corrected",
     "tests": []
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "DG101",
+    "group": 1,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK DG101 une écriture antérieure ne confirme pas un nouveau brouillon temporaire"]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "PU102",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK PU102 offers removal of unavailable favorites only after an empty catalogue is confirmed"
+    ]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "PU103",
+    "group": 3,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK PU103 keeps unavailable billing distinct from inactive billing until refresh restores the date"
+    ]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "PU104",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK PU104 brings a promoted favorite back into view and follows it down after removal"
+    ]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "PU105",
+    "group": 5,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK PU105 finds the displayed server name in either catalogue order and still matches raw geography"
+    ]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "LC106",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK LC106 keeps a maximum-length location ID intact across restarts without truncating longer IDs"
+    ]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "DG107",
+    "group": 7,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK DG107 le quota de brouillons sans compte se libère après une suppression"]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "DG108",
+    "group": 8,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK DG108 only suggests exporting an unavailable delivery when there is a readable local copy"
+    ]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "DG109",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK DG109 limits the fallback to twelve reads during a one-hour retry delay"]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "LG110",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK LG110 prefers the requested Chinese script over a conflicting region"]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "PK111",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK PK111 checks parity for individual Chromium packaging of chrome with an absent or stale peer",
+      "OK PK111 checks parity for individual Chromium packaging of edge with an absent or stale peer"
+    ]
+  },
+  {
+    "baseline": "1.1.8",
+    "id": "PU112",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.9",
+    "id": "DG113",
+    "group": 1,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK DG113 restores a rejected batch from session storage before the first retry"]
   }
 ]

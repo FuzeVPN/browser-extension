@@ -19,6 +19,8 @@ import { withReadDeadline } from "../../src/core/shared/read-deadline";
 
 interface Subject {
   busy: boolean;
+  document: { visibilityState: string };
+  schedulePoll(visibilityChanged?: boolean): void;
   selectedId: string | null;
   selectReport(id: string): void;
   content: DiagnosticReport | null;
@@ -74,7 +76,7 @@ const REPORT: DiagnosticReport = {
   truncated: false,
   dropped_events: 0,
 };
-// A report waiting for its next upload attempt: the page polls the worker every five seconds.
+// The next upload attempt is already due.
 const STATE: DiagnosticUiState = {
   version: 1,
   workerId: "worker-1",
@@ -92,7 +94,7 @@ const STATE: DiagnosticUiState = {
       createdAt: REPORT.created_at,
       status: "pending",
       attempts: 1,
-      nextAttemptAt: NOW + 66_000,
+      nextAttemptAt: NOW,
       canSend: false,
     },
   ],
@@ -123,6 +125,7 @@ function setup() {
   });
   const client = new DiagnosticConnection(() => subject.changed(), send);
   const context = {
+    Date,
     busy: false,
     localFailure: null,
     exportingConnectionLog: false,
@@ -178,8 +181,67 @@ async function refusedCommand(elapsed: number, refusal: (typeof refusals)[number
   return f;
 }
 
+describe("diagnostics page polling", () => {
+  beforeEach(() => vi.useFakeTimers({ now: NOW }));
+  afterEach(() => vi.useRealTimers());
+
+  async function waiting() {
+    const f = setup();
+    const state = structuredClone(STATE);
+    state.reports[0]!.nextAttemptAt = NOW + 3_600_000;
+    f.send.mockImplementation(async (request) => ({
+      ...reply(),
+      state,
+      ...(request.type === "diagnostics_report" ? { report: REPORT } : {}),
+    }));
+    const publish = () => f.client.receive({ type: "diagnostics_changed", state });
+    const reads = () => f.send.mock.calls.filter(([r]) => r.type === "diagnostics_state").length;
+    publish();
+    await vi.advanceTimersByTimeAsync(0);
+    return { ...f, state, publish, reads };
+  }
+
+  it("OK DG109 limits the fallback to twelve reads during a one-hour retry delay", async () => {
+    const { reads } = await waiting();
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(reads()).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_300_000);
+    expect(reads()).toBe(11);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads()).toBe(12);
+  });
+
+  it("polls at the earliest deadline and resumes promptly on visibility and active work", async () => {
+    const { subject, state, publish, reads } = await waiting();
+    state.reports.push({
+      ...state.reports[0]!,
+      id: "a1000000-0000-4000-8000-000000000002",
+      nextAttemptAt: NOW + 66_000,
+    });
+    state.revision++;
+    publish();
+    await vi.advanceTimersByTimeAsync(65_999);
+    expect(reads()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads()).toBe(1);
+    subject.document.visibilityState = "hidden";
+    subject.schedulePoll(true);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(reads()).toBe(1);
+    subject.document.visibilityState = "visible";
+    subject.schedulePoll(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads()).toBe(2);
+    state.reports[1]!.status = "sending";
+    state.revision++;
+    publish();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(reads()).toBe(3);
+  });
+});
+
 describe("the diagnostics page while a command is refused", () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => vi.useFakeTimers({ now: NOW }));
   afterEach(() => vi.useRealTimers());
 
   it("releases the journal export after the deadline and discards a late download", async () => {

@@ -34,6 +34,19 @@ function fixture(initial?: unknown) {
 }
 
 describe("the IPv4 remembered for each VPN location", () => {
+  it("OK LC106 keeps a maximum-length location ID intact across restarts without truncating longer IDs", async () => {
+    const f = fixture();
+    const id = "x".repeat(256);
+    await f.book.initialize();
+    f.book.record(measured(id, "8.8.4.4"));
+    f.book.record(measured(id + "y", "9.9.9.9"));
+    await f.settle();
+    const restarted = fixture(f.state.stored);
+    await restarted.book.initialize();
+    expect(restarted.book.recall(id)).toBe("8.8.4.4");
+    expect(restarted.book.recall(id + "y")).toBeNull();
+  });
+
   it("is the last verified VPN measurement of that location", async () => {
     const f = fixture();
     await f.book.initialize();

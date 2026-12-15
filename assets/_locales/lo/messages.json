@@ -471,7 +471,7 @@
     "message": "ບໍ່ມີເວັບໄຊທີ່ຍົກເວັ້ນ. ເພີ່ມສະເພາະເວັບໄຊທີ່ທ່ານຕ້ອງການໃຊ້ໂດຍບໍ່ມີ VPN."
   },
   "siteExclusionsCount": {
-    "message": "ເວັບໄຊ $1 / 100"
+    "message": "ເວັບໄຊ $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ໂດເມນ ແລະ ໂດເມນຍ່ອຍ"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ປ່ຽນເປັນຮູບແບບແຈ້ງ"
+  },
+  "subscriptionUnavailable": {
+    "message": "ບໍ່ສາມາດກວດສອບສະຖານະການສະໝັກໃຊ້ໄດ້"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "ນີ້ແມ່ນລາຍງານຊົ່ວຄາວ. ກະລຸນາສົ່ງອອກດຽວນີ້."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "ຮອດຂີດຈຳກັດສຳລັບສະບັບຮ່າງແລ້ວ."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "ຮອດຂີດຈຳກັດສຳລັບສະບັບຮ່າງແລ້ວ. ກະລຸນາລຶບລາຍງານໃນເຄື່ອງໜຶ່ງສະບັບ."
+  },
+  "diagnosticsReadError": {
+    "message": "ບໍ່ສາມາດອ່ານລາຍງານນີ້ໄດ້. ກະລຸນາລອງໃໝ່."
+  },
+  "diagnosticsRetryAt": {
+    "message": "ຈະລອງໃໝ່ໃນວັນທີ $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "ຊົ່ວຄາວ"
   }
 }

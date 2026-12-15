@@ -471,7 +471,7 @@
     "message": "Bogag la reebay ma jiraan. Ku dar oo keliya bogagga aad rabto inaad isticmaasho VPN la'aan."
   },
   "siteExclusionsCount": {
-    "message": "Bogag $1 / 100"
+    "message": "Bogag $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domain-ka iyo domain-yada hoose"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "U beddel muuqaalka iftiinka"
+  },
+  "subscriptionUnavailable": {
+    "message": "Xaaladda is-diiwaangelinta lama heli karo"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Warbixintani waa ku meel gaar. Hadda dhoofi."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Waxaad gaartay xadka qabyo-qoraallada."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Waxaad gaartay xadka qabyo-qoraallada. Tirtir hal warbixin oo ku kaydsan qalabkan."
+  },
+  "diagnosticsReadError": {
+    "message": "Warbixintan lama akhrin karin. Mar kale isku day."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Isku dayga xiga wuxuu dhacayaa $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Ku meel gaar ah"
   }
 }

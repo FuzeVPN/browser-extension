@@ -471,7 +471,7 @@
     "message": "No excluded sites. Add only sites you want to use without the VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 sites"
+    "message": "$1 / $2 sites"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domain and subdomains"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Switch to light theme"
+  },
+  "subscriptionUnavailable": {
+    "message": "Subscription status unavailable"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Temporary report. Export it now."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Draft limit reached."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Draft limit reached. Delete a local report."
+  },
+  "diagnosticsReadError": {
+    "message": "Could not read this report. Try again."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Next attempt on $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Temporary"
   }
 }

@@ -1160,6 +1160,7 @@ describe("Assistance — critères de fermeture", () => {
     expect(reads()).toEqual([reportId, reportId]);
     expect(p.client.available).toBe(true);
     expect(p.element("reportContentError").hidden).toBe(false);
+    expect(p.element("reportContentError").textContent).toBe("diagnosticsReadError");
     expect(p.elements.export.disabled).toBe(true);
     expect(p.content).toBeNull();
     expect(retry.hidden).toBe(false);
@@ -1281,7 +1282,7 @@ describe("Assistance — export et quota", () => {
     };
     const full = async () => {
       const result = await click(p.elements.run, "diagnostics_run");
-      expect(result).toMatchObject({ ok: false, error: "queue_full" });
+      expect(result).toMatchObject({ ok: false, error: "draft_limit" });
       expect(ids()).toEqual(original);
       expect(p.selectedId).toBe(selected);
       expect(p.state.workerId).not.toBe(before);
@@ -1289,7 +1290,7 @@ describe("Assistance — export et quota", () => {
         banner.hidden,
         "Le refus de quota ne doit pas attendre un deuxième clic pour être signalé",
       ).toBe(false);
-      expect(banner.textContent).toBe("diagnosticsQueueFull");
+      expect(banner.textContent).toBe("diagnosticsDraftLimit");
     };
     await full();
     const awake = p.state.workerId;

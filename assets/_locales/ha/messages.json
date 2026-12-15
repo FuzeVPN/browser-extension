@@ -471,7 +471,7 @@
     "message": "Babu shafukan da aka keɓe. Ƙara shafukan da kake so ka yi amfani da su ba tare da VPN ba kawai."
   },
   "siteExclusionsCount": {
-    "message": "Shafuka $1 / 100"
+    "message": "Shafuka $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Yanki da ƙananan yankuna"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Canza zuwa jigon haske"
+  },
+  "subscriptionUnavailable": {
+    "message": "Ba a iya duba matsayin biyan kuɗi ba"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Wannan rahoto na ɗan lokaci ne. Fitar da shi yanzu."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "An kai iyakar adadin daftari."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "An kai iyakar adadin daftari. Share rahoto ɗaya daga wannan na’ura."
+  },
+  "diagnosticsReadError": {
+    "message": "Ba a iya karanta wannan rahoto ba. Sake gwadawa."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Za a sake gwadawa a $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Na ɗan lokaci"
   }
 }

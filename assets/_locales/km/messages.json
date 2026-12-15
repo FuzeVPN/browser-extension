@@ -471,7 +471,7 @@
     "message": "គ្មានគេហទំព័រដែលបានដកចេញទេ។ បន្ថែមតែគេហទំព័រដែលអ្នកចង់ប្រើដោយគ្មាន VPN ប៉ុណ្ណោះ។"
   },
   "siteExclusionsCount": {
-    "message": "គេហទំព័រ $1 / 100"
+    "message": "គេហទំព័រ $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "ដែន និងដែនរង"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "ប្ដូរទៅរូបរាងភ្លឺ"
+  },
+  "subscriptionUnavailable": {
+    "message": "មិនអាចពិនិត្យស្ថានភាពការជាវបានទេ"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "នេះជារបាយការណ៍បណ្ដោះអាសន្ន។ សូមនាំចេញឥឡូវនេះ។"
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "បានដល់កម្រិតកំណត់សម្រាប់សេចក្ដីព្រាងហើយ។"
+  },
+  "diagnosticsDraftLimit": {
+    "message": "បានដល់កម្រិតកំណត់សម្រាប់សេចក្ដីព្រាងហើយ។ សូមលុបរបាយការណ៍មួយនៅលើឧបករណ៍នេះ។"
+  },
+  "diagnosticsReadError": {
+    "message": "មិនអាចអានរបាយការណ៍នេះបានទេ។ សូមព្យាយាមម្ដងទៀត។"
+  },
+  "diagnosticsRetryAt": {
+    "message": "នឹងព្យាយាមម្ដងទៀតនៅ $1។"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "បណ្ដោះអាសន្ន"
   }
 }

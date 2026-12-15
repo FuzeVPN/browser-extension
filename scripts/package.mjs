@@ -60,25 +60,43 @@ export function verifyArchive(bytes, expected) {
     throw new Error("ZIP inventory differs from distribution");
 }
 
-async function archiveSlot(directory, name) {
+async function archiveSlot(directory, name, recover = false) {
   directory = await safeOutput(directory);
   if (!/^[a-z0-9][a-z0-9.-]*\.zip$/.test(name)) throw new Error("Invalid publication filename");
   const zipPath = await safeOutput(resolve(directory, name));
   const hashPath = await safeOutput(resolve(directory, name.replace(/\.zip$/, ".sha256")));
   const hasZip = await exists(zipPath);
   const hasHash = await exists(hashPath);
-  if (hasZip !== hasHash)
-    throw new Error("Incomplete existing release. Use a new version; nothing was overwritten.");
-  return { name, zipPath, hashPath, hasZip };
+  const recoverHash = recover && hasZip && !hasHash;
+  if (hasZip !== hasHash && !recoverHash)
+    throw new Error(
+      hasZip
+        ? "Incomplete existing release. Verify an interrupted ZIP with npm run package -- --recover."
+        : "Incomplete existing release. Missing ZIP; nothing was overwritten.",
+    );
+  return { name, zipPath, hashPath, hasZip, recoverHash };
 }
 
-async function prepareArchive({ name, zipPath, hashPath, hasZip }, entries, expected, pending) {
+async function prepareArchive(
+  { name, zipPath, hashPath, hasZip, recoverHash },
+  entries,
+  expected,
+  pending,
+) {
   entries = [...entries];
   for (const [entry, contents] of entries) assertPublicEntry(entry, contents);
   if (hasZip) {
     const bytes = await readFile(await safeOutput(zipPath));
     verifyArchive(bytes, expected);
     const checksum = `${digest(bytes).toUpperCase()}  ${name}\n`;
+    if (recoverHash) {
+      // Matching uncompressed contents alone cannot prove the identity of an
+      // interrupted ZIP. Recreate it from verified inputs down to the last byte.
+      if (!pending || !bytes.equals(createZip(entries)))
+        throw new Error(`Interrupted ZIP differs from deterministic rebuild: ${name}`);
+      pending.push([hashPath, checksum, { zipPath, bytes }]);
+      return { archive: name, sha256: digest(bytes), preserved: true, recoveredChecksum: true };
+    }
     if ((await readFile(await safeOutput(hashPath), "utf8")) !== checksum)
       throw new Error("Existing archive checksum differs");
     return { archive: name, sha256: digest(bytes), preserved: true };
@@ -98,10 +116,10 @@ async function publishBatch(directory, pending) {
   const staged = [];
   const committed = [];
   try {
-    for (const [destination, contents] of pending) {
+    for (const [destination, contents, proof] of pending) {
       const file = await safeOutput(resolve(stage, basename(destination)));
       const handle = await open(file, "wx");
-      staged.push([file, destination]);
+      staged.push([file, destination, proof]);
       try {
         await handle.writeFile(contents);
       } finally {
@@ -109,7 +127,9 @@ async function publishBatch(directory, pending) {
       }
     }
     await mkdir(await safeOutput(directory), { recursive: true });
-    for (const [file, destination] of staged) {
+    for (const [file, destination, proof] of staged) {
+      if (proof && !(await readFile(await safeOutput(proof.zipPath))).equals(proof.bytes))
+        throw new Error(`Interrupted ZIP changed before recovery: ${basename(proof.zipPath)}`);
       // Link creation is atomic and never replaces an existing destination.
       await link(file, await safeOutput(destination));
       committed.push(destination);
@@ -165,7 +185,7 @@ async function prepareTarget({ target, version, files }, slots, pending) {
   return { ...packaged, store };
 }
 
-export async function packageRelease(targets, includeSources = false) {
+async function packageBatch(targets, includeSources, recover) {
   return withPackageLock(async () => {
     const directory = await safeOutput(resolve(projectRoot, "releases"));
     const sources = readReleaseSources();
@@ -173,15 +193,14 @@ export async function packageRelease(targets, includeSources = false) {
     const { version } = JSON.parse(sources.get("package.json").toString("utf8"));
     // A previous invocation may already have published part of this version.
     // Validate its ZIPs and checksums even when adding only a different target.
-    const sourceSlot = await archiveSlot(directory, `fuzevpn-extensions-v${version}-sources.zip`);
+    const slot = (name) => archiveSlot(directory, name, recover);
+    const sourceSlot = await slot(`fuzevpn-extensions-v${version}-sources.zip`);
     const slots = new Map();
     const required = new Set(includeSources ? TARGETS : targets);
     for (const target of TARGETS) {
-      const regular = await archiveSlot(directory, `fuzevpn-${target}-v${version}.zip`);
+      const regular = await slot(`fuzevpn-${target}-v${version}.zip`);
       const store =
-        target === "edge"
-          ? await archiveSlot(directory, `fuzevpn-edge-v${version}-store.zip`)
-          : undefined;
+        target === "edge" ? await slot(`fuzevpn-edge-v${version}-store.zip`) : undefined;
       slots.set(target, { regular, store });
       if (regular.hasZip || store?.hasZip) required.add(target);
     }
@@ -195,7 +214,10 @@ export async function packageRelease(targets, includeSources = false) {
         throw new Error("Sources changed between targets");
       verified.push(inputs);
     }
-    if (verified.some(({ target }) => target !== "firefox")) await verifyChromiumParity();
+    if (required.has("chrome") || required.has("edge")) {
+      const optionalPeer = ["chrome", "edge"].find((target) => !required.has(target));
+      await verifyChromiumParity({ optionalPeer });
+    }
 
     // Do not publish even the first ZIP until the whole batch, including existing
     // releases and their checksums, has been checked and the inputs revalidated.
@@ -229,13 +251,19 @@ export async function packageRelease(targets, includeSources = false) {
   });
 }
 
+export function packageRelease(targets, includeSources = false) {
+  return packageBatch(targets, includeSources, false);
+}
+
 export async function packageTarget(target) {
   const [result] = await packageRelease([target]);
   return result;
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const all = process.argv.length === 3 && process.argv[2] === "--all";
-  const results = await packageRelease(all ? TARGETS : selectTargets(), all);
+  const args = process.argv.slice(2);
+  const recover = args.length === 2 && args[0] === "--all" && args[1] === "--recover";
+  const all = recover || (args.length === 1 && args[0] === "--all");
+  const results = await packageBatch(all ? TARGETS : selectTargets(args), all, recover);
   for (const result of results) process.stdout.write(`${JSON.stringify(result)}\n`);
 }

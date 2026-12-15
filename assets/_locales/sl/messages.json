@@ -471,7 +471,7 @@
     "message": "Ni izvzetih spletnih mest. Dodajte le spletna mesta, ki jih želite uporabljati brez VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 spletnih mest"
+    "message": "$1 / $2 spletnih mest"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domena in poddomene"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Preklopi na svetlo temo"
+  },
+  "subscriptionUnavailable": {
+    "message": "Stanje naročnine ni na voljo"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Začasno poročilo. Izvozite ga zdaj."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Doseženo je največje število osnutkov."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Doseženo je največje število osnutkov. Izbrišite lokalno poročilo."
+  },
+  "diagnosticsReadError": {
+    "message": "Tega poročila ni bilo mogoče prebrati. Poskusite znova."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Naslednji poskus bo $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Začasno"
   }
 }

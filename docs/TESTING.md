@@ -24,13 +24,46 @@ Chrome and Edge must match byte for byte outside `manifest.json`.
 `--verify-only` independently reconstructs all targets in memory and compares them
 with `dist/` without launching a browser.
 
-Use `npm run validate:tests` for a unit run with recorded inputs and results. Its
+`npm run validate` includes one unfiltered `npm run validate:tests` run. CI archives
+the summary separately from the release packages. Run `npm run validate:tests`
+directly to repeat the unit and acceptance checks alone. Its
 `run.json` must show success, stable inputs, a zero exit code and no unhandled errors.
 The full run also matches every named acceptance test in the
 [stability register](../scripts/stability.json) to exactly one passing result. A
-missing, skipped or duplicate test fails the run. The nine tooling items have separate
-checks in the browser, packaging and TypeScript suites. A targeted run helps diagnose a failure. Repeat the unfiltered run after fixing it.
+missing, skipped or duplicate test fails the run. The nine tooling items from 1.1.7
+have separate checks in the browser, packaging and TypeScript suites. The 1.1.8
+register adds twelve named checks. PU112 requires the forced-colours rendering
+check in the `popup-audit-fixes` browser suite. A targeted run helps diagnose a
+failure. Repeat the unfiltered run after fixing it.
 On a busy machine, run unit and native suites separately to avoid contention.
+
+## Regression checks for 1.1.10
+
+- Reject the primary session write, prepare two drafts, then restart before the
+  first alarm. Check that the missing reports survive and that the recovery
+  entry clears on merge. Verify ownership changes, a deletion before restart,
+  a full store after a failed post-send cleanup and delayed receipt restoration.
+- Reject both writes, then allow reads to trigger a new attempt. Free a slot
+  after a partial load and verify that a failed deletion leaves the draft
+  temporary until the successful deletion and replacement are committed together.
+
+## Regression checks for 1.1.9
+
+- Fail a draft write, read and export the temporary copy, then restart either
+  before or after a successful retry. An earlier in-flight write cannot confirm
+  the later draft. Filling the local store and filling the upload queue have
+  different feedback. Test an unreadable draft as well as a readable copy.
+- Check the earliest scheduled upload across multiple reports, an active upload
+  alongside a delayed one, and hiding and restoring the page.
+- In the location dialog, compare empty loading, failed and confirmed catalogues.
+  Search the complete numbered name of a duplicate. Toggle a favourite with the
+  keyboard at the bottom of a long list and check the focused button's bounds.
+  Compare the active filters in forced colours. Check both RTL and LTR layouts.
+- Verify unknown, inactive and active subscription cards, localized counters,
+  explicit Chinese script choices and location IDs of lengths 200, 201, 256 and 257.
+- Package Chrome and Edge individually with the peer absent, stale and matching.
+  Exercise recovery in an isolated fixture after interruption between linking a
+  ZIP and its checksum. Changed bytes or an orphan checksum must fail.
 
 ## Native browser checks
 

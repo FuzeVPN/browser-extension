@@ -471,7 +471,7 @@
     "message": "Hakuna tovuti zilizotengwa. Ongeza tu tovuti unazotaka kutumia bila VPN."
   },
   "siteExclusionsCount": {
-    "message": "Tovuti: $1 / 100"
+    "message": "Tovuti: $1 / $2"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Kikoa na vikoa vidogo"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Badili utumie mandhari mepesi"
+  },
+  "subscriptionUnavailable": {
+    "message": "Hali ya usajili haipatikani"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Hii ni ripoti ya muda. Ihamishe sasa."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Umefikia kikomo cha rasimu."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Umefikia kikomo cha rasimu. Futa ripoti moja iliyo kwenye kifaa."
+  },
+  "diagnosticsReadError": {
+    "message": "Imeshindikana kusoma ripoti hii. Jaribu tena."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Jaribio linalofuata litafanyika $1"
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Ya muda"
   }
 }

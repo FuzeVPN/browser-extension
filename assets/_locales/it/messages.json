@@ -471,7 +471,7 @@
     "message": "Nessun sito escluso. Aggiungi solo i siti che vuoi usare senza VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 siti"
+    "message": "$1 / $2 siti"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Dominio e sottodomini"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Passa al tema chiaro"
+  },
+  "subscriptionUnavailable": {
+    "message": "Stato dell’abbonamento non disponibile"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Rapporto temporaneo. Esportalo ora."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Limite di bozze raggiunto."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Limite di bozze raggiunto. Elimina un rapporto locale."
+  },
+  "diagnosticsReadError": {
+    "message": "Impossibile leggere questo rapporto. Riprova."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Prossimo tentativo il $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Temporaneo"
   }
 }

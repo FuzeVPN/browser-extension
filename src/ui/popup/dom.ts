@@ -11,6 +11,14 @@
 /** The control which had the keyboard focus when it was disabled. */
 let parked: object | null = null;
 
+// A single catalogue render may label hundreds of rows in the same language.
+let counts: { locale: string; formatter: Intl.NumberFormat } | undefined;
+
+export function formatCount(value: number, locale: string): string {
+  if (counts?.locale !== locale) counts = { locale, formatter: new Intl.NumberFormat(locale) };
+  return counts.formatter.format(value);
+}
+
 interface Control {
   disabled: boolean;
   readonly ownerDocument: { readonly activeElement: unknown; readonly body: unknown };

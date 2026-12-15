@@ -471,7 +471,7 @@
     "message": "Aucun site exclu. Ajoutez uniquement les sites que vous souhaitez utiliser sans VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 sites"
+    "message": "$1 / $2 sites"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domaine et sous-domaines"
@@ -774,7 +774,7 @@
     "message": "La liste des emplacements n’a pas pu être actualisée. Réessayez."
   },
   "error_device_revoked_limit": {
-    "message": "Cet appareil a été supprimé et la liste des appareils est complète. Supprimez-en un dans « Liste des appareils », puis réessayez."
+    "message": "Cet appareil a été supprimé et la limite d’appareils est atteinte. Ouvrez « Gérer les appareils », supprimez un appareil, puis réessayez."
   },
   "noAvailableLocations": {
     "message": "Aucun emplacement n’est disponible pour le moment. Réessayez dans quelques instants."
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Passer au thème clair"
+  },
+  "subscriptionUnavailable": {
+    "message": "Statut de l’abonnement indisponible"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Rapport temporaire. Exportez-le maintenant."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Limite des brouillons atteinte."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Limite des brouillons atteinte. Supprimez un rapport local."
+  },
+  "diagnosticsReadError": {
+    "message": "Impossible de lire ce rapport. Réessayez."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Prochaine tentative le $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Temporaire"
   }
 }

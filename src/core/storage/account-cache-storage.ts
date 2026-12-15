@@ -3,6 +3,7 @@
 import { extensionApi } from "@platform/bridge";
 import type { Location } from "../api/types";
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
+import { isLocationId } from "../shared/location-preferences";
 import { withReadDeadline } from "../shared/read-deadline";
 
 export const ACCOUNT_CACHE_KEY = "fuzevpnAccountCache";
@@ -81,8 +82,7 @@ export function decodeAccountCache(value: unknown, owner: string): AccountCache 
   for (const item of locations as unknown[]) {
     if (
       !isRecord(item) ||
-      typeof item.id !== "string" ||
-      item.id.length === 0 ||
+      !isLocationId(item.id) ||
       identifiers.has(item.id) ||
       typeof item.city !== "string" ||
       typeof item.countryCode !== "string" ||

@@ -471,7 +471,7 @@
     "message": "Fără site-uri excluse. Adăugați numai site-urile pe care doriți să le utilizați fără VPN."
   },
   "siteExclusionsCount": {
-    "message": "$1 / 100 de site-uri"
+    "message": "$1 / $2 de site-uri"
   },
   "siteExclusionScopeSubdomains": {
     "message": "Domeniu și subdomenii"
@@ -958,5 +958,26 @@
   },
   "switchToLightTheme": {
     "message": "Comută la tema luminoasă"
+  },
+  "subscriptionUnavailable": {
+    "message": "Starea abonamentului nu este disponibilă"
+  },
+  "diagnosticsStatusTemporary": {
+    "message": "Raport temporar. Exportați-l acum."
+  },
+  "diagnosticsDraftLimitReached": {
+    "message": "Ați atins limita de ciorne."
+  },
+  "diagnosticsDraftLimit": {
+    "message": "Ați atins limita de ciorne. Ștergeți un raport local."
+  },
+  "diagnosticsReadError": {
+    "message": "Acest raport nu a putut fi citit. Încercați din nou."
+  },
+  "diagnosticsRetryAt": {
+    "message": "Următoarea încercare pe $1."
+  },
+  "diagnosticsTemporaryLabel": {
+    "message": "Temporar"
   }
 }

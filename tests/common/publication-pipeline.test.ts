@@ -140,6 +140,132 @@ afterAll(async () => {
 }, PIPELINE_TIMEOUT);
 
 describe("exact publication pipeline rejects unsafe inputs before writing artifacts", () => {
+  it.each([
+    ["chrome", "edge", 1],
+    ["edge", "chrome", 2],
+  ] as const)(
+    "OK PK111 checks parity for individual Chromium packaging of %s with an absent or stale peer",
+    async (target, peer, count) => {
+      const peerDirectory = join(project, "dist", peer);
+      const saved = join(fixture, `saved-${peer}`);
+      const releases = join(project, "releases");
+      const config = join(project, "vite.config.ts");
+      const original = await readFile(config, "utf8");
+      await rename(peerDirectory, saved);
+      await mkdir(releases, { recursive: true });
+      try {
+        // Change just the output path of the missing peer. Skipping the
+        // comparison altogether would incorrectly publish this distribution.
+        await writeFile(
+          config,
+          original.replace(
+            '"background/service-worker.js"',
+            `(target === "${peer}" ? "different.js" : "background/service-worker.js")`,
+          ),
+        );
+        const different = run("scripts/package.mjs", [target]);
+        expect(different.status, different.output).toBe(1);
+        expect(different.output).toContain("Chrome/Edge differ outside manifest.json");
+        expect(await readdir(releases)).toEqual([]);
+        await writeFile(config, original);
+        const packaged = run("scripts/package.mjs", [target]);
+        expect(packaged.status, packaged.output).toBe(0);
+        expect(await archives()).toHaveLength(count);
+        expect((await archives()).every((name) => name.startsWith(`fuzevpn-${target}-`))).toBe(
+          true,
+        );
+        await expect(lstat(peerDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+
+        await rename(releases, join(fixture, `individual-${target}`));
+        await mkdir(releases);
+        await mkdir(peerDirectory);
+        await writeFile(join(peerDirectory, "stale.txt"), "stale peer");
+        const stale = run("scripts/package.mjs", [target]);
+        expect(stale.status, stale.output).toBe(1);
+        expect(stale.output).toContain("Chrome/Edge differ outside manifest.json");
+        expect(await readdir(releases)).toEqual([]);
+      } finally {
+        await writeFile(config, original);
+        if ((await readdir(join(project, "dist"))).includes(peer))
+          await rename(peerDirectory, join(fixture, `stale-${peer}`));
+        await rename(saved, peerDirectory);
+        await rename(releases, join(fixture, `tested-individual-${target}`));
+      }
+    },
+    PIPELINE_TIMEOUT,
+  );
+
+  it(
+    "recovers an interrupted ZIP only after proving the exact bytes of a complete rebuild",
+    async () => {
+      const releases = join(project, "releases");
+      await mkdir(releases, { recursive: true });
+      try {
+        // Stop the synthetic child just after linking its first ZIP. No catch
+        // or finally runs, so the resulting pair really is incomplete.
+        const stop = `
+          import fs from "node:fs/promises";
+          import { syncBuiltinESMExports } from "node:module";
+          const link = fs.link;
+          fs.link = async (file, destination) => {
+            await link(file, destination);
+            if (destination.endsWith(".zip")) process.exit(74);
+          };
+          syncBuiltinESMExports();
+        `;
+        const interrupted = run("scripts/package.mjs", ["--all"], {
+          NODE_OPTIONS: `--import=data:text/javascript;base64,${Buffer.from(stop).toString("base64")}`,
+        });
+        expect(interrupted.status, interrupted.output).toBe(74);
+        const [name] = await archives();
+        if (!name) throw new Error("Missing interrupted fixture ZIP");
+        const zip = join(releases, name);
+        const checksum = zip.replace(/\.zip$/, ".sha256");
+        const original = await readFile(zip);
+        const originalStat = await lstat(zip);
+        expect(await readdir(releases)).toEqual([name]);
+        expect(run("scripts/package.mjs", ["--all"]).output).toContain(
+          "Incomplete existing release",
+        );
+        const recover = () => run("scripts/package.mjs", ["--all", "--recover"]);
+
+        // A different ZIP can have exactly the same inventory. Change the
+        // timestamp of the first entry in both headers, leaving its data intact.
+        const different = Buffer.from(original);
+        different.writeUInt16LE(1, 10);
+        different.writeUInt16LE(1, different.readUInt32LE(different.length - 6) + 12);
+        const saved = join(fixture, "original-interrupted.zip");
+        await rename(zip, saved);
+        await writeFile(zip, different, { flag: "wx" });
+        const refused = recover();
+        expect(refused.status, refused.output).toBe(1);
+        expect(refused.output).toContain("Interrupted ZIP differs from deterministic rebuild");
+        expect(await readdir(releases)).toEqual([name]);
+        expect(hash(await readFile(zip))).toBe(hash(different));
+        await rename(zip, join(fixture, "different-interrupted.zip"));
+        await rename(saved, zip);
+
+        const result = recover();
+        expect(result.status, result.output).toBe(0);
+        expect(result.output).toContain('"recoveredChecksum":true');
+        expect(await readdir(releases)).toHaveLength(10);
+        expect((await lstat(zip)).ino).toBe(originalStat.ino);
+        expect(hash(await readFile(zip))).toBe(hash(original));
+        expect(await readFile(checksum, "utf8")).toBe(`${hash(original).toUpperCase()}  ${name}\n`);
+
+        await rename(zip, saved);
+        const orphan = recover();
+        expect(orphan.status, orphan.output).toBe(1);
+        expect(orphan.output).toContain("Missing ZIP");
+        await expect(lstat(zip)).rejects.toMatchObject({ code: "ENOENT" });
+        expect(await readFile(checksum, "utf8")).toBe(`${hash(original).toUpperCase()}  ${name}\n`);
+      } finally {
+        await rename(releases, join(fixture, "tested-recovery"));
+      }
+    },
+    PIPELINE_TIMEOUT,
+  );
+
   it.each(["assets/Thumbs.db", "docs/notes-personnelles.txt"])(
     "rejects ignored or unreviewed local file %s in both package types",
     async (name) => {
