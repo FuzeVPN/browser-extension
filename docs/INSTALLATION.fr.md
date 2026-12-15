@@ -5,8 +5,8 @@ Les [instructions de construction](../BUILDING.md) détaillent les prérequis.
 Pour utiliser un paquet déjà compilé, extraire le ZIP correspondant au navigateur.
 Le dossier à charger doit contenir `manifest.json` à sa racine.
 
-| Navigateur | Dossier après compilation | Archive pour un essai local  |
-| ---------- | ------------------------- | ---------------------------- |
+| Navigateur | Dossier après compilation | Archive pour un essai local   |
+| ---------- | ------------------------- | ----------------------------- |
 | Chrome     | `dist/chrome`             | `fuzevpn-chrome-v1.1.10.zip`  |
 | Edge       | `dist/edge`               | `fuzevpn-edge-v1.1.10.zip`    |
 | Firefox    | `dist/firefox`            | `fuzevpn-firefox-v1.1.10.zip` |
