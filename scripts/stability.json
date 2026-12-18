@@ -462,10 +462,14 @@
     "id": "DG5",
     "group": 7,
     "priority": "P2",
-    "status": "corrected",
+    "status": "open",
     "tests": [
       "OK DG5 un rapport reçu ne bloque pas la vingtième place de brouillon après reprise",
-      "OK DG5 l’éviction du reçu ne ressuscite pas le rapport envoyé"
+      "OK DG5 l’éviction du reçu ne ressuscite pas le rapport envoyé",
+      "OK DG5 deleting the receipt before retry clears the primary draft",
+      "OK DG5 deleting the receipt before retry clears the recovery draft",
+      "OK DG5 a failed cleanup keeps the receipt until an explicit retry",
+      "OK DG5 a deleted receipt cannot be exported when assistance reopens"
     ]
   },
   {
@@ -992,7 +996,10 @@
     "id": "DG113",
     "group": 1,
     "priority": "P2",
-    "status": "corrected",
-    "tests": ["OK DG113 restores a rejected batch from session storage before the first retry"]
+    "status": "open",
+    "tests": [
+      "OK DG113 restores a rejected batch from session storage before the first retry",
+      "OK DG113 deleting a receipt at quota preserves its replacement across restarts"
+    ]
   }
 ]

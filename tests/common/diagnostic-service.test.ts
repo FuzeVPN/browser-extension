@@ -742,6 +742,136 @@ describe("diagnostic service manual consent and account boundaries", () => {
   });
 });
 
+describe("deleting an uploaded diagnostic before session cleanup", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function sentDraft(origin: "primary" | "recovery", count = 1, failCleanup = true) {
+    const f = fixture();
+    await f.service.initialize();
+    await f.settle();
+    const write = f.storage.session.set.getMockImplementation()!;
+    const refusePrimary = () => {
+      f.storage.session.set.mockImplementation(async (values) => {
+        if (DIAGNOSTIC_DRAFTS_KEY in values) throw new Error("primary unavailable");
+        await write(values);
+      });
+    };
+    if (origin === "recovery") refusePrimary();
+    const first = await f.send({ type: "diagnostics_run" });
+    if (!first.ok || !first.reportId) throw new Error("missing draft");
+    const reportId = first.reportId;
+    for (let i = 1; i < count; i++)
+      expect((await f.send({ type: "diagnostics_run" })).ok).toBe(true);
+    const others = f.service
+      .state()
+      .reports.map((item) => item.id)
+      .filter((id) => id !== reportId);
+    const restore = () => f.storage.session.set.mockImplementation(write);
+    if (failCleanup) refusePrimary();
+    else restore();
+    expect(
+      await f.send({ type: "diagnostics_send", reportId, consent: true, noticeVersion: 1 }),
+    ).toMatchObject({ ok: true });
+    await f.settle();
+    expect(f.service.state().reports).toContainEqual(
+      expect.objectContaining({ id: reportId, status: "received" }),
+    );
+    if (failCleanup) {
+      expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
+      const stale =
+        origin === "primary"
+          ? f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts
+          : f.session[DIAGNOSTIC_RECOVERY_KEY];
+      expect(stale).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ report: expect.objectContaining({ report_id: reportId }) }),
+        ]),
+      );
+    }
+    const remove = { type: "diagnostics_delete", reportId };
+    return { ...f, reportId, remove, restore, others };
+  }
+
+  async function verifyRemoval(
+    f: Awaited<ReturnType<typeof sentDraft>>,
+    delay: number,
+    replacement?: string,
+  ) {
+    f.restore();
+    const result = await f.send(f.remove);
+    expect(result.ok).toBe(true);
+    expect(result.state.reports.some((item) => item.id === f.reportId)).toBe(false);
+    f.setNow(NOW + delay);
+    for (let i = 0; i < 2; i++) {
+      const worker = f.restart();
+      await worker.initialize();
+      await f.settle(worker);
+      const ready = worker.state().reports;
+      expect(ready.map((item) => item.id).sort()).toEqual(
+        replacement ? [...f.others, replacement].sort() : f.others.slice().sort(),
+      );
+      expect(
+        await sendTo(worker, { type: "diagnostics_report", reportId: f.reportId }),
+      ).toMatchObject({ ok: false, error: "not_found" });
+      if (replacement) {
+        expect(
+          await sendTo(worker, { type: "diagnostics_report", reportId: replacement }),
+        ).toMatchObject({ ok: true, report: { report_id: replacement } });
+      }
+      expect(f.session[DIAGNOSTIC_RECOVERY_KEY] ?? null).toBeNull();
+      expect(f.fetcher).toHaveBeenCalledOnce();
+    }
+  }
+
+  it.each(["primary", "recovery"] as const)(
+    "OK DG5 deleting the receipt before retry clears the %s draft",
+    async (origin) => {
+      for (const delay of [1_000, 45_000]) await verifyRemoval(await sentDraft(origin), delay);
+    },
+  );
+
+  it.each(["primary", "recovery"] as const)(
+    "removes a %s receipt after normal cleanup",
+    async (origin) => verifyRemoval(await sentDraft(origin, 1, false), 1_000),
+  );
+
+  it("OK DG5 a failed cleanup keeps the receipt until an explicit retry", async () => {
+    const f = await sentDraft("primary");
+    expect(await f.send(f.remove)).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { reports: [{ id: f.reportId, status: "received", canSend: false }] },
+    });
+    expect(f.local[DIAGNOSTIC_DELIVERY_KEY]).toMatchObject({ reports: [{ id: f.reportId }] });
+    f.setAccount(accountB);
+    f.service.syncAccount();
+    await f.settle();
+    expect(f.service.state().reports).toEqual([]);
+    f.setAccount(accountA);
+    f.service.syncAccount();
+    await f.settle();
+    expect(f.service.state().reports).toMatchObject([{ id: f.reportId, status: "received" }]);
+    await verifyRemoval(f, 45_000);
+  });
+
+  it("OK DG113 deleting a receipt at quota preserves its replacement across restarts", async () => {
+    for (const delay of [1_000, 45_000, 61_000]) {
+      const f = await sentDraft("primary", 20);
+      const replacement = await f.send({ type: "diagnostics_run" });
+      if (!replacement.ok || !replacement.reportId) throw new Error("missing replacement");
+      expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toMatchObject([
+        { report: { report_id: replacement.reportId } },
+      ]);
+      if (delay > 60_000) {
+        f.restore();
+        f.setNow(NOW + 60_000);
+        await f.service.historyAlarm();
+      }
+      await verifyRemoval(f, delay, replacement.reportId);
+    }
+  });
+});
+
 describe("the queue of reports", () => {
   afterEach(() => vi.unstubAllGlobals());
 

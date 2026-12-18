@@ -1191,6 +1191,37 @@ describe("Assistance — export et quota", () => {
     vi.useRealTimers();
   });
 
+  it("OK DG5 a deleted receipt cannot be exported when assistance reopens", async () => {
+    for (const refuseCleanup of [false, true]) {
+      const f = await fixture();
+      f.grantPrompt(true);
+      const { reportId } = await f.prepareDraft();
+      const p = openPage(f);
+      await f.settle();
+      expect(p.content?.report_id).toBe(reportId);
+      if (refuseCleanup) f.storage.session.set.mockRejectedValueOnce(new Error("cleanup"));
+      p.elements.consent.checked = true;
+      p.changed();
+      p.elements.send.click();
+      await f.settle();
+      await vi.waitFor(() => expect(p.state.reports[0]?.status).toBe("received"));
+      const index = f.send.mock.calls.length;
+      p.elements.delete.click();
+      expect(f.send.mock.calls[index]?.[0]).toEqual({ type: "diagnostics_delete", reportId });
+      expect(await sentRequest(f, index)).toMatchObject({ ok: true });
+      await f.settle();
+      expect(p.state.reports).toEqual([]);
+      expect(p.content).toBeNull();
+      await f.restart();
+      const reopened = openPage(f);
+      await f.settle();
+      expect(reopened.state.reports).toEqual([]);
+      expect(reopened.content).toBeNull();
+      expect(reopened.elements.export.disabled).toBe(true);
+      expect(f.fetcher).toHaveBeenCalledOnce();
+    }
+  });
+
   it("OK AS3 une nouvelle demande d’export acceptée efface son erreur et préserve tout refus indépendant", async () => {
     const f = await fixture();
     const made = await f.prepareDraft();
