@@ -6948,17 +6948,16 @@ export class AppController {
       this.connectionRetryPending() && !isProxyControlError(replaced)
         ? { operation: this.operationId, error: replaced, shown }
         : null;
+    // A concurrent account or device read can fail before the startup connection
+    // schedules its retry. Only the operation that owns the busy status can end it.
+    const idle =
+      this.snapshot.status === "disconnected" &&
+      this.persisted.profile &&
+      !this.security.protectionRequested &&
+      !this.safetyStatus.trafficBlocked;
+    const keepStatus = protectedState || (operation === "read" && (this.ownsBusyStatus() || idle));
     this.publish({
-      // Reading an account neither ends a live session nor interrupts an idle VPN.
-      status:
-        protectedState ||
-        (operation === "read" &&
-          this.snapshot.status === "disconnected" &&
-          this.persisted.profile &&
-          !this.security.protectionRequested &&
-          !this.safetyStatus.trafficBlocked)
-          ? this.snapshot.status
-          : "error",
+      status: keepStatus ? this.snapshot.status : "error",
       protected: protectedState,
       error: shown,
       retryAfterSeconds: error instanceof ApiError ? (error.retryAfterSeconds ?? null) : null,

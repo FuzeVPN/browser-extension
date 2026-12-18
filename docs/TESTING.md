@@ -111,10 +111,13 @@ The last two commands run selected suites. For each full Chromium run, check
 `summary.json` for `completeMatrix`, `success` and `inputFilesStable`. Each suite must
 complete with a readable report, at least one check and no failures or page errors.
 
-The blocked-state language check moves the fixture's automatic retry alarm beyond
-the screenshot window. It verifies the alarm stays unchanged while switching all
-70 languages and clears after an explicit retry. The API assertion still covers all
-requests except the existing ad blocking read when opening Settings.
+During startup, a 503 from an account or device read must leave the connection
+in `connecting` until the attempt finishes. In the retryable outage fixture, the
+first `blocked` result must include a future deadline matching the native alarm.
+Check that deadline before moving the alarm beyond the screenshot window. Verify
+that the alarm stays unchanged across all 70 languages and clears after an
+explicit retry. The API assertion still covers all requests except the existing
+ad blocking read when opening Settings.
 
 ## Firefox native prerequisites
 
