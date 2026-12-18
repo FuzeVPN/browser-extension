@@ -4,6 +4,7 @@ import {
   buildDeviceProofPayload,
   exportPublicKeySpkiBase64,
   generateDeviceKeyPair,
+  IndexedDbDeviceIdentityService,
   signDeviceProof,
 } from "../../src/core/device/device-identity";
 import { NOW } from "./helpers";
@@ -48,6 +49,129 @@ describe("browser device identity", () => {
       ),
     ).resolves.toBe(true);
   });
+});
+
+describe("device recovery with a slow IndexedDB reopen", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function database(initial?: unknown) {
+    let record = initial;
+    return {
+      close: vi.fn(),
+      onversionchange: () => undefined,
+      onclose: () => undefined,
+      transaction: vi.fn(() => {
+        const transaction = {
+          oncomplete: () => undefined,
+          objectStore: () => ({
+            get: () => {
+              const request = { result: record, onsuccess: () => undefined };
+              queueMicrotask(() => {
+                request.onsuccess();
+                transaction.oncomplete();
+              });
+              return request;
+            },
+            put: (value: unknown) => {
+              record = value;
+            },
+          }),
+        };
+        return transaction;
+      }),
+    };
+  }
+
+  it("uses the enrolled replacement for the first proof after quota even if a reopen would stall", async () => {
+    const db = database({
+      ...(await generateDeviceKeyPair()),
+      keyId: "replacement",
+      deviceId: null,
+      recovery: { pending: true, exhausted: false },
+    });
+    let stall = false;
+    const open = vi.fn(() => {
+      const request = { result: db, onsuccess: () => undefined };
+      if (!stall) queueMicrotask(() => request.onsuccess());
+      return request;
+    });
+    vi.stubGlobal("indexedDB", { open });
+    const service = new IndexedDbDeviceIdentityService();
+    try {
+      const key = await service.getPublicKeySpkiBase64("owner");
+      await service.setDeviceId("owner", "new-device", key);
+      // The server accepted the replacement. Firefox can delay a new open
+      // long enough to lose the proof before the session request is sent.
+      stall = true;
+      const proof = await service.createProof("owner", "new-device", "frankfurt-01", NOW);
+      expect(proof.deviceId).toBe("new-device");
+      expect(await service.getDeviceId("owner")).toBe("new-device");
+      expect(await service.getRecovery("owner")).toEqual({ pending: true, exhausted: false });
+      await service.completeRecovery("owner", "new-device");
+      expect((await service.getRecovery("owner")).pending).toBe(false);
+      expect(open).toHaveBeenCalledOnce();
+      expect(db.transaction.mock.calls.length).toBeGreaterThan(1);
+    } finally {
+      db.onversionchange();
+    }
+  });
+
+  it("closes a late first open without replacing the connection that recovered", async () => {
+    vi.useFakeTimers();
+    const late = { result: database(), onsuccess: () => undefined };
+    const current = { result: database(), onsuccess: () => undefined };
+    const open = vi.fn().mockReturnValueOnce(late).mockReturnValueOnce(current);
+    vi.stubGlobal("indexedDB", { open });
+    const service = new IndexedDbDeviceIdentityService();
+    try {
+      const failed = expect(service.getRecovery("owner")).rejects.toThrow("native_read_timeout");
+      await vi.advanceTimersByTimeAsync(1_000);
+      await failed;
+      const retry = service.getRecovery("owner");
+      await vi.advanceTimersByTimeAsync(0);
+      current.onsuccess();
+      await retry;
+      late.onsuccess();
+      await service.getRecovery("owner");
+      expect(late.result.close).toHaveBeenCalledOnce();
+      expect(late.result.transaction).not.toHaveBeenCalled();
+      expect(current.result.transaction).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenCalledTimes(2);
+    } finally {
+      current.result.onversionchange();
+    }
+  });
+
+  it.each(["onclose", "onversionchange"] as const)(
+    "reopens after %s and ignores a late close",
+    async (event) => {
+      const first = database();
+      const second = database();
+      const pending = [first, second];
+      const open = vi.fn(() => {
+        const request = { result: pending.shift() ?? database(), onsuccess: () => undefined };
+        queueMicrotask(() => request.onsuccess());
+        return request;
+      });
+      vi.stubGlobal("indexedDB", { open });
+      const service = new IndexedDbDeviceIdentityService();
+      try {
+        await service.getRecovery("owner");
+        first[event]();
+        expect(first.close).toHaveBeenCalledTimes(event === "onversionchange" ? 1 : 0);
+        await service.getRecovery("owner");
+        first.onclose();
+        await service.getRecovery("owner");
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(second.transaction).toHaveBeenCalledTimes(2);
+      } finally {
+        second.onversionchange();
+      }
+    },
+  );
 });
 
 function decodeBase64Url(value: string): Uint8Array {

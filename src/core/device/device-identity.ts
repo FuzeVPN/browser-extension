@@ -330,31 +330,29 @@ function bytesToBinary(bytes: Uint8Array): string {
 function readKeyRecord(key: string): Promise<unknown> {
   // Expire inside the serialized operation, so a silent request cannot hold the
   // identity queue. Only a read-only transaction may be abandoned.
-  return withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, async (wait) => {
-    const database = await openDatabase(wait);
-    let transaction: IDBTransaction | undefined;
-    try {
-      transaction = database.transaction(KEY_STORE, "readonly");
-      return await wait(requestResult<unknown>(transaction.objectStore(KEY_STORE).get(key)));
-    } catch (error) {
+  return withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
+    withDatabase(async (database) => {
+      let transaction: IDBTransaction | undefined;
       try {
-        transaction?.abort();
-      } catch {
-        // A failed request may already have ended the transaction.
+        transaction = database.transaction(KEY_STORE, "readonly");
+        return await wait(requestResult<unknown>(transaction.objectStore(KEY_STORE).get(key)));
+      } catch (error) {
+        try {
+          transaction?.abort();
+        } catch {
+          // A failed request may already have ended the transaction.
+        }
+        throw error;
       }
-      throw error;
-    } finally {
-      database.close();
-    }
-  });
+    }, wait),
+  );
 }
 
-async function mutateKeyRecord<T>(
+function mutateKeyRecord<T>(
   key: string,
   mutation: (current: unknown) => { record?: StoredIdentity; result: T },
 ): Promise<T> {
-  const database = await openDatabase();
-  try {
+  return withDatabase(async (database) => {
     const transaction = database.transaction(KEY_STORE, "readwrite");
     const done = transactionDone(transaction);
     const store = transaction.objectStore(KEY_STORE);
@@ -377,25 +375,19 @@ async function mutateKeyRecord<T>(
       throw mutationError ?? error;
     }
     return result;
-  } finally {
-    database.close();
-  }
+  });
 }
 
-async function deleteKeyRecord(key: string): Promise<void> {
-  const database = await openDatabase();
-  try {
+function deleteKeyRecord(key: string): Promise<void> {
+  return withDatabase(async (database) => {
     const transaction = database.transaction(KEY_STORE, "readwrite");
     transaction.objectStore(KEY_STORE).delete(key);
     await transactionDone(transaction);
-  } finally {
-    database.close();
-  }
+  });
 }
 
-async function migrateLegacyRecord(key: string, deviceId: string): Promise<boolean> {
-  const database = await openDatabase();
-  try {
+function migrateLegacyRecord(key: string, deviceId: string): Promise<boolean> {
+  return withDatabase(async (database) => {
     const transaction = database.transaction(KEY_STORE, "readwrite");
     const store = transaction.objectStore(KEY_STORE);
     const scopedRequest = store.get(key);
@@ -427,12 +419,33 @@ async function migrateLegacyRecord(key: string, deviceId: string): Promise<boole
     };
     await transactionDone(transaction);
     return migrated;
-  } finally {
-    database.close();
+  });
+}
+
+// Firefox can take longer than the read deadline to reopen IndexedDB between
+// enrollment and the first proof. Share only the live connection.
+// Each operation still reads the current record in a fresh transaction.
+let connection: IDBDatabase | null = null;
+
+function closeDatabase(database: IDBDatabase): void {
+  if (connection === database) connection = null;
+  database.close();
+}
+
+async function withDatabase<T>(
+  operation: (database: IDBDatabase) => Promise<T>,
+  wait: WaitForRead = boundedRead,
+): Promise<T> {
+  const database = connection ?? (await openDatabase(wait));
+  try {
+    return await operation(database);
+  } catch (error) {
+    closeDatabase(database);
+    throw error;
   }
 }
 
-async function openDatabase(wait: WaitForRead = boundedRead): Promise<IDBDatabase> {
+async function openDatabase(wait: WaitForRead): Promise<IDBDatabase> {
   const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     request.onupgradeneeded = () => {
@@ -447,8 +460,9 @@ async function openDatabase(wait: WaitForRead = boundedRead): Promise<IDBDatabas
       reject(new Error("device_identity_storage_blocked"));
     };
   });
+  let database: IDBDatabase;
   try {
-    return await wait(opening);
+    database = await wait(opening);
   } catch (error) {
     // IndexedDB cannot cancel an open request. Close a late connection before
     // starting any transaction. Writes already started are always awaited.
@@ -458,6 +472,18 @@ async function openDatabase(wait: WaitForRead = boundedRead): Promise<IDBDatabas
     );
     throw error;
   }
+  // Two service instances can finish opening together. A timed-out open
+  // never reaches this point and cannot replace a newer connection.
+  if (connection) {
+    database.close();
+    return connection;
+  }
+  database.onversionchange = () => closeDatabase(database);
+  database.onclose = () => {
+    if (connection === database) connection = null;
+  };
+  connection = database;
+  return database;
 }
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {

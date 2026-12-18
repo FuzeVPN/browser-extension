@@ -159,6 +159,14 @@ request arrived, the popup observation during the hold and the release of the re
 A fast response or a missing request cannot satisfy these cases. Reads and their
 predicates share a 15-second deadline by default. Each Firefox mode has ten minutes.
 
+In the Firefox device recovery scenario, freeing the quota slot must produce
+one deletion and a single new session request for the newly enrolled device.
+The replacement key must match the one used before the quota refusal. Inspect
+`quotaRecovery` in the full report for the last observed state and request
+counts, including the initial refusals. The device identity tests simulate a
+stalled IndexedDB reopen between enrollment and the first proof. They also
+check replacement of the connection after closure or a version change.
+
 ## Release qualification
 
 From a clean checkout of the candidate commit with all three distributions built,

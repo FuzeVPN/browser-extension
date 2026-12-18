@@ -1410,11 +1410,29 @@ async function verifyDeviceRecovery(protectedUrl) {
     "Quota deletion has responsive HTML confirmation",
   );
   await click("#confirmationAcceptButton");
-  await waitFor(
-    snapshot,
+  const resumed = await waitFor(
+    async () => {
+      const state = await snapshot();
+      // Retain the last observed phase if the wait expires, without recording IDs.
+      report.quotaRecovery = {
+        status: state.status,
+        error: state.error,
+        protected: state.protected,
+        trafficBlocked: state.trafficBlocked,
+        deviceAssigned: !!state.currentDeviceId,
+        enrollments: received.deviceEnrollments.length - previousEnrollments,
+        sessionAttempts: received.sessionAttempts.length - previousAttempts,
+      };
+      return state;
+    },
     (value) => value.protected && value.error === null,
     "Freeing a slot resumes the pending device enrollment",
   );
+  assert.equal(deletionCount("quota-slot"), 1);
+  assert.equal(received.sessionAttempts.length, previousAttempts + 2);
+  assert(resumed.currentDeviceId);
+  assert.notEqual(resumed.currentDeviceId, received.sessionAttempts.at(-2).deviceId);
+  assert.equal(received.sessionAttempts.at(-1).deviceId, resumed.currentDeviceId);
   assert.equal(received.deviceEnrollments.length, previousEnrollments + 2);
   assert.equal(
     received.deviceEnrollments.at(-1).publicKeySha256,
