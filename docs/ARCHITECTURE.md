@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.11 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.12 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -459,6 +459,15 @@ rapports déjà transmis avant de compter les places. Si les reçus nécessaires
 La prochaine écriture complète efface la copie de secours dans la même opération.
 Si les deux écritures échouent, le rapport reste marqué temporaire. Une lecture
 déclenche un nouvel essai, en plus de la reprise planifiée.
+
+Après la mise en file d’un envoi manuel, le service garde en mémoire les
+identifiants du titulaire et du rapport jusqu’à l’écriture complète du lot
+sans son brouillon. Une écriture déjà en cours ne confirme que les retraits
+pris en compte au début de cette écriture. Avant de supprimer un reçu ou de
+l’évincer quand la file est pleine, le service termine le nettoyage en attente.
+Si le stockage échoue ou ne confirme pas le retrait en cinq secondes, le reçu
+reste disponible. Une confirmation tardive ne supprime pas le reçu. Le prochain
+essai peut alors aboutir sans renvoyer le rapport.
 
 Après une panne de lecture du stockage de session, le service fusionne les
 brouillons retrouvés avec ceux préparés depuis la panne avant de les enregistrer.

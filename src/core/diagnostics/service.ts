@@ -168,6 +168,9 @@ export class DiagnosticService {
   private housekeepingRetry: ReturnType<typeof setTimeout> | undefined;
   private draftRevision = 0;
   private persistedDraftRevision = 0;
+  // Keep only identifiers. Until a full session write commits, the delivery
+  // record may be the only evidence that a stored draft was already sent.
+  private readonly pendingDraftRemovals: { owner: string; id: string }[] = [];
   /**
    * The purge alarm as this worker last left it: the time it was set and verified for,
    * null once removed, undefined while that is not known.
@@ -191,6 +194,7 @@ export class DiagnosticService {
       read: async (): Promise<unknown> =>
         (await extensionApi.storage.local.get(DIAGNOSTIC_DELIVERY_KEY))[DIAGNOSTIC_DELIVERY_KEY],
       write: async (value) => extensionApi.storage.local.set({ [DIAGNOSTIC_DELIVERY_KEY]: value }),
+      beforeDiscard: (owner, id) => this.confirmDraftRemoval(owner, id),
       getAccount: () => dependencies.getAccount(),
       ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
       canSendDiagnostics: () => dependencies.canSendDiagnostics?.() ?? canSendDiagnostics(),
@@ -602,6 +606,7 @@ export class DiagnosticService {
             )
               throw new DiagnosticDeliveryError("not_found");
           });
+          this.pendingDraftRemovals.push({ owner: account.ownerId, id: request.reportId });
           this.drafts = this.drafts.filter((item) => item !== draft);
           // Delivery is already durable. A failed draft cleanup is retried by
           // housekeeping and must not turn the accepted send into a failure.
@@ -628,7 +633,7 @@ export class DiagnosticService {
           }
           try {
             if (owner !== null) await this.delivery.remove(request.reportId, owner, !!draft);
-            if (draft) await this.persist(draft);
+            if (draft && this.drafts.includes(draft)) await this.persist(draft);
           } catch (error) {
             if (error instanceof DiagnosticDeliveryError) throw error;
             throw new DiagnosticDeliveryError("storage_unavailable");
@@ -1076,6 +1081,23 @@ export class DiagnosticService {
       return false;
     }
   }
+
+  private async confirmDraftRemoval(owner: string, id: string): Promise<void> {
+    // A concurrent delete can also reach the delivery queue while the
+    // original sender is still returning from enqueue().
+    const draft = this.drafts.find((item) => item.owner === owner && item.report.report_id === id);
+    const pending = () =>
+      this.pendingDraftRemovals.some((item) => item.owner === owner && item.id === id);
+    if (!draft && !pending()) return;
+    // Bound the wait inside the delivery queue. A late write can finish
+    // cleanup but cannot discard a receipt after the caller saw a failure.
+    await withReadDeadline(HISTORY_CONFIRMATION_MS, (wait) => wait(this.persist(draft))).catch(
+      () => undefined,
+    );
+    if ((draft && this.drafts.includes(draft)) || pending())
+      throw new DiagnosticDeliveryError("storage_unavailable");
+  }
+
   private confirmDrafts(drafts: Draft[]): void {
     let confirmed = false;
     for (const draft of drafts) {
@@ -1094,6 +1116,7 @@ export class DiagnosticService {
       .catch(() => undefined)
       .then(async () => {
         const revision = this.draftRevision;
+        const removals = this.pendingDraftRemovals.length;
         try {
           const drafts = this.drafts.filter(
             (item) => item !== remove && !this.memoryOnly.has(item),
@@ -1130,6 +1153,8 @@ export class DiagnosticService {
             throw error;
           }
           this.recoveryDrafts = undefined;
+          // A send that completed during this write still needs its own cleanup.
+          this.pendingDraftRemovals.splice(0, removals);
           if (remove) this.drafts = this.drafts.filter((item) => item !== remove);
           this.persistedDraftRevision = revision;
           // A retry can complete while a page is idle. Publish the confirmation

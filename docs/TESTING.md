@@ -37,6 +37,20 @@ check in the `popup-audit-fixes` browser suite. A targeted run helps diagnose a
 failure. Repeat the unfiltered run after fixing it.
 On a busy machine, run unit and native suites separately to avoid contention.
 
+## Regression checks for 1.1.12
+
+- For DG5, reject the session cleanup after a manual send. Test drafts saved
+  in the main batch and in recovery. Delete the receipt before the first retry,
+  restart twice and reopen assistance. The report must stay absent and unavailable
+  for export. Count exactly one upload.
+- Fail the cleanup again, delay its confirmation or reject the local deletion.
+  Keep the receipt and allow a fresh deletion attempt. Exercise eviction from
+  a full delivery queue in the same worker. An earlier session write cannot
+  confirm a later cleanup.
+- For DG113, fill all twenty draft slots and save a replacement in recovery.
+  Delete the receipt before and after the retry alarm. Verify that every other
+  draft and the replacement survive both restarts.
+
 ## Regression checks for 1.1.10
 
 - Reject the primary session write, prepare two drafts, then restart before the

@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.11**.
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.12**.
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -17,6 +17,10 @@ Authentication opens the FuzeVPN client at **https://app.fuzevpn.com/extension/c
 Chrome and Edge use the same compiled files except `manifest.json`. Their public manifest keys are distinct. Firefox retains its native background, proxy, authentication and Mozilla consent integration.
 
 See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
+
+## What changed in 1.1.12
+
+- **Diagnostic deletion.** A deleted report stays deleted after a restart, even if the first attempt to clear its draft failed. If the browser still cannot save the change, the receipt remains visible so you can retry. A saved replacement keeps its slot when the draft store is full.
 
 ## What changed in 1.1.11
 

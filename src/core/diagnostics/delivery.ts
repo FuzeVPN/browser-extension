@@ -50,6 +50,8 @@ export type DiagnosticFetch = (
 interface DeliveryOptions {
   read(): Promise<unknown>;
   write(value: unknown): Promise<void>;
+  /** Retire any session copy before losing a manual report's durable record. */
+  beforeDiscard?(ownerId: string, id: string): Promise<void>;
   getAccount(): DiagnosticAccount | null;
   now(): number;
   random?(): number;
@@ -328,7 +330,15 @@ export class DiagnosticDelivery {
       while (next.reports.length >= MAX_REPORTS) {
         const over = next.reports.findIndex((entry) => OVER.has(entry.status));
         if (over < 0) throw new DiagnosticDeliveryError("queue_full");
-        next.reports.splice(over, 1);
+        await this.discard(next, over);
+        // Session cleanup may have waited for a prior write.
+        await this.requireNativeConsent();
+        assertContext();
+        this.requireOwner(ownerId);
+        if (this.cancelled.has(key(ownerId, prepared.report_id)))
+          throw new DiagnosticDeliveryError("not_found");
+        if (automatic && this.withdrawals.has(ownerId))
+          throw new DiagnosticDeliveryError("consent_required");
       }
       const now = this.options.now();
       next.reports.push({
@@ -445,14 +455,25 @@ export class DiagnosticDelivery {
     await this.reschedule();
   }
 
+  private async discard(next: StoredDelivery, index: number): Promise<void> {
+    const entry = next.reports[index];
+    if (!entry) throw new DiagnosticDeliveryError("not_found");
+    if (this.options.beforeDiscard && !isAutomatic(entry))
+      await this.options.beforeDiscard(entry.ownerId, entry.id);
+    next.reports.splice(index, 1);
+  }
+
   async remove(id: string, ownerId: string, deletingDraft = false): Promise<void> {
     const target = key(ownerId, id);
     const held = this.cancelled.has(target);
     this.invalidate(target);
     try {
       await this.initialize();
-      await this.change((next) => {
-        next.reports = next.reports.filter((entry) => entry.id !== id || entry.ownerId !== ownerId);
+      await this.change(async (next) => {
+        const index = next.reports.findIndex(
+          (entry) => entry.id === id && entry.ownerId === ownerId,
+        );
+        if (index >= 0) await this.discard(next, index);
       });
       // The service guards concurrent sends for a draft until session storage
       // confirms its removal. A failed deletion must allow fresh consent.

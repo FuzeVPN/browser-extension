@@ -1,4 +1,4 @@
-# Building and validating FuzeVPN 1.1.11
+# Building and validating FuzeVPN 1.1.12
 
 These instructions are the English reconstruction guide for the source archive. Run every command from the extracted repository root.
 
@@ -120,11 +120,11 @@ npm run package
 Outputs under ignored `releases/`:
 
 ```text
-fuzevpn-chrome-v1.1.11.zip
-fuzevpn-edge-v1.1.11.zip
-fuzevpn-edge-v1.1.11-store.zip
-fuzevpn-firefox-v1.1.11.zip
-fuzevpn-extensions-v1.1.11-sources.zip
+fuzevpn-chrome-v1.1.12.zip
+fuzevpn-edge-v1.1.12.zip
+fuzevpn-edge-v1.1.12-store.zip
+fuzevpn-firefox-v1.1.12.zip
+fuzevpn-extensions-v1.1.12-sources.zip
 ```
 
 This command creates all five archives. The Edge store ZIP omits the manifest `key`

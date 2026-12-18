@@ -772,21 +772,19 @@ describe("deleting an uploaded diagnostic before session cleanup", () => {
     expect(
       await f.send({ type: "diagnostics_send", reportId, consent: true, noticeVersion: 1 }),
     ).toMatchObject({ ok: true });
+    if (failCleanup) {
+      expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
+    }
     await f.settle();
     expect(f.service.state().reports).toContainEqual(
       expect.objectContaining({ id: reportId, status: "received" }),
     );
     if (failCleanup) {
-      expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
       const stale =
         origin === "primary"
           ? f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts
           : f.session[DIAGNOSTIC_RECOVERY_KEY];
-      expect(stale).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ report: expect.objectContaining({ report_id: reportId }) }),
-        ]),
-      );
+      expect(stale).toHaveProperty([0, "report", "report_id"], reportId);
     }
     const remove = { type: "diagnostics_delete", reportId };
     return { ...f, reportId, remove, restore, others };
@@ -801,6 +799,7 @@ describe("deleting an uploaded diagnostic before session cleanup", () => {
     const result = await f.send(f.remove);
     expect(result.ok).toBe(true);
     expect(result.state.reports.some((item) => item.id === f.reportId)).toBe(false);
+    await f.settle();
     f.setNow(NOW + delay);
     for (let i = 0; i < 2; i++) {
       const worker = f.restart();
@@ -854,6 +853,75 @@ describe("deleting an uploaded diagnostic before session cleanup", () => {
     await verifyRemoval(f, 45_000);
   });
 
+  it("OK DG5 a late cleanup cannot finish a timed out deletion", async () => {
+    const f = await sentDraft("primary");
+    f.restore();
+    const write = f.storage.session.set.getMockImplementation()!;
+    const release = deferred<undefined>();
+    f.storage.session.set.mockImplementationOnce(async (values) => {
+      await release.promise;
+      await write(values);
+    });
+    vi.useFakeTimers();
+    try {
+      const deletion = f.send(f.remove);
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(await deletion).toMatchObject({ ok: false, error: "storage_unavailable" });
+    } finally {
+      release.resolve(undefined);
+      vi.useRealTimers();
+    }
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toEqual([]);
+    expect(f.service.state().reports).toMatchObject([{ id: f.reportId, status: "received" }]);
+    await verifyRemoval(f, 1_000);
+  });
+
+  it("OK DG5 an earlier session write cannot confirm a later send", async () => {
+    const f = fixture();
+    await f.service.initialize();
+    const { reportId } = await f.send({ type: "diagnostics_run" });
+    if (!reportId) throw new Error("missing draft");
+    const write = f.storage.session.set.getMockImplementation()!;
+    const started = deferred<undefined>();
+    const release = deferred<undefined>();
+    let first = true;
+    f.storage.session.set.mockImplementation(async (values) => {
+      if (DIAGNOSTIC_DRAFTS_KEY in values) {
+        if (!first) throw new Error("primary unavailable");
+        first = false;
+        started.resolve(undefined);
+        await release.promise;
+      }
+      await write(values);
+    });
+    const alarm = f.service.historyAlarm();
+    await started.promise;
+    const sent = f.send({ type: "diagnostics_send", reportId, consent: true, noticeVersion: 1 });
+    await f.settle();
+    release.resolve(undefined);
+    expect(f.service.state().reports).toMatchObject([{ id: reportId, status: "received" }]);
+    await alarm;
+    expect(await sent).toMatchObject({ ok: true });
+    const remove = { type: "diagnostics_delete", reportId };
+    expect(await f.send(remove)).toMatchObject({ ok: false, error: "storage_unavailable" });
+    const restore = () => f.storage.session.set.mockImplementation(write);
+    await verifyRemoval({ ...f, reportId, remove, restore, others: [] }, 1_000);
+  });
+
+  it("OK DG5 keeps the receipt when local deletion fails after session cleanup", async () => {
+    const f = await sentDraft("primary");
+    f.restore();
+    f.storage.local.set.mockRejectedValueOnce(new Error("delivery unavailable"));
+    expect(await f.send(f.remove)).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { reports: [{ id: f.reportId, status: "received", canSend: false }] },
+    });
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toEqual([]);
+    await verifyRemoval(f, 1_000);
+  });
+
   it("OK DG113 deleting a receipt at quota preserves its replacement across restarts", async () => {
     for (const delay of [1_000, 45_000, 61_000]) {
       const f = await sentDraft("primary", 20);
@@ -888,6 +956,59 @@ describe("the queue of reports", () => {
     await f.settle();
     return { ...sent, reportId: prepared.reportId };
   }
+
+  it("OK DG5 eviction waits for cleanup of the oldest receipt in the same worker", async () => {
+    const f = fixture();
+    f.setAccount(LASTING_ACCOUNT);
+    await f.service.initialize();
+    const first = await f.send({ type: "diagnostics_run" });
+    if (!first.ok || !first.reportId) throw new Error("missing draft");
+    const write = f.storage.session.set.getMockImplementation()!;
+    f.storage.session.set.mockImplementation(async (values) => {
+      if (DIAGNOSTIC_DRAFTS_KEY in values) throw new Error("primary unavailable");
+      await write(values);
+    });
+    expect(
+      await f.send({
+        type: "diagnostics_send",
+        reportId: first.reportId,
+        consent: true,
+        noticeVersion: 1,
+      }),
+    ).toMatchObject({ ok: true });
+    await f.settle();
+    for (let index = 1; index < 20; index++) {
+      if (index === 10) f.setNow(NOW + 3_600_001);
+      expect(await sendOne(f)).toMatchObject({ ok: true });
+    }
+    f.setNow(NOW + 2 * 3_600_001);
+    const blocked = await sendOne(f);
+    expect(blocked).toMatchObject({ ok: false, error: "storage_unavailable" });
+    expect(f.service.state().reports).toContainEqual(
+      expect.objectContaining({ id: first.reportId, status: "received" }),
+    );
+    expect(f.fetcher).toHaveBeenCalledTimes(20);
+    f.storage.session.set.mockImplementation(write);
+    expect(
+      await f.send({
+        type: "diagnostics_send",
+        reportId: blocked.reportId,
+        consent: true,
+        noticeVersion: 1,
+      }),
+    ).toMatchObject({ ok: true });
+    await f.settle();
+    const worker = f.restart();
+    await worker.initialize();
+    await f.settle(worker);
+    const kept = worker.state().reports;
+    expect(kept).toHaveLength(20);
+    expect(kept.map((item) => item.id)).not.toContain(first.reportId);
+    expect(kept).toContainEqual(
+      expect.objectContaining({ id: blocked.reportId, status: "received" }),
+    );
+    expect(f.fetcher).toHaveBeenCalledTimes(21);
+  });
 
   it("makes room for a new report by dropping the oldest one which is over", async () => {
     const f = fixture();
