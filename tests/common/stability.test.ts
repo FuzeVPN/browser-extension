@@ -20,7 +20,11 @@ describe("release stability", () => {
     expect(baseline.filter((row) => row.tests.length === 0)).toEqual(
       baseline.filter((row) => row.group === 12),
     );
-    expect(baseline.flatMap((row) => row.tests)).toHaveLength(135);
+    expect(baseline.flatMap((row) => row.tests)).toHaveLength(143);
+    expect(baseline.find((row) => row.id === "DG5")?.tests).toHaveLength(10);
+    expect(rows.find((row) => row.baseline === "1.1.9" && row.id === "DG113")?.tests).toHaveLength(
+      2,
+    );
   });
 
   it.each(["P1", "P2"] as const)("blocks open and deferred %s findings", (priority) => {
