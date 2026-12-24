@@ -63,6 +63,8 @@ export type LocalCommit = (entries: Record<string, unknown>) => Promise<void>;
 
 export interface StorageService {
   configureTrustedContexts(): Promise<void>;
+  /** Resolves once the disk has answered this worker. It tells no observer what it read. */
+  opened?(): Promise<void>;
   readPersisted(wait?: WaitForRead, notify?: boolean): Promise<PersistedState>;
   writePersisted(state: PersistedState, commit?: LocalCommit): Promise<void>;
   clearPersisted(): Promise<void>;
@@ -79,15 +81,25 @@ export interface AccountStorageObserver {
 }
 
 export class ExtensionStorageService implements StorageService {
+  /** Whether the disk has answered this worker: nothing then waits for it to open. */
+  private answered = false;
+
   constructor(private readonly observer: AccountStorageObserver = {}) {}
 
   configureTrustedContexts(): Promise<void> {
     return configureTrustedStorage();
   }
 
+  async opened(): Promise<void> {
+    if (this.answered) return;
+    await extensionApi.storage.local.get(LOCAL_KEY);
+    this.answered = true;
+  }
+
   async readPersisted(wait: WaitForRead = boundedRead, notify = true): Promise<PersistedState> {
     if (this.observer.ready) await wait(this.observer.ready());
     const result = await wait(extensionApi.storage.local.get(LOCAL_KEY));
+    this.answered = true;
     const state = sanitizePersisted(result[LOCAL_KEY]);
     if (notify) this.observer.stored?.(state.auth);
     return state;

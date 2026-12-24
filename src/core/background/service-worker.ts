@@ -19,7 +19,7 @@ import {
   STARTUP_PREFLIGHT_TIMEOUT_MS,
   SITE_URLS,
 } from "../shared/config";
-import { boundedRead, withReadDeadline } from "../shared/read-deadline";
+import { boundedRead, diskRead, withReadDeadline } from "../shared/read-deadline";
 import { ExtensionStorageService } from "../storage/storage";
 import { ExtensionAccountSessionStorage } from "../storage/account-session-storage";
 import { AccountSessions, RenewingApi } from "./account-sessions";
@@ -134,6 +134,14 @@ const accountSessions = new AccountSessions({
   storage: new ExtensionAccountSessionStorage(),
   now: () => Date.now(),
 });
+const accountStorage = new ExtensionStorageService({
+  // A renewable session is known before the account it belongs to is restored.
+  ready: () => accountSessions.initialize(),
+  // No token of an account which storage no longer holds stays stored.
+  stored: (auth) => {
+    accountSessions.follow(auth?.accessToken ?? null);
+  },
+});
 const controller = new AppController({
   webAuth: {
     authorize(signal, locale) {
@@ -142,14 +150,7 @@ const controller = new AppController({
     },
   },
   api: new RenewingApi(apiClient, accountSessions),
-  storage: new ExtensionStorageService({
-    // A renewable session is known before the account it belongs to is restored.
-    ready: () => accountSessions.initialize(),
-    // No token of an account which storage no longer holds stays stored.
-    stored: (auth) => {
-      accountSessions.follow(auth?.accessToken ?? null);
-    },
-  }),
+  storage: accountStorage,
   accountSessions,
   identity: new IndexedDbDeviceIdentityService(),
   proxy,
@@ -433,7 +434,7 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
       } satisfies ExtensionResponse);
     // A restart may first hear from an older popup. Resolve the new worker's
     // selected location before returning the view which the command is sent again from.
-    void Promise.allSettled([controller.ready(), locations.initialize()]).then(reject);
+    void restoreForPopup().then(reject, reject);
     return true;
   }
   if (message.type === "logout") diagnostics.syncAccount(true);
@@ -697,11 +698,7 @@ async function handleMessage(
       break;
     case "get_snapshot":
       loadVpnAddresses();
-      await Promise.all([
-        controller.ready({ retryProfile: true }),
-        initializeLanguageForPublication(),
-        locations.initialize(),
-      ]);
+      await restoreForPopup({ retryProfile: true });
       network.remind();
       renewAccountSession();
       break;
@@ -862,6 +859,19 @@ function messageFailure(error: unknown): CommandResult {
       return { ok: false, commandError: error.message };
   }
   return failedCommand(error);
+}
+
+/**
+ * What the popup shows. The controller waits for the disk to open: read at the same time,
+ * the locations and the language would give up first, and the popup be answered without them.
+ */
+async function restoreForPopup(options?: { retryProfile: boolean }): Promise<void> {
+  // For the states which are published before that answer.
+  void diskRead(() => accountStorage.opened())
+    .then(() => Promise.all([initializeLanguageForPublication(), locations.initialize()]))
+    .catch(() => undefined);
+  await controller.ready(options);
+  await Promise.all([initializeLanguageForPublication(), locations.initialize()]);
 }
 
 async function initializeLanguageForPublication(): Promise<void> {

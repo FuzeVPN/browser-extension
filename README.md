@@ -22,7 +22,7 @@ See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, 
 
 - **Protection status.** If the browser withdraws site access, or another extension takes the proxy or WebRTC setting, the popup names the cause. FuzeVPN reconnects by itself once site access returns. The popup no longer shows "Protected" while browsing is cut off.
 - **Kill switch.** With the kill switch off, a connection which fails or ends gives ordinary browsing back. Disconnect also completes when the browser refuses to save an excluded site.
-- **Recovery.** A short network loss, sleep, a corrected clock or slow storage no longer holds the connection back for minutes. Repeated attempts are limited, and a wait set by the server still applies.
+- **Recovery.** A short network loss, sleep, a corrected clock or slow storage no longer holds the connection back for minutes. While the browser or the computer starts, the extension waits for a slow disk instead of refusing the first connection or blocking every page for half a minute. Repeated attempts are limited, and a wait set by the server still applies.
 - **Choices.** A location, a setting or a disconnect chosen while another change is in progress is kept. A refused change says so.
 - **Diagnostics.** A double click deletes only one report. A report queued under a wrong date is deleted one day after the clock is corrected.
 - **Accessibility and languages.** The keyboard focus stays on a usable control in the diagnostics page. Screen readers hear a wait when it starts and when it ends. Unclear messages were rewritten in all seventy languages.

@@ -516,7 +516,7 @@ describe("the Retry button of the recovery panel", () => {
     "resumes a start-up which the device storage interrupted, with the location %s",
     async (selectedLocationId) => {
       const h = createHarness({ persisted: { ...authenticatedState(), selectedLocationId } });
-      vi.spyOn(h.identity, "getRecovery").mockRejectedValueOnce(new Error("IndexedDB"));
+      vi.spyOn(h.storage, "readTransient").mockRejectedValueOnce(new Error("storage"));
       await h.controller.initialize();
       expect(h.controller.getSnapshot()).toMatchObject({ error: "storage_unavailable" });
       expect(h.controller.getSnapshot().profile).not.toBeNull();

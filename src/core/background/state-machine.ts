@@ -75,6 +75,7 @@ import {
   boundedCall,
   boundedRead,
   CallTimeoutError,
+  diskRead,
   hurryNativeReads,
   NativeTimeoutError,
   withReadDeadline,
@@ -4412,6 +4413,8 @@ export class AppController {
     const scheduledRetryAt = this.restorationRetryAt;
     this.restorationRetryAt = null;
     let stopSettled: (() => void) | undefined;
+    // The answer which the disk still owes to a start-up which gave it up.
+    let lateDisk: Promise<void> | undefined;
     let guardFailure: Error | undefined;
     const noteGuardFailure = (error: unknown) => {
       this.credentialsAllowed = false;
@@ -4469,6 +4472,16 @@ export class AppController {
     try {
       if (!keepAllowance) await this.dependencies.safety.suspend().catch(noteGuardFailure);
       if (!this.startupStorageLoaded) {
+        // The one wait for a disk which takes seconds to open. Nothing is read, written or
+        // decided before it: every deadline below is for a store which has opened.
+        const { storage } = this.dependencies;
+        const open = storage.opened?.bind(storage);
+        if (open)
+          await diskRead(open).catch((error: unknown) => {
+            if (isSilence(error)) lateDisk = open();
+            lateDisk?.catch(() => undefined);
+            throw error;
+          });
         await this.dependencies.storage.configureTrustedContexts();
         // The account observer must share the same deadline as its caller. A late
         // read must never reattach an account after logout.
@@ -4497,6 +4510,27 @@ export class AppController {
         recoveringUnreadStorage = "temporary_guard";
         this.security = { ...this.security, protectionRequested: false };
         stopSettled = hurryNativeReads();
+      }
+      // The session of a requested protection depends on that database, which opens apart.
+      const restoring = () =>
+        this.security.protectionRequested &&
+        this.persisted.profile !== null &&
+        this.startupStopRequests === 0;
+      if (restoring()) {
+        // An allowance found in place outlasts a busy moment, never that whole patience: one
+        // second, then another if its route is still ours. A stop asked for ends both.
+        const opened = () => this.deviceDatabaseOpened(STARTUP_PREFLIGHT_TIMEOUT_MS);
+        if (keepAllowance && !(await opened()) && restoring()) {
+          const held = await boundedRead(this.dependencies.proxy.assertControllable()).then(
+            () => true,
+            () => false,
+          );
+          if (!held || (!(await opened()) && restoring())) await forfeitAllowance();
+        }
+        if (restoring() && !(await this.deviceDatabaseOpened())) {
+          lateDisk = this.dependencies.identity.opened?.();
+          lateDisk?.catch(() => undefined);
+        }
       }
       // Retry unread secondary stores without resurrecting account/preferences
       // that an explicit disconnect or logout has already changed in memory.
@@ -4633,9 +4667,10 @@ export class AppController {
       // Migrate sessions created before the durable ledger was introduced.
       // Do this before clearing expired-account or browser-session credentials.
       const owner = this.persisted.profile?.userId;
-      const deviceRecovery = owner
-        ? await boundedRead(this.dependencies.identity.getRecovery(owner))
-        : null;
+      const deviceRecovery =
+        owner && restoring()
+          ? await boundedRead(this.dependencies.identity.getRecovery(owner))
+          : null;
       if (
         !owner &&
         [
@@ -5072,8 +5107,19 @@ export class AppController {
       if (!this.startupSecondaryStorageLoaded) {
         // Unknown account/security data is not an empty account. Preserve both
         // stores and transient credentials until a later read can recover them.
-        if (this.startupStorageRecovery === "none") {
-          const previousSafety = await this.dependencies.safety.inspect().catch(() => null);
+        const previousSafety =
+          this.startupStorageRecovery === "none"
+            ? await this.dependencies.safety.inspect().catch(() => null)
+            : null;
+        if (!this.startupStorageLoaded && lateDisk && (await this.answersNow(lateDisk))) {
+          // It opened while the rules were read, often from the same disk: nothing has
+          // been decided or written yet, and whoever waits is given the state itself.
+          return await this.doInitialize(observer);
+        }
+        // Rules which did not answer tell no earlier guard from one added here, and a write
+        // would wait with them. What is in place stays, for the next attempt to read.
+        const unread = previousSafety?.filterUnread === true;
+        if (this.startupStorageRecovery === "none" && !unread) {
           // Only a guard that we added to a verified unguarded browser may be
           // released after re-reading an explicit disconnected preference.
           // Existing or unverifiable guards still imply interrupted protection.
@@ -5093,15 +5139,23 @@ export class AppController {
         // to release, not to connect for.
         if (this.startupStorageRecovery === "temporary_guard") void this.recordTemporaryGuard();
         let reported: AppErrorCode = "storage_unavailable";
-        try {
-          // A policy not yet read cannot permit exclusions in the recovery guard.
-          this.dependencies.safety.configureExclusions?.([]);
-          await this.blockSafety(true);
-        } catch {
-          reported = "traffic_guard_failed";
+        if (unread) this.safetyStatus = previousSafety;
+        else {
+          try {
+            // A policy not yet read cannot permit exclusions in the recovery guard.
+            this.dependencies.safety.configureExclusions?.([]);
+            await this.blockSafety(true);
+          } catch {
+            reported = "traffic_guard_failed";
+          }
+          await this.inspectSafety();
         }
-        await this.inspectSafety();
         this.publish({ protected: false, status: "error", error: reported });
+        // Its answer is worth more than the alarm, which may wait for the same disk.
+        void lateDisk
+          ?.then(() => this.initialization?.catch(() => undefined))
+          .then(() => (this.startupSecondaryStorageLoaded ? undefined : this.initialize()))
+          .catch(() => undefined);
         // The alarm which started this worker may have been the last one set.
         await this.dependencies.alarms
           .scheduleReconnect(this.dependencies.now() + REFRESH_RETRY_MS)
@@ -5121,6 +5175,30 @@ export class AppController {
         this.startupProxyFailureOverflow = false;
       }
     }
+  }
+
+  /**
+   * Awaited before the first use of the device in a worker, never under the state lock. A
+   * database which does not open is reported by the read which follows.
+   */
+  private async deviceDatabaseOpened(within?: number): Promise<boolean> {
+    const { identity } = this.dependencies;
+    const open = identity.opened?.bind(identity);
+    if (!open) return true;
+    const answer = within ? withReadDeadline(within, (wait) => wait(open())) : diskRead(open);
+    return answer.then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** Whether it has answered, or does within a second when no stop waits for it. */
+  private async answersNow(late: Promise<void>): Promise<boolean> {
+    const patience = this.startupStopRequests > 0 ? 0 : STARTUP_PREFLIGHT_TIMEOUT_MS;
+    return withReadDeadline(patience, (wait) => wait(late)).then(
+      () => true,
+      () => false,
+    );
   }
 
   /**
@@ -8041,6 +8119,7 @@ export class AppController {
           throw new LocalError("storage_unavailable");
       });
     }
+    await this.deviceDatabaseOpened();
     const existing = await this.dependencies.identity.getDeviceId(userId);
     if (signal) assertNotAborted(signal);
     if (existing) return existing;
@@ -8105,6 +8184,7 @@ export class AppController {
     const userId = this.persisted.profile?.userId;
     if (!userId) return true;
     const id = this.operationId;
+    await this.deviceDatabaseOpened();
     return this.withStateMutation(async () => {
       if (!this.isCurrent(id) || this.persisted.profile?.userId !== userId) return false;
       const deviceId = await this.dependencies.identity.getDeviceId(userId);

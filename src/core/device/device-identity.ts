@@ -31,6 +31,11 @@ export interface DeviceRecoveryState {
 }
 
 export interface DeviceIdentityService {
+  /**
+   * Resolves once the database has opened in this worker, however long it takes. It opens
+   * once: what is read later, while a connection stands, is never waited for that long.
+   */
+  opened?(): Promise<void>;
   getDeviceId(userId: string): Promise<string | null>;
   setDeviceId(userId: string, deviceId: string, expectedPublicKey?: string): Promise<void>;
   getRecovery(userId: string): Promise<DeviceRecoveryState>;
@@ -52,6 +57,11 @@ export interface DeviceIdentityService {
 
 export class IndexedDbDeviceIdentityService implements DeviceIdentityService {
   private mutation: Promise<void> = Promise.resolve();
+
+  /** Outside the queue: whoever reads meanwhile gives up in its own time. */
+  async opened(): Promise<void> {
+    if (!hasOpened) await openDatabase((opening) => opening);
+  }
 
   getDeviceId(userId: string): Promise<string | null> {
     return this.serialize(async () => {
@@ -432,6 +442,7 @@ function migrateLegacyRecord(key: string, deviceId: string): Promise<boolean> {
 // enrollment and the first proof. Share only the live connection.
 // Each operation still reads the current record in a fresh transaction.
 let connection: IDBDatabase | null = null;
+let hasOpened = false;
 
 function closeDatabase(database: IDBDatabase): void {
   if (connection === database) connection = null;
@@ -478,6 +489,7 @@ async function openDatabase(wait: WaitForRead): Promise<IDBDatabase> {
     );
     throw error;
   }
+  hasOpened = true;
   // Two service instances can finish opening together. A timed-out open
   // never reaches this point and cannot replace a newer connection.
   if (connection) {

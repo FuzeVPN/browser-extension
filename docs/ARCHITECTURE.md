@@ -139,6 +139,28 @@ contrôle ni remplacer une politique en cours de modification. Si la garde refus
 de se fermer, le contrôleur conserve le compte et la session, suspend l’utilisation
 des identifiants du proxy et permet une nouvelle tentative de restauration.
 
+Quand le navigateur ou la machine démarre, le disque peut mettre plusieurs secondes à
+répondre. Un démarrage commence donc par une seule attente, avant toute lecture, écriture
+ou décision : la première réponse du stockage (`StorageService.opened`), pendant huit
+secondes, ou une seule dès qu'un arrêt est demandé (`diskRead`). Les délais d'une seconde
+qui suivent s'adressent à un stockage déjà ouvert. La base de l'appareil s'ouvre à part :
+elle est attendue de la même façon avant de restaurer une protection demandée ou au premier
+usage de l'appareil, une fois par worker et jamais sous le verrou d'état. Une autorisation
+trouvée en place n'attend pas autant : la garde se ferme sans réponse du stockage en une
+seconde, puis de la base en une seconde, ou deux si la route est toujours la nôtre.
+
+Pendant cette attente, seule protège la garde que le navigateur a gardée. Rien ne distingue
+encore un navigateur sans compte d'un navigateur qui aurait perdu ses règles et sa route :
+le bloquer d'office couperait le premier. De même, si l'option WebRTC est désactivée, la
+restriction que demande la coupure automatique attend la réponse du disque.
+
+Passé ce délai, les règles du navigateur sont relues, souvent sur le même disque. Si le
+stockage répond entre-temps, le démarrage reprend de lui-même. Si les règles répondent
+seules, la garde de récupération se pose comme pour un stockage illisible. Si elles se
+taisent aussi, rien n'est écrit ni conclu : la garde éventuelle d'une session précédente
+reste en place, l'erreur est signalée et la restauration reprend à la réponse du disque.
+Elle reprend de même quand seule la base de l'appareil a tardé.
+
 Le même principe vaut quand il n'y a rien à protéger. Sans compte, ou sans protection
 demandée, un worker qui trouve tout relâché (ni session, ni règle, ni réglage tenu par
 l'extension, ce que la plateforme atteste par `verifyReleased`) ne repose pas la garde

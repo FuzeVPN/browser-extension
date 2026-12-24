@@ -1360,6 +1360,19 @@
   },
   {
     "baseline": "1.1.12",
+    "id": "TEMPS6",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK TEMPS6 is reported to nobody, decides nothing, and is obeyed when it opens",
+      "OK TEMPS6 is reported to account, decides nothing, and is obeyed when it opens",
+      "OK TEMPS6 gives a requested protection back when it opens",
+      "OK TEMPS6 does not refuse the first connection"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
     "id": "ECH1",
     "group": 8,
     "priority": "P3",

@@ -35,7 +35,19 @@ export function hurryNativeReads(): () => void {
  * answer, which refuses nothing: only a stop shortens that wait. The read is made once more
  * meanwhile, in case its answer was lost, unless a stop has made it useless.
  */
-export async function nativeRead<T>(read: () => Promise<T>): Promise<T> {
+export function nativeRead<T>(read: () => Promise<T>): Promise<T> {
+  return patientRead(read, true);
+}
+
+/**
+ * The same for the first answer of a store, whose disk takes seconds to open while the browser
+ * or the machine starts. Its silence says nothing about the settings which a stop reads.
+ */
+export function diskRead<T>(read: () => Promise<T>): Promise<T> {
+  return patientRead(read, false);
+}
+
+async function patientRead<T>(read: () => Promise<T>, tellsSilence: boolean): Promise<T> {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const after = (ms: number, action: () => void) => timers.push(setTimeout(action, ms));
   let giveUp!: () => void;
@@ -44,8 +56,8 @@ export async function nativeRead<T>(read: () => Promise<T>): Promise<T> {
       Promise.resolve().then(read).then(resolve, reject);
     });
     giveUp = () =>
-      after(silent ? SILENT_READ_TIMEOUT_MS : STARTUP_PREFLIGHT_TIMEOUT_MS, () => {
-        silent = stops > 0;
+      after(tellsSilence && silent ? SILENT_READ_TIMEOUT_MS : STARTUP_PREFLIGHT_TIMEOUT_MS, () => {
+        if (tellsSilence) silent = stops > 0;
         reject(new NativeTimeoutError());
       });
   });

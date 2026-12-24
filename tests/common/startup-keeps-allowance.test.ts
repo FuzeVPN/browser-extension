@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { SafetyError, type NetworkSafetyService } from "../../src/core/background/network-safety";
+import { boundedRead } from "../../src/core/shared/read-deadline";
 import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import {
   emptySiteExclusionRecord,
@@ -551,5 +552,94 @@ describe("a restoration which stops matching what was found in place", () => {
     expect(guard.attestations).toBe(1);
     expect(guard.events[0]).toBe("suspend");
     expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+  });
+});
+
+describe("an allowance while the device database is slow", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const slow = (ms = 5_000) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  it("outlasts a busy moment", async () => {
+    const guard = new BrowserGuard();
+    const h = nextWorker(await connectedThenStopped(guard), guard);
+    const opened = slow(1_900);
+    Object.assign(h.identity, { opened: () => opened });
+    const closed = vi.spyOn(h.safety, "suspend");
+    void h.controller.initialize();
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(closed).not.toHaveBeenCalled();
+    expect(guard.allowed).toBe(true);
+    expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", error: null });
+  });
+
+  it("ends within a second when its route is lost meanwhile", async () => {
+    const guard = new BrowserGuard();
+    const h = nextWorker(await connectedThenStopped(guard), guard);
+    const opened = slow(1_900);
+    Object.assign(h.identity, { opened: () => opened });
+    void h.controller.initialize();
+    await vi.advanceTimersByTimeAsync(200);
+    h.proxy.level = "controlled_by_other_extensions";
+    void h.controller.handleProxyControlLost("controlled_by_other_extensions");
+    await vi.advanceTimersByTimeAsync(900);
+    expect(guard.allowed).toBe(false);
+  });
+
+  it.each([100, 1_200])(
+    "neither holds a stop asked for after %i ms nor blocks the browser before it",
+    async (asked) => {
+      const guard = new BrowserGuard();
+      const h = nextWorker(await connectedThenStopped(guard), guard);
+      const opened = slow(30_000);
+      const { getDeviceId } = h.identity;
+      Object.assign(h.identity, {
+        opened: () => opened,
+        getDeviceId: (user: string) =>
+          boundedRead(opened).then(() => getDeviceId.call(h.identity, user)),
+      });
+      void h.controller.initialize();
+      await vi.advanceTimersByTimeAsync(asked);
+      const stopped = vi.fn();
+      void h.controller.disconnect().then(stopped);
+      let blocked = 0;
+      for (let ms = 0; ms < 3_000 && !stopped.mock.calls.length; ms += 50) {
+        if (!guard.allowed) blocked += 50;
+        await vi.advanceTimersByTimeAsync(50);
+      }
+      expect(stopped).toHaveBeenCalledExactlyOnceWith({ ok: true });
+      expect(blocked).toBe(0);
+      expect(h.controller.getSnapshot()).toMatchObject({ status: "disconnected", error: null });
+    },
+  );
+
+  it("does not stand unchecked at start-up, and is restored by the answer", async () => {
+    const guard = new BrowserGuard();
+    const h = nextWorker(await connectedThenStopped(guard), guard);
+    const opened = slow();
+    Object.assign(h.identity, { opened: () => opened });
+    void h.controller.initialize();
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(guard.allowed).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(guard.allowed).toBe(false);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(guard.allowed).toBe(true);
+    expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", error: null });
+  });
+
+  it("ends at once when another extension takes the proxy while a new location waits", async () => {
+    const guard = new BrowserGuard();
+    const h = await connectedThenStopped(guard);
+    Object.assign(h.identity, { opened: slow });
+    void h.controller.changeLocation("frankfurt-02").catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    h.proxy.level = "controlled_by_other_extensions";
+    void h.controller.handleProxyControlLost("controlled_by_other_extensions");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(guard.allowed).toBe(false);
   });
 });

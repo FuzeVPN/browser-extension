@@ -145,6 +145,38 @@ describe("device recovery with a slow IndexedDB reopen", () => {
     }
   });
 
+  it("keeps the connection which a slow disk opens late, and waits for it only once", async () => {
+    vi.resetModules();
+    const { IndexedDbDeviceIdentityService: Service } =
+      await import("../../src/core/device/device-identity");
+    vi.useFakeTimers();
+    const slow = { result: database(), onsuccess: () => undefined };
+    const later = { result: database(), onsuccess: () => undefined };
+    const open = vi.fn().mockReturnValueOnce(slow).mockReturnValueOnce(later);
+    vi.stubGlobal("indexedDB", { open });
+    const service = new Service();
+    try {
+      const opened = vi.fn();
+      void service.opened().then(opened);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(opened).not.toHaveBeenCalled();
+      slow.onsuccess();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(opened).toHaveBeenCalledOnce();
+      expect(await service.getRecovery("owner")).toEqual({ pending: false, exhausted: false });
+      expect(open).toHaveBeenCalledOnce();
+      // The browser closes it: a connection which stands is not held for a second long wait.
+      slow.result.onversionchange();
+      await service.opened();
+      expect(open).toHaveBeenCalledOnce();
+      const failed = expect(service.getRecovery("owner")).rejects.toThrow("native_read_timeout");
+      await vi.advanceTimersByTimeAsync(1_000);
+      await failed;
+    } finally {
+      slow.result.onversionchange();
+    }
+  });
+
   it("closes a late first open without replacing the connection that recovered", async () => {
     vi.useFakeTimers();
     const late = { result: database(), onsuccess: () => undefined };
