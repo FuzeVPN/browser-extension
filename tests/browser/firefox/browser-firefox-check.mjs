@@ -9,7 +9,6 @@ import { createServer as httpServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { homedir } from "node:os";
 import { connect as connectTcp } from "node:net";
 import { Builder, By, Key } from "selenium-webdriver";
 import sharp from "sharp";
@@ -38,6 +37,7 @@ import {
   assertInsideProject,
   fileHashes,
   inventorySha256,
+  nativeTool,
   projectRoot,
   runDirectory,
   scopedEnvironment,
@@ -356,9 +356,7 @@ function apiReply(path, method, payload = {}) {
   return [404, { error: "not_found" }];
 }
 async function certificate() {
-  const python =
-    process.env.PYTHON_EXECUTABLE ||
-    join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe");
+  const python = nativeTool("PYTHON_EXECUTABLE");
   const generated = spawnSync(
     python,
     [

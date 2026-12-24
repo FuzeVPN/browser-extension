@@ -4,7 +4,7 @@
 // No production connection, no real Chrome profile. Mock runtime and local dist assets only.
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir, mkdtemp } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { resolve, join, extname, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
@@ -13,6 +13,7 @@ import {
   inspectKeyboardFocus,
   inspectReducedMotion,
 } from "./browser-design-review.mjs";
+import { nativeTool } from "../../../scripts/validation-common.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 const root = resolve(import.meta.dirname, "../../..");
 const output = resolve(
@@ -20,14 +21,8 @@ const output = resolve(
     (await mkdtemp(join(tmpdir(), "fuzevpn-popup-audit-fixes-"))),
 );
 const extension = resolve(process.env.CHROME_EXTENSION_DIR || join(root, "dist/chrome"));
-const playwright =
-  process.env.PLAYWRIGHT_MODULE_PATH ||
-  join(
-    homedir(),
-    ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-  );
 const executablePath = process.env.CHROMIUM_EXECUTABLE;
-const { chromium } = await import(pathToFileURL(playwright).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const catalog = JSON.parse(await readFile(join(extension, "_locales/fr/messages.json"), "utf8"));
 const policy = { revision: 0, enabled: false, entries: [] };
 const connected = {
@@ -2418,7 +2413,12 @@ try {
   await page.locator('button.location-option[data-focus-key="de"]').click();
   await rendered(page);
   assert.equal(await page.locator("#locationDialog").isVisible(), true);
-  assert.equal(await page.locator("#locationPreferenceError").isVisible(), false);
+  // A choice which another change interrupted is told, without the previous failure.
+  assert.equal(
+    await page.locator("#locationPreferenceError").textContent(),
+    catalog.previousLocationKept.message,
+  );
+  assert.match(await page.locator("#locationName").textContent(), /Paris/);
   await page.evaluate(() => {
     window.fixture.commandResults.change_location = { ok: true };
     window.fixture.heldType = "change_location";
@@ -2432,11 +2432,11 @@ try {
   await page.locator("#locationDialog").waitFor({ state: "hidden" });
   assert.equal(
     await page.locator("#errorMessage").textContent(),
-    catalog.error_proxy_creation_uncertain.message,
+    catalog.error_proxy_creation_uncertain_active.message,
   );
   report.checks.push({
     passed: true,
-    name: "Location failure keeps the modal and previous proxy, superseded commands have no UI effect, and a stale snapshot does not erase the command result or newer state",
+    name: "Location failure keeps the modal and previous proxy, a superseded command says that the location is kept, and a stale snapshot does not erase the command result or newer state",
   });
   await page.close();
 

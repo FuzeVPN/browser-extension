@@ -75,7 +75,9 @@ const languageLoader = new DiagnosticLanguageLoader({
 extensionApi.runtime.onMessage.addListener((value: unknown) => client.receive(value));
 elements.reload.addEventListener("click", () => location.reload());
 element("retryReportButton").addEventListener("click", () => {
-  if (selectedId && client.available && !busy && contentFailure) selectReport(selectedId);
+  if (!selectedId || !client.available || busy || !contentFailure) return;
+  const restoreFocus = holdFocus();
+  void selectReport(selectedId).then(() => restoreFocus([elements.select]));
 });
 elements.auto.addEventListener(
   "change",
@@ -87,7 +89,7 @@ elements.run.addEventListener("click", () => {
   elements.consent.checked = false;
   void command({ type: "diagnostics_run" });
 });
-elements.select.addEventListener("change", () => selectReport(elements.select.value));
+elements.select.addEventListener("change", () => void selectReport(elements.select.value));
 elements.consent.addEventListener("change", render);
 elements.send.addEventListener("click", () => {
   const summary = selected();
@@ -98,7 +100,9 @@ elements.send.addEventListener("click", () => {
 elements.cancel.addEventListener("click", () => {
   if (selectedId) void command({ type: "diagnostics_cancel", reportId: selectedId });
 });
-elements.delete.addEventListener("click", () => {
+elements.delete.addEventListener("click", (event) => {
+  // By the second click of a double click, the button already stands for the next report.
+  if (event.detail > 1) return;
   if (selectedId) void command({ type: "diagnostics_delete", reportId: selectedId });
 });
 elements.export.addEventListener("click", () => {
@@ -140,8 +144,46 @@ function downloadJson(content: string, filename: string): void {
   }, 60_000);
 }
 
+/**
+ * To be called before an action which disables or hides its own control: the browser then
+ * takes the keyboard focus from it. The function returned gives it back, unless the user
+ * moved it meanwhile. When the control can no longer be used, or must not act again
+ * (`moveOn`), the first usable replacement gets the focus.
+ */
+function holdFocus(): (replacements?: HTMLElement[], moveOn?: boolean) => void {
+  const control = document.activeElement as HTMLElement | null;
+  if (!control || control === document.body) return () => undefined;
+  const keyboard = control.matches(":focus-visible");
+  return (replacements = [], moveOn = false) => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== control) return;
+    const target = [...(moveOn ? [] : [control]), ...replacements].find(
+      (node) => !node.closest(":disabled, [hidden]"),
+    );
+    // Nothing moves under a pointer which may click again.
+    target?.focus({ preventScroll: target === control || !keyboard });
+  };
+}
+
+/** What takes the focus from the control of a command. Enter does nothing on any of them. */
+function focusReplacements(type: DiagnosticRequest["type"]): HTMLElement[] {
+  switch (type) {
+    case "diagnostics_clear_history":
+      return [element("historyCount")];
+    case "diagnostics_send":
+      return [elements.consent, element("reportStatus")];
+    case "diagnostics_cancel":
+      return [element("reportStatus")];
+    case "diagnostics_delete":
+      return [elements.select, element("emptyReports")];
+    default:
+      return [];
+  }
+}
+
 async function exportConnectionLog(): Promise<void> {
   if (exportingConnectionLog) return;
+  const restoreFocus = holdFocus();
   exportingConnectionLog = true;
   if (localFailure === "diagnosticsFailure") localFailure = null;
   render();
@@ -168,6 +210,7 @@ async function exportConnectionLog(): Promise<void> {
   } finally {
     exportingConnectionLog = false;
     render();
+    restoreFocus();
   }
 }
 
@@ -187,11 +230,11 @@ function changed(): void {
   }
   if (!state?.signedIn || !selected()?.canSend) elements.consent.checked = false;
   if (selectedId === null && state?.reports[0] && client.available)
-    selectReport(state.reports[0].id, true);
+    void selectReport(state.reports[0].id, true);
   // The selector emits no change for the entry already selected: a content read which
   // the worker never answered is repeated once it answers again.
   else if (selectedId && contentUnanswered && selected() && client.available)
-    selectReport(selectedId, true, false);
+    void selectReport(selectedId, true, false);
   render();
   schedulePoll();
 }
@@ -210,7 +253,7 @@ function resetSelection(): void {
   element<HTMLDetailsElement>("jsonDetails").open = false;
 }
 
-function selectReport(id: string, automatic = false, canRetry = true): void {
+async function selectReport(id: string, automatic = false, canRetry = true): Promise<void> {
   // The new report may already have been selected by its state broadcast.
   if (selectedId === id && !contentFailure && !contentUnanswered) return;
   resetSelection();
@@ -223,42 +266,36 @@ function selectReport(id: string, automatic = false, canRetry = true): void {
   const previous = client.state;
   render();
   const request = { type: "diagnostics_report", reportId: id } as const;
-  const read = automatic ? client.refresh(request) : client.request(request);
-  void read.then((response) => {
-    if (revision !== selectionRevision || selectedId !== id || !selected()) return;
-    try {
-      if (!response?.ok || !response.report) throw new Error("diagnostics_content_unavailable");
-      const report = parseDiagnosticReport(response.report);
-      if (report.report_id !== id) throw new Error("diagnostics_content_unavailable");
-      content = report;
-      contentFailure = false;
-    } catch {
-      content = null;
-      contentFailure = true;
-      contentUnanswered = canRetry && !response;
-      // The new view may have arrived before the old read failed. In this
-      // order changed() could not schedule the single recovery read.
-      if (
-        contentUnanswered &&
-        client.available &&
-        (previous.workerId !== client.state?.workerId ||
-          previous.accountEpoch !== client.state.accountEpoch)
-      ) {
-        selectReport(id, true, false);
-        return;
-      }
-    }
-    render();
-  });
+  const response = await (automatic ? client.refresh(request) : client.request(request));
+  if (revision !== selectionRevision || selectedId !== id || !selected()) return;
+  try {
+    if (!response?.ok || !response.report) throw new Error("diagnostics_content_unavailable");
+    const report = parseDiagnosticReport(response.report);
+    if (report.report_id !== id) throw new Error("diagnostics_content_unavailable");
+    content = report;
+    contentFailure = false;
+  } catch {
+    content = null;
+    contentFailure = true;
+    contentUnanswered = canRetry && !response;
+    // The new view may have arrived before the old read failed. In this
+    // order changed() could not schedule the single recovery read.
+    if (
+      contentUnanswered &&
+      client.available &&
+      (previous.workerId !== client.state.workerId ||
+        previous.accountEpoch !== client.state.accountEpoch)
+    )
+      return selectReport(id, true, false);
+  }
+  render();
 }
 
 async function command(request: DiagnosticRequest): Promise<void> {
   if (busy || !client.available) return;
   const previous = client.state;
-  const restoreAutoFocus =
-    request.type === "diagnostics_set_auto" &&
-    document.activeElement != null &&
-    document.activeElement === elements.auto;
+  const restoreFocus = holdFocus();
+  let succeeded = false;
   busy = true;
   // Avoid starting a redundant read while the command fetches a new state.
   clearTimeout(poll);
@@ -271,13 +308,14 @@ async function command(request: DiagnosticRequest): Promise<void> {
     const response = needsDataConsent
       ? await client.requestWithDataConsent(request, requestDiagnosticsConsent)
       : await client.request(request);
+    succeeded = response?.ok === true;
     if (
       response?.ok &&
       request.type === "diagnostics_run" &&
       response.reportId &&
       client.state?.reports.some((item) => item.id === response.reportId)
     )
-      selectReport(response.reportId, true);
+      void selectReport(response.reportId, true);
     // The selector is disabled while deleting. A transient publication can
     // select the next report before storage rejects the deletion. Restore the
     // original target so that retrying cannot delete its neighbour.
@@ -290,17 +328,16 @@ async function command(request: DiagnosticRequest): Promise<void> {
         // or rolls back, the neighbouring draft is never a safe default.
         resetSelection();
         selectedId = "";
-      } else selectReport(request.reportId, true);
+      } else void selectReport(request.reportId, true);
     }
   } finally {
     busy = false;
     render();
-    if (
-      restoreAutoFocus &&
-      !elements.auto.disabled &&
-      (document.activeElement === null || document.activeElement === document.body)
-    )
-      elements.auto.focus({ preventScroll: true });
+    restoreFocus(
+      [...focusReplacements(request.type), elements.reload],
+      // The same button now deletes the next report: a key held down would go on.
+      succeeded && request.type === "diagnostics_delete",
+    );
     schedulePoll();
   }
 }
@@ -479,12 +516,25 @@ function render(): void {
   retryReport.hidden = !contentFailure || unavailable;
   retryReport.disabled = unavailable || busy;
   setText(element("reportContentError"), contentFailure ? message("diagnosticsReadError") : "");
+  // The vocabulary of the service names a policy for a missing access to sites or to private
+  // windows too. Only the level which the browser reported tells them apart.
+  const unattested =
+    content?.error?.code === "proxy_controlled_by_policy" &&
+    content.chrome?.controlled_by !== "policy";
+  const reportError = unattested
+    ? message("diagnosticsCheckLine", [
+        message("diagnosticsProxy"),
+        message("diagnosticsResult_failed"),
+      ])
+    : content?.error
+      ? message(`error_${content.error.code}`)
+      : "";
   setText(
     element("reportSummary"),
     content
       ? `${reportTag(content.report_id)} · ` +
           message("diagnosticsSummary", [date(content.created_at), content.app_version]) +
-          (content.error ? ` ${message(`error_${content.error.code}`)}` : "")
+          (reportError ? ` ${reportError}` : "")
       : "",
   );
   const checks = content?.checks ?? [];

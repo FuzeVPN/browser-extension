@@ -48,7 +48,7 @@ describe("a change of security preferences", () => {
 
     expect(await h.controller.updateSecurityPreferences(false, false)).toEqual({
       ok: false,
-      commandError: "traffic_guard_failed",
+      commandError: "storage_unavailable",
     });
 
     // Nothing was stored: a restarted worker would read the previous preferences.
@@ -77,7 +77,7 @@ describe("a location selection whose security write fails", () => {
     // Rejected or returned, the worker answers this command with its failure.
     expect(await h.controller.selectLocation("frankfurt-02").catch(failedCommand)).toEqual({
       ok: false,
-      commandError: "traffic_guard_failed",
+      commandError: "storage_unavailable",
     });
     // The failed selection is neither shown nor stored as the protection target.
     expect(h.controller.getSnapshot().selectedLocationId).toBe("frankfurt-01");

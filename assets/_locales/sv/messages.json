@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Byter plats…"
   },
+  "applyingChange": {
+    "message": "Tillämpar ändringen…"
+  },
   "statusProtected": {
     "message": "Skyddad i den här webbläsaren"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Den här åtgärden är inte längre tillgänglig. Försök igen."
   },
+  "commandInterrupted": {
+    "message": "En annan ändring avbröt den här åtgärden. Försök igen."
+  },
+  "previousLocationKept": {
+    "message": "Platsen ändrades inte. Den tidigare platsen behålls."
+  },
   "error_invalid_location": {
     "message": "Den här platsen är inte tillgänglig. Välj en annan."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Försök igen för att återuppta skyddet. Koppla från låter dig surfa utan FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Logga in på ditt konto igen för att återuppta skyddet. Koppla från låter dig surfa utan FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Ett annat tillägg hanterar redan webbläsarens anslutning"
@@ -567,7 +579,13 @@
     "message": "Enhetsgränsen är inte tillgänglig"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Servern bekräftade inte att den nya anslutningen skapades. Automatisk återanslutning är pausad."
+    "message": "Servern bekräftade inte den nya anslutningen. Välj ”Försök igen” för att göra ett nytt försök."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Servern bekräftade inte den nya anslutningen. FuzeVPN försöker igen automatiskt."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Din nuvarande anslutning skyddar fortfarande den här webbläsaren. Servern har inte bekräftat förnyelsen."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Dina sparade webbplatsundantag återställdes eftersom de inte kunde läsas. Lägg till de webbplatser du vill undanta igen."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Öppna about:addons → FuzeVPN → Behörigheter i Firefox och tillåt åtkomst till alla webbplatser. Försök sedan igen."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN behöver åtkomst till alla webbplatser. Högerklicka på tilläggets ikon i webbläsarens verktygsfält, tillåt åtkomst till alla webbplatser och försök sedan igen."
   },
   "cancelAction": {
     "message": "Avbryt"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { Device } from "../../core/api/types";
+import type { AppSnapshot } from "../../core/shared/state";
 
 /** The local browser cannot identify another installation on the account. */
 export function deviceDisplayName(
@@ -27,4 +28,14 @@ export function deviceKindMessageKey(
   return device.deviceId === currentDeviceId && currentBrowserName === "Firefox"
     ? "deviceKindFirefox"
     : "deviceKindBrowser";
+}
+
+/** A renewal uses the device of this browser alone: any other one can be deleted meanwhile. */
+export function deviceIsHeld(
+  deviceId: string,
+  next: Pick<AppSnapshot, "status" | "currentDeviceId">,
+): boolean {
+  if (next.status === "refreshing")
+    return next.currentDeviceId === null || deviceId === next.currentDeviceId;
+  return next.status === "connecting" || next.status === "disconnecting";
 }

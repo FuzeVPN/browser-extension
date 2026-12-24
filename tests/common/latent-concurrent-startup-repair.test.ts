@@ -2,7 +2,8 @@
 
 import { SafetyError } from "../../src/core/background/network-safety";
 import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
-import { authenticatedState, createHarness, NOW, proxySession } from "./helpers";
+import { emptySiteExclusionRecord } from "../../src/core/storage/site-exclusion-storage";
+import { authenticatedState, createHarness, NOW, proxySession, UNAUTHORIZED } from "./helpers";
 
 function deferred() {
   let resolve!: () => void;
@@ -114,5 +115,56 @@ describe("a preference change which repairs a refused startup guard", () => {
 
     // However the two restorations interleave, the stored session ends up restored.
     await expectRestored(h);
+  });
+});
+
+describe("an account refused while the guard of an interrupted exclusion change is refused", () => {
+  it("asks for no connection when the events of its release arrive in the middle of it", async () => {
+    // One more step of the release each time, for the start-up which its first event asks for.
+    for (let steps = 0; steps < 60; steps += 1) {
+      const saved = {
+        revision: 1,
+        enabled: true,
+        entries: [{ domain: "example.com", includeSubdomains: true }],
+      };
+      let record = { ...emptySiteExclusionRecord(), saved, pending: true };
+      const h = createHarness({
+        persisted: authenticatedState(),
+        security: { ...DEFAULT_SECURITY_STATE, protectionRequested: false },
+        siteExclusionStorage: {
+          read: async () => structuredClone(record),
+          write: async (next) => void (record = structuredClone(next)),
+        },
+      });
+      const setWebRtc = h.safety.setWebRtc.bind(h.safety);
+      vi.spyOn(h.safety, "setWebRtc").mockImplementation(async (enabled) => {
+        if (enabled) throw new SafetyError("webrtc_control_unavailable");
+        await setWebRtc(enabled);
+      });
+      await h.controller.initialize();
+      expect(h.controller.getSnapshot().error).toBe("webrtc_control_unavailable");
+      const events: Promise<void>[] = [];
+      const clear = h.proxy.clear.bind(h.proxy);
+      vi.spyOn(h.proxy, "clear").mockImplementationOnce(async () => {
+        await clear();
+        events.push(h.controller.handleProxyControlLost("controllable_by_this_extension"));
+        for (let step = 0; step < steps; step += 1) await Promise.resolve();
+      });
+      vi.spyOn(h.api, "getProfile").mockRejectedValue(UNAUTHORIZED);
+      vi.spyOn(h.api, "getSubscription").mockRejectedValue(UNAUTHORIZED);
+      await h.controller.refreshAccount();
+      await settle();
+      await Promise.all(events);
+      await settle();
+      expect(events).toHaveLength(1);
+      const { profile, protectionRequested, trafficBlocked } = h.controller.getSnapshot();
+      expect({ steps, profile, protectionRequested, trafficBlocked }).toEqual({
+        steps,
+        profile: null,
+        protectionRequested: false,
+        trafficBlocked: false,
+      });
+      expect(h.securityStorage.state?.protectionRequested).toBe(false);
+    }
   });
 });

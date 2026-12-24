@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Změna umístění…"
   },
+  "applyingChange": {
+    "message": "Provádění změny…"
+  },
   "statusProtected": {
     "message": "Chráněno v tomto prohlížeči"
   },
@@ -93,7 +96,7 @@
     "message": "Změna"
   },
   "noLocation": {
-    "message": "Není k dispozici žádná poloha"
+    "message": "Není k dispozici žádné umístění"
   },
   "protectBrowser": {
     "message": "Chránit prohlížeč"
@@ -105,10 +108,10 @@
     "message": "Předplatné"
   },
   "refreshSubscription": {
-    "message": "Obnovit předplatné"
+    "message": "Aktualizovat stav předplatného"
   },
   "refreshingSubscription": {
-    "message": "Obnovování předplatného…"
+    "message": "Aktualizace stavu předplatného…"
   },
   "subscriptionActive": {
     "message": "Aktivní"
@@ -162,7 +165,7 @@
     "message": "Rozšíření prohlížeče"
   },
   "deviceKindVpn": {
-    "message": "zařízení VPN"
+    "message": "Zařízení VPN"
   },
   "profile_browser_proxy": {
     "message": "Proxy prohlížeče"
@@ -239,8 +242,14 @@
   "error_not_found": {
     "message": "Tato operace již není dostupná. Zkuste to znovu."
   },
+  "commandInterrupted": {
+    "message": "Tuto akci přerušila jiná změna. Zkuste to znovu."
+  },
+  "previousLocationKept": {
+    "message": "Umístění nebylo změněno. Předchozí umístění zůstává zachováno."
+  },
   "error_invalid_location": {
-    "message": "Toto umístění je nedostupné. Vyberte jiný."
+    "message": "Toto umístění je nedostupné. Vyberte jiné."
   },
   "error_rate_limited": {
     "message": "Příliš mnoho pokusů. Chvíli počkejte a zkuste to znovu."
@@ -255,7 +264,7 @@
     "message": "Síť je nedostupná. Zkontrolujte připojení k internetu."
   },
   "error_request_timeout": {
-    "message": "Služba odpověděla příliš dlouho. Zkuste to znovu."
+    "message": "Služba neodpověděla včas. Zkuste to znovu."
   },
   "error_invalid_response": {
     "message": "Služba vrátila neočekávanou odpověď."
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Opakujte obnovení ochrany. Odpojit vám umožní procházet bez FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Chcete-li obnovit ochranu, přihlaste se znovu ke svému účtu. Odpojit vám umožní procházet bez FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Připojení prohlížeče už spravuje jiné rozšíření"
@@ -360,7 +372,7 @@
     "message": "Pouze tento prohlížeč: stávající připojení a některá interní komunikace prohlížeče nebo jiných rozšíření mohou pokračovat. Jiné rozšíření nebo zásady mohou nahradit proxy, než FuzeVPN zareaguje. Zakázáním rozšíření odeberete ochranu. Žádné blokování v celém systému."
   },
   "error_traffic_guard_failed": {
-    "message": "Blok procházení nelze ověřit. Ochrana není zaručena. Zkontrolujte oprávnění rozšíření."
+    "message": "Blokování procházení nelze ověřit. Ochrana není zaručena. Zkontrolujte oprávnění rozšíření."
   },
   "error_webrtc_control_unavailable": {
     "message": "Omezení WebRTC nelze použít. Zkontrolujte svá nastavení, další rozšíření nebo zásady správce."
@@ -402,7 +414,7 @@
     "message": "Automaticky"
   },
   "automaticLocationHelp": {
-    "message": "Nejlepší poslední doba odezvy nebo vaše poslední poloha."
+    "message": "Nejlepší poslední doba odezvy nebo vaše poslední umístění."
   },
   "automaticLocationName": {
     "message": "Automaticky · $1"
@@ -414,7 +426,7 @@
     "message": "Filtrujte místa"
   },
   "allLocations": {
-    "message": "všechny"
+    "message": "Všechny"
   },
   "favoriteLocations": {
     "message": "Oblíbené"
@@ -510,7 +522,7 @@
     "message": "Použití výjimek…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Změna přerušena. Dočasný strážce zůstává na svém místě."
+    "message": "Změna přerušena. Dočasné blokování zůstává aktivní."
   },
   "siteExclusionsSaveError": {
     "message": "Změnu se nepodařilo dokončit. Zkontrolujte nastavení a zkuste to znovu."
@@ -567,7 +579,13 @@
     "message": "Limit zařízení není k dispozici"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Server nepotvrdil vytvoření nového připojení. Automatické opětovné připojení je pozastaveno."
+    "message": "Server nepotvrdil nové připojení. Pro nový pokus vyberte „Zkuste to znovu“."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Server nepotvrdil nové připojení. FuzeVPN to automaticky zkusí znovu."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Vaše aktuální připojení tento prohlížeč stále chrání. Server nepotvrdil obnovení připojení."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Vaše uložené výjimky webu byly resetovány poté, co je nebylo možné přečíst. Znovu přidejte weby, které chcete vyloučit."
@@ -576,7 +594,7 @@
     "message": "Seznam vyloučených webů se změnil. Zkontrolujte to a zkuste změnu znovu."
   },
   "unavailableLocation": {
-    "message": "Poloha není k dispozici"
+    "message": "Umístění není k dispozici"
   },
   "verificationSending": {
     "message": "Odesílání ověřovacího e-mailu…"
@@ -588,7 +606,7 @@
     "message": "Před přihlášením k jinému účtu odpojte aktuální připojení VPN."
   },
   "error_storage_unavailable": {
-    "message": "Nastavení místního účtu nejsou k dispozici. Zkuste to znovu, až bude k dispozici úložiště prohlížeče; váš uložený účet byl zachován."
+    "message": "Místní nastavení účtu není k dispozici. Zkuste to znovu, až bude k dispozici úložiště prohlížeče; váš uložený účet byl zachován."
   },
   "diagnosticsAssistance": {
     "message": "Podpora"
@@ -621,7 +639,7 @@
     "message": "Exportovat protokol připojení"
   },
   "diagnosticsAccountRequired": {
-    "message": "Chcete-li povolit odesílání, přihlaste se. Přehled můžete zobrazit a exportovat i bez účtu."
+    "message": "Chcete-li povolit odesílání, přihlaste se. Zprávu můžete zobrazit a exportovat i bez účtu."
   },
   "diagnosticsRun": {
     "message": "Spusťte diagnostiku"
@@ -639,7 +657,7 @@
     "message": "Zatím žádná místní zpráva."
   },
   "diagnosticsChooseReport": {
-    "message": "Vyberte přehled"
+    "message": "Vyberte zprávu"
   },
   "diagnosticsReportLabel": {
     "message": "$1 · $2 · $3"
@@ -654,13 +672,13 @@
     "message": "Shromážděno dne $1. FuzeVPN verze $2."
   },
   "diagnosticsJson": {
-    "message": "Zobrazit obsah přehledu (JSON)"
+    "message": "Zobrazit obsah zprávy (JSON)"
   },
   "diagnosticsExport": {
     "message": "Exportovat zprávu"
   },
   "diagnosticsDelete": {
-    "message": "Smazat místní přehled"
+    "message": "Smazat místní zprávu"
   },
   "diagnosticsRetention": {
     "message": "Platnost místních zpráv vyprší po 24 hodinách. Smazání zde neodstraní zprávu, kterou již služba přijala. Podrobnosti o uchovávání na serveru a žádostech o smazání najdete v informacích o soukromí."
@@ -672,7 +690,7 @@
     "message": "Firefox musí povolit shromažďování technických údajů, aby bylo možné odeslat diagnostiku. Zkuste to znovu a udělte toto oprávnění."
   },
   "diagnosticsSendHelp": {
-    "message": "Odeslání je volitelné. Po schválení to může opakovat po dobu až 24 hodin s platnou relací pro stejný účet. Další pokusy můžete zrušit. Pozdní zrušení nezaručuje, že server již zprávu neobdržel."
+    "message": "Odeslání je volitelné. Po schválení se pokusy mohou opakovat po dobu až 24 hodin s platnou relací pro stejný účet. Další pokusy můžete zrušit. Pozdní zrušení nezaručuje, že server již zprávu neobdržel."
   },
   "diagnosticsSend": {
     "message": "Odeslat zprávu"
@@ -687,10 +705,10 @@
     "message": "Diagnostika není k dispozici. Znovu načtěte FuzeVPN ve správci rozšíření prohlížeče a poté znovu otevřete tuto stránku. Vaše VPN se nezměnila."
   },
   "diagnosticsQueueFull": {
-    "message": "Fronta odesílání je plná. Smažte místní přehled nebo počkejte na dokončení nevyřízeného přehledu."
+    "message": "Fronta odesílání je plná. Smažte místní zprávu nebo počkejte na odeslání čekající zprávy."
   },
   "diagnosticsContentUnavailable": {
-    "message": "Obsah sestavy není k dispozici. Exportujte místní zprávu, pokud je k dispozici, a kontaktujte podporu."
+    "message": "Obsah zprávy není k dispozici. Exportujte místní zprávu, pokud je k dispozici, a kontaktujte podporu."
   },
   "diagnosticsFailure": {
     "message": "Diagnostickou akci nebylo možné dokončit. Vaše VPN se nezměnila."
@@ -717,7 +735,7 @@
     "message": "Čištění relace"
   },
   "diagnosticsResult_passed": {
-    "message": "Prošel"
+    "message": "V pořádku"
   },
   "diagnosticsResult_failed": {
     "message": "Nepodařilo se"
@@ -726,7 +744,7 @@
     "message": "Neprovedeno"
   },
   "diagnosticsResult_unknown": {
-    "message": "Neznámý"
+    "message": "Neznámý výsledek"
   },
   "diagnosticsStatus_ready": {
     "message": "Připraveno na tomto zařízení"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Ve Firefoxu otevřete about:addons → FuzeVPN → Oprávnění a povolte přístup ke všem webům. Poté to zkuste znovu."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN potřebuje přístup ke všem webům. Klikněte pravým tlačítkem na jeho ikonu na panelu nástrojů prohlížeče a povolte přístup ke všem webům. Poté to zkuste znovu."
   },
   "cancelAction": {
     "message": "Zrušit"

@@ -20,6 +20,7 @@ import { isDiagnosticRequest } from "../shared/diagnostics-ui";
 import {
   DiagnosticDelivery,
   DiagnosticDeliveryError,
+  NATIVE_TIMEOUT_MS,
   type DiagnosticAccount,
   type DiagnosticFetch,
 } from "./delivery";
@@ -45,6 +46,8 @@ export const DIAGNOSTIC_DELIVERY_KEY = "fuzevpnDiagnosticDelivery";
 const TTL = 86_400_000;
 const MAX_RESTORED_CLOCK_SKEW_MS = 60_000;
 const HISTORY_CONFIRMATION_MS = 5_000;
+// Preparing a report may take 12 s: it must still be answered within the page's 15 s.
+const DRAFT_CONFIRMATION_MS = 2_000;
 // Drafts are retained for their owner across sign-out. Bound both each owner's
 // share and the whole session, without discarding another owner's drafts.
 const DRAFTS_PER_OWNER = 20;
@@ -67,6 +70,14 @@ function recentIncident(first: number, now: number, tick?: number): boolean {
 async function confirmWrites(writes: (Promise<void> | undefined)[]): Promise<void> {
   const results = await Promise.allSettled(writes.filter((write) => write !== undefined));
   for (const result of results) if (result.status === "rejected") throw result.reason;
+}
+
+/**
+ * Bound the wait, never the write: each store keeps its own queue of ordered writes, and
+ * its dirty revision keeps a retry due even if a write never returns.
+ */
+function confirmed(write: Promise<void>, timeoutMs = NATIVE_TIMEOUT_MS): Promise<void> {
+  return withReadDeadline(timeoutMs, (wait) => wait(write));
 }
 
 /**
@@ -176,6 +187,8 @@ export class DiagnosticService {
    * null once removed, undefined while that is not known.
    */
   private housekeepingAlarm: number | null | undefined;
+  /** The time last asked of the browser, whether or not it has answered. */
+  private housekeepingTarget: number | null = null;
   /** Bumped when the alarm fires: what was known of it before no longer holds. */
   private housekeepingFirings = 0;
   /** The state last sent to open pages, without its revision. */
@@ -235,7 +248,8 @@ export class DiagnosticService {
   private async load(): Promise<void> {
     await this.dependencies.whenReady?.();
     await this.dependencies.connectionHistory?.initialize();
-    await configureTrustedStorage();
+    // Without an answer nothing is read or written, as after a refusal.
+    await confirmed(configureTrustedStorage());
     // Firefox does not expose setAccessLevel. Session storage is trusted-only;
     // the manifest and package audit prohibit content scripts and injection.
     if (this.ownerEstablished && this.owner !== this.currentOwner()) this.syncAccount();
@@ -243,13 +257,13 @@ export class DiagnosticService {
     this.ownerEstablished = true;
     // The local preference and its withdrawal do not depend on session reads.
     // Even when local storage fails, complete session restoration for exports.
-    const deliveryReady = this.delivery.initialize().then(
+    const deliveryReady = confirmed(this.delivery.initialize(), HISTORY_CONFIRMATION_MS).then(
       () => true,
       () => false,
     );
     let historyEpoch = this.epoch;
     try {
-      await this.history.initialize(this.owner);
+      await confirmed(this.history.initialize(this.owner));
       const ready = await deliveryReady;
       const alreadySent = ({ owner, report }: Draft) => {
         if (!ready || owner === null) return false;
@@ -400,7 +414,7 @@ export class DiagnosticService {
       }
       // Rewrite the accepted drafts, including any overdue purge, even if the
       // local delivery store is unavailable.
-      await this.persist();
+      await confirmed(this.persist());
       if (!ready) throw new DiagnosticDeliveryError("storage_unavailable");
     } finally {
       await deliveryReady;
@@ -410,7 +424,7 @@ export class DiagnosticService {
         this.syncAccount();
         historyEpoch = this.epoch;
         this.incidents = [];
-        await this.history.clear(this.owner);
+        await confirmed(this.history.clear(this.owner));
       }
       await this.scheduleHousekeeping();
     }
@@ -547,7 +561,7 @@ export class DiagnosticService {
             this.incidents = [];
             const purge = this.persist();
             const revision = this.draftRevision;
-            await purge.catch(() => undefined);
+            await confirmed(purge, HISTORY_CONFIRMATION_MS).catch(() => undefined);
             if (this.persistedDraftRevision < revision)
               throw new DiagnosticDeliveryError("storage_unavailable");
           } else if (this.incidents.length) {
@@ -610,7 +624,7 @@ export class DiagnosticService {
           this.drafts = this.drafts.filter((item) => item !== draft);
           // Delivery is already durable. A failed draft cleanup is retried by
           // housekeeping and must not turn the accepted send into a failure.
-          await this.persist().catch(() => undefined);
+          await confirmed(this.persist()).catch(() => undefined);
           break;
         }
         case "diagnostics_cancel":
@@ -633,7 +647,8 @@ export class DiagnosticService {
           }
           try {
             if (owner !== null) await this.delivery.remove(request.reportId, owner, !!draft);
-            if (draft && this.drafts.includes(draft)) await this.persist(draft);
+            if (draft && this.drafts.includes(draft))
+              await confirmed(this.persist(draft), HISTORY_CONFIRMATION_MS);
           } catch (error) {
             if (error instanceof DiagnosticDeliveryError) throw error;
             throw new DiagnosticDeliveryError("storage_unavailable");
@@ -679,17 +694,11 @@ export class DiagnosticService {
     try {
       // Only bound the wait for confirmation. Keep the writes serialized even if
       // a storage operation finishes late, so it cannot overwrite a later purge.
-      const writes = await withReadDeadline(HISTORY_CONFIRMATION_MS, (wait) =>
-        wait(
-          Promise.allSettled([
-            this.history.clear(this.owner),
-            this.dependencies.connectionHistory?.confirmPersistence(),
-          ]),
-        ),
-      );
-      if (writes.some((write) => write.status === "rejected"))
-        throw new DiagnosticDeliveryError("storage_unavailable");
-      if (this.epoch === epoch) this.historyClearPending = false;
+      const writes = confirmWrites([
+        this.history.clear(this.owner),
+        this.dependencies.connectionHistory?.confirmPersistence(),
+      ]).then(() => this.historyCleared(epoch));
+      await confirmed(writes, HISTORY_CONFIRMATION_MS);
     } catch {
       if (this.epoch === epoch) {
         this.historyClearPending = true;
@@ -699,6 +708,13 @@ export class DiagnosticService {
     } finally {
       void this.scheduleHousekeeping().catch(() => undefined);
     }
+  }
+
+  /** The clear which bears this epoch reached storage, possibly after its command failed. */
+  private historyCleared(epoch: number): void {
+    if (epoch !== this.epoch || !this.historyClearPending) return;
+    this.historyClearPending = false;
+    this.changed(true);
   }
 
   async alarm(): Promise<void> {
@@ -711,17 +727,18 @@ export class DiagnosticService {
     // The browser removed the alarm when it delivered it.
     this.housekeepingFirings += 1;
     this.housekeepingAlarm = undefined;
+    const epoch = this.epoch;
     try {
-      // Only bound confirmation. Each store keeps its own queue of ordered writes,
-      // and its dirty revision keeps a retry due even if a write never returns.
-      await withReadDeadline(HISTORY_CONFIRMATION_MS, (wait) =>
-        wait(
-          confirmWrites([
-            this.dependencies.connectionHistory?.pruneExpired(),
-            this.pruneDiagnosticHistory(),
-          ]),
-        ),
-      );
+      const writes = confirmWrites([
+        this.dependencies.connectionHistory?.pruneExpired(),
+        this.pruneDiagnosticHistory(),
+      ]).then(async () => {
+        if (!this.historyClearPending) return;
+        // Unlike the purge above, this one tells whether the journal reached storage.
+        await this.dependencies.connectionHistory?.confirmPersistence();
+        this.historyCleared(epoch);
+      });
+      await confirmed(writes, HISTORY_CONFIRMATION_MS);
     } finally {
       await this.scheduleHousekeeping();
     }
@@ -754,7 +771,7 @@ export class DiagnosticService {
         const owner = this.owner;
         if (this.startup?.owner === owner && this.startup.outcome === outcome) return false;
         this.startup = { owner, outcome: outcome.slice(0, 256) };
-        await this.persist().catch(() => undefined);
+        await confirmed(this.persist()).catch(() => undefined);
         return epoch === this.epoch;
       });
     this.work = answer.then(
@@ -816,7 +833,7 @@ export class DiagnosticService {
             )
             .finally(() => this.scheduleHousekeeping());
         }
-        await confirmWrites([recorded, reset]);
+        await confirmed(confirmWrites([recorded, reset]));
         if (epoch !== this.epoch || result.superseded) return;
         if (error) await this.maybeAutomatic(error, generation, at, tick);
         this.changed();
@@ -870,7 +887,7 @@ export class DiagnosticService {
       this.unconfirmedDrafts.add(draft);
       this.drafts.push(draft);
       // A storage failure still leaves a sanitized in-memory report available to export.
-      await this.persist().catch(() => undefined);
+      await confirmed(this.persist(), DRAFT_CONFIRMATION_MS).catch(() => undefined);
       assertCurrent();
       if (!this.isFresh(report) || !this.drafts.includes(draft))
         throw new DiagnosticDeliveryError("not_found");
@@ -937,14 +954,14 @@ export class DiagnosticService {
     }
     incident.count = Math.min(1_000_000, incident.count + 1);
     if (incident.reported || (repeated && incident.count < 3)) {
-      await this.persist();
+      await confirmed(this.persist());
       return;
     }
     // A failure which lasts is counted again every ten minutes. While the report of the
     // same failure is still kept, within the day, another one would say nothing more.
     if (this.delivery.reportedAutomatically(account.ownerId, error.code, error.operation)) {
       incident.reported = true;
-      await this.persist();
+      await confirmed(this.persist());
       return;
     }
     const environment = await this.environment();
@@ -965,7 +982,7 @@ export class DiagnosticService {
     });
     await this.delivery.enqueue(report, account.ownerId, assertContext);
     incident.reported = true;
-    await this.persist();
+    await confirmed(this.persist());
   }
 
   private findReport(id: string): DiagnosticReport {
@@ -1076,7 +1093,9 @@ export class DiagnosticService {
   }
   private async nativeConsentGranted(): Promise<boolean> {
     try {
-      return await (this.dependencies.canSendDiagnostics?.() ?? canSendDiagnostics());
+      return await withReadDeadline(NATIVE_TIMEOUT_MS, (wait) =>
+        wait(this.dependencies.canSendDiagnostics?.() ?? canSendDiagnostics()),
+      );
     } catch {
       return false;
     }
@@ -1091,9 +1110,7 @@ export class DiagnosticService {
     if (!draft && !pending()) return;
     // Bound the wait inside the delivery queue. A late write can finish
     // cleanup but cannot discard a receipt after the caller saw a failure.
-    await withReadDeadline(HISTORY_CONFIRMATION_MS, (wait) => wait(this.persist(draft))).catch(
-      () => undefined,
-    );
+    await confirmed(this.persist(draft), HISTORY_CONFIRMATION_MS).catch(() => undefined);
     if ((draft && this.drafts.includes(draft)) || pending())
       throw new DiagnosticDeliveryError("storage_unavailable");
   }
@@ -1160,6 +1177,8 @@ export class DiagnosticService {
           // A retry can complete while a page is idle. Publish the confirmation
           // here unless run() is about to publish the completed collection.
           this.confirmDrafts(drafts);
+          // The command which asked for this removal may have stopped waiting for it.
+          if (remove) this.changed(true);
         } finally {
           // Scheduling has its own retry. Only the storage write determines
           // whether deletion was committed.
@@ -1191,23 +1210,12 @@ export class DiagnosticService {
         if (!this.draftsLoaded || this.draftRevision !== this.persistedDraftRevision)
           // Repeated reads during an outage cannot push an existing retry back.
           deadlines.push(Math.min(this.housekeepingAlarm ?? Infinity, now + 60_000));
-        const firings = this.housekeepingFirings;
-        if (!deadlines.length) {
-          if (this.housekeepingAlarm === null) return;
-          this.housekeepingAlarm = undefined;
-          await extensionApi.alarms.clear(DIAGNOSTIC_HISTORY_ALARM);
-          if (firings === this.housekeepingFirings) this.housekeepingAlarm = null;
-          return;
-        }
-        const when = Math.max(this.dependencies.now() + 1_000, Math.min(...deadlines));
+        const when = deadlines.length
+          ? Math.max(this.dependencies.now() + 1_000, Math.min(...deadlines))
+          : null;
         // Most changes leave the earliest deadline where it was: the alarm stands.
         if (this.housekeepingAlarm === when) return;
-        this.housekeepingAlarm = undefined;
-        await extensionApi.alarms.create(DIAGNOSTIC_HISTORY_ALARM, { when });
-        if (!(await extensionApi.alarms.get(DIAGNOSTIC_HISTORY_ALARM)))
-          throw new Error("diagnostic_history_alarm_unavailable");
-        // Known only once verified, and only if it has not fired in the meantime.
-        if (firings === this.housekeepingFirings) this.housekeepingAlarm = when;
+        await confirmed(this.setHousekeepingAlarm(when));
       })
       .catch((error: unknown) => {
         // A transient refusal must not require another command to restore the
@@ -1221,6 +1229,28 @@ export class DiagnosticService {
       });
     return this.housekeepingUpdates;
   }
+
+  private async setHousekeepingAlarm(when: number | null): Promise<void> {
+    const firings = this.housekeepingFirings;
+    this.housekeepingAlarm = undefined;
+    this.housekeepingTarget = when;
+    if (when === null) await extensionApi.alarms.clear(DIAGNOSTIC_HISTORY_ALARM);
+    else {
+      await extensionApi.alarms.create(DIAGNOSTIC_HISTORY_ALARM, { when });
+      if (!(await extensionApi.alarms.get(DIAGNOSTIC_HISTORY_ALARM)))
+        throw new Error("diagnostic_history_alarm_unavailable");
+    }
+    const target = this.housekeepingTarget;
+    if (target === when) {
+      // Known only once verified, and only if it has not fired in the meantime.
+      if (firings === this.housekeepingFirings) this.housekeepingAlarm = when;
+    } else if (target !== null && (when === null || when > target)) {
+      // Answered after its deadline, it may have replaced an earlier alarm set since.
+      this.housekeepingAlarm = undefined;
+      void this.scheduleHousekeeping().catch(() => undefined);
+    }
+  }
+
   /** Sends the state to open pages; `unlessSame` skips one they were already sent. */
   private changed(unlessSame = false): void {
     // A known preference can already be withdrawn while the session is

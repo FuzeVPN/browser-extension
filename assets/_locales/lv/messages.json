@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Notiek atrašanās vietas maiņa…"
   },
+  "applyingChange": {
+    "message": "Notiek izmaiņu piemērošana…"
+  },
   "statusProtected": {
     "message": "Aizsargāts šajā pārlūkā"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Šī darbība vairs nav pieejama. Mēģiniet vēlreiz."
   },
+  "commandInterrupted": {
+    "message": "Citas izmaiņas pārtrauca šo darbību. Mēģiniet vēlreiz."
+  },
+  "previousLocationKept": {
+    "message": "Atrašanās vieta netika mainīta. Iepriekšējā atrašanās vieta ir saglabāta."
+  },
   "error_invalid_location": {
     "message": "Šī atrašanās vieta nav pieejama. Izvēlieties citu."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Mēģiniet vēlreiz, lai atsāktu aizsardzību. Atvienojoties varat pārlūkot bez FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Vēlreiz pierakstieties savā kontā, lai atsāktu aizsardzību. Atvienojoties varat pārlūkot bez FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Pārlūka savienojumu jau pārvalda cits paplašinājums"
@@ -393,7 +405,7 @@
     "message": "Notiek pārbaude…"
   },
   "ipUnavailable": {
-    "message": "Nav pieejams"
+    "message": "Nav pieejama"
   },
   "ipLookupExplanation": {
     "message": "IP tiek pārbaudīta caur jūsu pašreizējo savienojumu, izmantojot ipify vai rezerves pakalpojumu icanhazip. Pārlūkošanas vēsture netiek sūtīta."
@@ -567,7 +579,13 @@
     "message": "Ierīču limits nav pieejams"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Serveris neapstiprināja jaunā savienojuma izveidi. Automātiskā atkārtotā savienošana ir apturēta."
+    "message": "Serveris neapstiprināja jauno savienojumu. Izvēlieties „Mēģināt vēlreiz”, lai atkārtotu mēģinājumu."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Serveris neapstiprināja jauno savienojumu. FuzeVPN automātiski mēģinās vēlreiz."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Jūsu pašreizējais savienojums joprojām aizsargā šo pārlūku. Serveris vēl nav apstiprinājis savienojuma atjaunošanu."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Jūsu saglabātie vietņu izņēmumi tika atiestatīti, jo tos neizdevās nolasīt. Pievienojiet izslēdzamās vietnes vēlreiz."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Pārlūkā Firefox atveriet about:addons → FuzeVPN → Atļaujas, atļaujiet piekļuvi visām vietnēm un mēģiniet vēlreiz."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN nepieciešama piekļuve visām vietnēm. Ar peles labo pogu noklikšķiniet uz tā ikonas pārlūka rīkjoslā, atļaujiet piekļuvi visām vietnēm un mēģiniet vēlreiz."
   },
   "cancelAction": {
     "message": "Atcelt"

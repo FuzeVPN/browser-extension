@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Cambio posizione in corso…"
   },
+  "applyingChange": {
+    "message": "Modifica in corso…"
+  },
   "statusProtected": {
     "message": "Protetto in questo browser"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Questa operazione non è più disponibile. Riprova."
   },
+  "commandInterrupted": {
+    "message": "Un’altra modifica ha interrotto questa azione. Riprova."
+  },
+  "previousLocationKept": {
+    "message": "La posizione non è stata cambiata. La posizione precedente è stata mantenuta."
+  },
   "error_invalid_location": {
     "message": "Questa posizione non è disponibile. Scegline un’altra."
   },
@@ -296,6 +305,9 @@
   "recoveryHelp": {
     "message": "Riprova per riprendere la protezione. Disconnettere consente di navigare senza FuzeVPN."
   },
+  "sessionRefusedHelp": {
+    "message": "Accedi di nuovo al tuo account per riprendere la protezione. Disconnettere consente di navigare senza FuzeVPN."
+  },
   "proxyConflictTitle": {
     "message": "Un’altra estensione gestisce già la connessione del browser"
   },
@@ -333,7 +345,7 @@
     "message": "Protezione WebRTC"
   },
   "webRtcHelp": {
-    "message": "Aiuta a mantenere privato il tuo IP durante le chiamate web. Alcune chiamate potrebbero non funzionare. Disattivarlo può rivelare il tuo IP reale."
+    "message": "Aiuta a mantenere privato il tuo IP durante le chiamate web. Alcune chiamate potrebbero non funzionare. Disattivare questa protezione può rivelare il tuo IP reale."
   },
   "securityEffectiveState": {
     "message": "$1 · $2"
@@ -510,7 +522,7 @@
     "message": "Applicazione delle eccezioni…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Modifica interrotta. La protezione temporanea resta attiva."
+    "message": "Modifica interrotta. Il blocco temporaneo resta attivo."
   },
   "siteExclusionsSaveError": {
     "message": "Impossibile completare la modifica. Controlla le impostazioni e riprova."
@@ -567,7 +579,13 @@
     "message": "Limite di dispositivi non disponibile"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Il server non ha confermato la creazione della nuova connessione. La riconnessione automatica è sospesa."
+    "message": "Il server non ha confermato la nuova connessione. Seleziona «Riprova» per fare un altro tentativo."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Il server non ha confermato la nuova connessione. FuzeVPN riproverà automaticamente."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "La connessione attuale protegge ancora questo browser. Il server non ha ancora confermato il rinnovo della connessione."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Le esclusioni dei siti salvate sono state reimpostate perché non era possibile leggerle. Aggiungi di nuovo i siti da escludere."
@@ -603,13 +621,13 @@
     "message": "I tuoi dati"
   },
   "diagnosticsPrivacy": {
-    "message": "Il JSON del rapporto contiene stati tecnici e codici di errore, senza password, token, indirizzi e-mail, indirizzi IP, URL visitati o domini esclusi. L’invio è autenticato e collega il rapporto al suo account. Consulti l’informativa per i dati di rete."
+    "message": "Il JSON del rapporto contiene stati tecnici e codici di errore, senza password, token, indirizzi e-mail, indirizzi IP, URL visitati o domini esclusi. L’invio è autenticato e collega il rapporto al tuo account. Consulta l’informativa per i dati di rete."
   },
   "diagnosticsAuto": {
     "message": "Invia automaticamente i rapporti sugli errori importanti"
   },
   "diagnosticsAutoHelp": {
-    "message": "Disattivato per impostazione predefinita. L’attivazione invia rapporti tecnici semplici per questo account, senza cronologia di navigazione. Disattivi qui la funzione per interrompere gli invii automatici e rimuovere i rapporti automatici in attesa."
+    "message": "Disattivato per impostazione predefinita. L’attivazione invia rapporti tecnici semplici per questo account, senza cronologia di navigazione. Disattiva qui la funzione per interrompere gli invii automatici e rimuovere i rapporti automatici in attesa."
   },
   "diagnosticsHistoryHelp": {
     "message": "La cronologia tecnica resta locale: fino a 200 eventi per registro nell’arco di 10 minuti, anche senza invio automatico. Non contiene la cronologia di navigazione e viene cancellata manualmente, alla chiusura del browser o al cambio di account."
@@ -663,7 +681,7 @@
     "message": "Elimina rapporto locale"
   },
   "diagnosticsRetention": {
-    "message": "I rapporti locali scadono dopo 24 ore. L’eliminazione qui non elimina un rapporto già ricevuto dal servizio. Consulti l’informativa per la conservazione sul server e le richieste di eliminazione."
+    "message": "I rapporti locali scadono dopo 24 ore. L’eliminazione qui non elimina un rapporto già ricevuto dal servizio. Consulta l’informativa per la conservazione sul server e le richieste di eliminazione."
   },
   "diagnosticsConsent": {
     "message": "Invia questo rapporto diagnostico a FuzeVPN"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "In Firefox, apri about:addons → FuzeVPN → Permessi e consenti l’accesso a tutti i siti, poi riprova."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN ha bisogno dell’accesso a tutti i siti. Fai clic con il tasto destro sulla sua icona nella barra degli strumenti del browser, consenti l’accesso a tutti i siti, poi riprova."
   },
   "cancelAction": {
     "message": "Annulla"

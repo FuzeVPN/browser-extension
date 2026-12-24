@@ -20,6 +20,7 @@ function browserFixture() {
   });
   vi.stubGlobal("chrome", {
     extension: { isAllowedIncognitoAccess: async () => false },
+    permissions: { contains: async () => true },
     proxy: {
       settings: {
         get: async () => structuredClone(state.setting),

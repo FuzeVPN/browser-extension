@@ -283,6 +283,25 @@ describe("late proxy authentication", () => {
     await expect(handler.handle(authDetails())).resolves.toEqual({ cancel: true });
   });
 
+  it("withholds a session which has ended by the late clock of this device", async () => {
+    const lag = 240_000;
+    const session = { ...proxySession(), clockLagMs: lag };
+    const answers = [];
+    for (const left of [5_001, 5_000]) {
+      const now = Date.parse(session.expiresAt) - lag - left;
+      const handler = new ProxyAuthHandler(
+        dependencies({ getSession: async () => session, now: () => now }),
+      );
+      await captureProxyAuthRequest(handler, "late-proxy-request", session);
+
+      answers.push(await handler.handle(authDetails()));
+    }
+    expect(answers).toEqual([
+      { authCredentials: { username: session.username, password: session.password } },
+      { cancel: true },
+    ]);
+  });
+
   it("still supplies credentials for a verified current session", async () => {
     const session = proxySession();
     const handler = new ProxyAuthHandler(dependencies({ getSession: async () => session }));

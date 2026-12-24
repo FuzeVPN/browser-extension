@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Ń yí ibùdó padà…"
   },
+  "applyingChange": {
+    "message": "Ń ṣe àyípadà náà…"
+  },
   "statusProtected": {
     "message": "Ó ní ààbò nínú aṣàwákiri yìí"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Iṣẹ́ yìí kò sí mọ́. Tún gbìyànjú."
   },
+  "commandInterrupted": {
+    "message": "Àyípadà mìíràn dá ìgbésẹ̀ yìí dúró. Tún gbìyànjú."
+  },
+  "previousLocationKept": {
+    "message": "A kò yí ibùdó padà. Ibùdó ti tẹ́lẹ̀ ni a ṣì ń lò."
+  },
   "error_invalid_location": {
     "message": "Ibùdó yìí kò sí. Yan òmíràn."
   },
@@ -296,6 +305,9 @@
   "recoveryHelp": {
     "message": "Tún gbìyànjú láti tẹ̀síwájú ààbò. Gígé ìsopọ̀ jẹ́ kí o wákiri láìsí FuzeVPN."
   },
+  "sessionRefusedHelp": {
+    "message": "Tún wọlé sí àkọọ́lẹ̀ rẹ láti tẹ̀síwájú ààbò. Gígé ìsopọ̀ jẹ́ kí o wákiri láìsí FuzeVPN."
+  },
   "proxyConflictTitle": {
     "message": "Àfikún mìíràn ti ń ṣàkóso ìsopọ̀ aṣàwákiri tẹ́lẹ̀"
   },
@@ -306,7 +318,7 @@
     "message": "Kí ló dé tí mo fi ń rí èyí báyìí?"
   },
   "proxyConflictWhyText": {
-    "message": "Ìfiránṣẹ́ yìí máa ń hàn nígbà tí àfikún mìíràn bá gba ìṣàkóso ìsopọ̀ aṣàwákiri: lọ́pọ̀ ìgbà, wọ́n ṣẹ̀ṣẹ̀ fi sórí ẹ̀rọ, tàn án tàbí ṣe ìmúdójúìwọ̀n rẹ̀ ni, nígbà mìíràn láìfọwọ́yí. FuzeVPN, àkáǹtì rẹ tàbí ìforúkọsílẹ̀ rẹ kọ́ ni ìdí rẹ̀."
+    "message": "Ìfiránṣẹ́ yìí máa ń hàn nígbà tí àfikún mìíràn bá gba ìṣàkóso ìsopọ̀ aṣàwákiri: lọ́pọ̀ ìgbà, wọ́n ṣẹ̀ṣẹ̀ fi sórí ẹ̀rọ, tàn án tàbí ṣe ìmúdójúìwọ̀n rẹ̀ ni, nígbà mìíràn láìfọwọ́yí. FuzeVPN, àkọọ́lẹ̀ rẹ tàbí àsansílẹ̀ rẹ kọ́ ni ìdí rẹ̀."
   },
   "retryConnection": {
     "message": "Tún gbìyànjú"
@@ -315,7 +327,7 @@
     "message": "Adènà ìpolówó"
   },
   "adBlockerHelp": {
-    "message": "Ó ń dènà àwọn domain ìpolówó àti ìtọpinpin tí a mọ̀."
+    "message": "Ó ń dènà àwọn dòméènì ìpolówó àti ìtọpinpin tí a mọ̀."
   },
   "adBlockerPaused": {
     "message": "Kò sí fún ìgbà díẹ̀: a ti tọ́jú yíyàn rẹ, yóò sì bẹ̀rẹ̀ iṣẹ́ ní kété tí iṣẹ́ náà bá padà."
@@ -411,7 +423,7 @@
     "message": "Wá orílẹ̀-èdè tàbí ìlú"
   },
   "locationFilters": {
-    "message": "Ṣẹ́ àwọn ibùdó"
+    "message": "Sẹ́ àwọn ibùdó"
   },
   "allLocations": {
     "message": "Gbogbo"
@@ -564,10 +576,16 @@
     "message": "Ń gbé òpin ẹ̀rọ wọlé…"
   },
   "deviceQuotaUnknown": {
-    "message": "Òpin ẹ̀rọ kò sí"
+    "message": "A kò mọ òpin iye ẹ̀rọ báyìí"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Apèsè náà kò fìdí ìṣẹ̀dá ìsopọ̀ tuntun náà múlẹ̀. Ìtúnsopọ̀ aládàáṣe ti dúró díẹ̀."
+    "message": "Apèsè náà kò fìdí ìsopọ̀ tuntun náà múlẹ̀. Yan “Tún gbìyànjú” láti gbìyànjú lẹ́ẹ̀kan sí i."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Apèsè náà kò fìdí ìsopọ̀ tuntun náà múlẹ̀. FuzeVPN yóò tún gbìyànjú láìfọwọ́yí."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Ìsopọ̀ rẹ lọ́wọ́lọ́wọ́ ṣì ń dáàbò bo aṣàwákiri yìí. Apèsè náà kò tíì fìdí ìsọdọ̀tun rẹ̀ múlẹ̀."
   },
   "siteExclusionsPreferencesReset": {
     "message": "A ti tún àwọn ìyàsọ́tọ̀ ojú-òpó tí o fi pamọ́ tò nítorí pé a kò lè kà wọ́n. Tún fi àwọn ojú-òpó tí o fẹ́ yọ sílẹ̀ kún un."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Nínú Firefox, ṣí about:addons → FuzeVPN → Àwọn àṣẹ (Permissions) kí o sì gba ààyè sí gbogbo ojú-òpó wẹ́ẹ̀bù láàyè, lẹ́yìn náà tún gbìyànjú."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN nílò ààyè sí gbogbo ojú-òpó wẹ́ẹ̀bù. Tẹ bọ́tìnì ọ̀tún eku lórí àmì rẹ̀ nínú ọ̀pá irinṣẹ́ aṣàwákiri, gba ààyè sí gbogbo ojú-òpó wẹ́ẹ̀bù láàyè, lẹ́yìn náà tún gbìyànjú."
   },
   "cancelAction": {
     "message": "Fagi lé"
@@ -960,7 +981,7 @@
     "message": "Yí padà sí àkòrí ìmọ́lẹ̀"
   },
   "subscriptionUnavailable": {
-    "message": "Ìpo àsansílẹ̀ kò sí ní àkókò yìí"
+    "message": "Ipò àsansílẹ̀ kò sí ní àkókò yìí"
   },
   "diagnosticsStatusTemporary": {
     "message": "Ìjábọ̀ ìgbà díẹ̀ ni èyí. Gbé e jáde nísinsìnyí."

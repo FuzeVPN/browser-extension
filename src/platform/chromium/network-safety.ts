@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { API_BASE_URL } from "../../core/shared/config";
+import { NativeTimeoutError, nativeRead, unlessSilent } from "../../core/shared/read-deadline";
 import type { SecurityStatus } from "../../core/shared/security";
 import { protectedBrowserContexts } from "./proxy-controller";
 import {
@@ -9,7 +10,10 @@ import {
   type SiteExclusion,
 } from "../../core/shared/site-exclusions";
 
+import { heldAt } from "../contracts/extension-api";
 import {
+  assertGuarded,
+  guardFailure,
   RouteExclusionPolicy,
   SafetyError,
   type NetworkSafetyService,
@@ -230,6 +234,31 @@ export function safetyFilterRules(extensionId: string): chrome.declarativeNetReq
   ];
 }
 
+/**
+ * The controller waits for these reads under the lock which an explicit stop needs too:
+ * one which never answers is given up, and reported as a silence rather than a refusal.
+ */
+function readRules(): Promise<
+  [chrome.declarativeNetRequest.Rule[], chrome.declarativeNetRequest.Rule[]]
+> {
+  return nativeRead(() =>
+    Promise.all([
+      chrome.declarativeNetRequest.getDynamicRules(),
+      chrome.declarativeNetRequest.getSessionRules(),
+    ]),
+  );
+}
+
+/** The policy of every context which this extension can reach. */
+async function readWebRtcPolicies(): Promise<chrome.types.ChromeSettingGetResult<string>[]> {
+  const contexts = await nativeRead(protectedBrowserContexts);
+  return nativeRead(() =>
+    Promise.all(
+      contexts.map((incognito) => chrome.privacy.network.webRTCIPHandlingPolicy.get({ incognito })),
+    ),
+  );
+}
+
 /** Calls are serialized by the controller with proxy and storage mutations. */
 export class PlatformNetworkSafetyService
   extends RouteExclusionPolicy
@@ -261,16 +290,15 @@ export class PlatformNetworkSafetyService
   async setExclusionGuard(entries: SiteExclusion[] | null): Promise<void> {
     this.exclusionGuard = entries === null ? null : copyExclusions(entries);
     try {
-      await this.removeSessionAllowance();
+      await unlessSilent(this.removeSessionAllowance());
       const rules = exclusionGuardRules(this.exclusionGuard);
       await chrome.declarativeNetRequest.updateDynamicRules({
         removeRuleIds: [...EXCLUSION_GUARD_IDS],
         addRules: rules,
       });
-      const [dynamic, session] = await Promise.all([
-        chrome.declarativeNetRequest.getDynamicRules(),
-        chrome.declarativeNetRequest.getSessionRules(),
-      ]);
+      const read = await (entries === null ? unlessSilent(readRules()) : readRules());
+      if (read === null) return;
+      const [dynamic, session] = read;
       if (
         !sameOwnedRules(dynamic, rules, EXCLUSION_GUARD_IDS) ||
         session.some((rule) => ALL_OWNED_IDS.includes(rule.id))
@@ -298,22 +326,22 @@ export class PlatformNetworkSafetyService
           throw new SafetyError("traffic_guard_failed");
         }
       }
-    } catch {
-      throw new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      throw guardFailure(error);
     }
   }
 
   async suspend(): Promise<void> {
     try {
       await this.removeSessionAllowance();
-    } catch {
-      throw new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      throw guardFailure(error);
     }
   }
 
   async block(killSwitchEnabled: boolean): Promise<void> {
     try {
-      await this.removeSessionAllowance();
+      await unlessSilent(this.removeSessionAllowance());
       const rules = [
         ...safetyFilterRules(chrome.runtime.id),
         ...siteExclusionRules(this.exclusions),
@@ -324,44 +352,44 @@ export class PlatformNetworkSafetyService
         removeRuleIds: [...ALL_OWNED_IDS],
         addRules: rules,
       });
-      const dynamic = await chrome.declarativeNetRequest.getDynamicRules();
+      const dynamic = await nativeRead(() => chrome.declarativeNetRequest.getDynamicRules());
       if (!sameOwnedRules(dynamic, rules, ALL_OWNED_IDS))
         throw new SafetyError("traffic_guard_failed");
       const status = await this.inspect();
+      assertGuarded(status);
       if (
-        !status.filterActive ||
         status.blockingScope === "unverified" ||
         status.trafficBlocked !== (killSwitchEnabled || this.exclusionGuard !== null)
       ) {
         throw new SafetyError("traffic_guard_failed");
       }
-    } catch {
-      throw new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      throw guardFailure(error);
     }
   }
 
   async allow(): Promise<void> {
     try {
       if (this.exclusionGuard !== null) throw new SafetyError("traffic_guard_failed");
-      if (!(await this.inspect()).filterActive) throw new SafetyError("traffic_guard_failed");
+      assertGuarded(await this.inspect());
       await chrome.declarativeNetRequest.updateSessionRules({
         removeRuleIds: [SAFETY_RULE_IDS.sessionAllow],
         addRules: [sessionRule()],
       });
-      const session = await chrome.declarativeNetRequest.getSessionRules();
+      const session = await nativeRead(() => chrome.declarativeNetRequest.getSessionRules());
       const status = await this.inspect();
+      assertGuarded(status);
       if (
         !sameOwnedRules(session, [sessionRule()], [SAFETY_RULE_IDS.sessionAllow]) ||
-        !status.filterActive ||
         status.blockingScope !== "none" ||
         status.trafficBlocked
       ) {
         throw new SafetyError("traffic_guard_failed");
       }
-    } catch {
+    } catch (error) {
       // Never leave a newly installed allow rule behind when verification failed.
       await this.removeSessionAllowance().catch(() => undefined);
-      throw new SafetyError("traffic_guard_failed");
+      throw guardFailure(error);
     }
   }
 
@@ -369,10 +397,7 @@ export class PlatformNetworkSafetyService
     try {
       // A guard of this worker, or the rules of one an earlier worker left, forbid it.
       if (this.exclusionGuard !== null) return false;
-      const [dynamic, session] = await Promise.all([
-        chrome.declarativeNetRequest.getDynamicRules(),
-        chrome.declarativeNetRequest.getSessionRules(),
-      ]);
+      const [dynamic, session] = await readRules();
       const rules = [
         ...safetyFilterRules(chrome.runtime.id),
         ...siteExclusionRules(this.exclusions),
@@ -399,17 +424,7 @@ export class PlatformNetworkSafetyService
   async verifyReleased(): Promise<boolean> {
     try {
       if (this.exclusionGuard !== null) return false;
-      const [dynamic, session, privacy] = await Promise.all([
-        chrome.declarativeNetRequest.getDynamicRules(),
-        chrome.declarativeNetRequest.getSessionRules(),
-        protectedBrowserContexts().then((contexts) =>
-          Promise.all(
-            contexts.map((incognito) =>
-              chrome.privacy.network.webRTCIPHandlingPolicy.get({ incognito }),
-            ),
-          ),
-        ),
-      ]);
+      const [[dynamic, session], privacy] = await Promise.all([readRules(), readWebRtcPolicies()]);
       return (
         ![...dynamic, ...session].some((rule) => ALL_OWNED_IDS.includes(rule.id)) &&
         privacy.length > 0 &&
@@ -422,14 +437,12 @@ export class PlatformNetworkSafetyService
 
   async release(): Promise<void> {
     try {
-      await this.removeSessionAllowance();
+      await unlessSilent(this.removeSessionAllowance());
       await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [...ALL_OWNED_IDS] });
-      const dynamic = await chrome.declarativeNetRequest.getDynamicRules();
-      if (!sameOwnedRules(dynamic, [], ALL_OWNED_IDS))
-        throw new SafetyError("traffic_guard_failed");
+      assertNoneOwned((await unlessSilent(readRules()))?.flat());
       this.exclusionGuard = null;
-    } catch {
-      throw new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      throw guardFailure(error);
     }
   }
 
@@ -439,20 +452,19 @@ export class PlatformNetworkSafetyService
 
   private async assertWebRtcControl(): Promise<void> {
     try {
-      const setting = chrome.privacy.network.webRTCIPHandlingPolicy;
-      const before = await Promise.all(
-        (await protectedBrowserContexts()).map((incognito) => setting.get({ incognito })),
-      );
+      const before = await readWebRtcPolicies();
       if (
         before.every(
-          ({ levelOfControl }) =>
-            levelOfControl === "controllable_by_this_extension" ||
-            levelOfControl === "controlled_by_this_extension",
+          (setting) =>
+            heldAt(setting, WEBRTC_POLICY) ||
+            setting.levelOfControl === "controllable_by_this_extension" ||
+            setting.levelOfControl === "controlled_by_this_extension",
         )
       )
         return;
-    } catch {
+    } catch (error) {
       // An unreadable control cannot be relied on for a new transaction.
+      throw guardFailure(error, "webrtc_control_unavailable");
     }
     throw new SafetyError("webrtc_control_unavailable");
   }
@@ -462,25 +474,23 @@ export class PlatformNetworkSafetyService
       const setting = chrome.privacy.network.webRTCIPHandlingPolicy;
       if (enabled) {
         await this.assertWebRtcControl();
+        // Under another extension, the browser keeps this request for when that one leaves.
         await setting.set({ scope: "regular", value: WEBRTC_POLICY });
       } else {
         await setting.clear({ scope: "regular" });
       }
-      const after = await Promise.all(
-        (await protectedBrowserContexts()).map((incognito) => setting.get({ incognito })),
-      );
+      const after = await (enabled ? readWebRtcPolicies() : unlessSilent(readWebRtcPolicies()));
       if (
-        after.some((result) =>
+        after?.some((result) =>
           enabled
-            ? result.levelOfControl !== "controlled_by_this_extension" ||
-              result.value !== WEBRTC_POLICY
+            ? !heldAt(result, WEBRTC_POLICY)
             : result.levelOfControl === "controlled_by_this_extension",
         )
       ) {
         throw new SafetyError("webrtc_control_unavailable");
       }
-    } catch {
-      throw new SafetyError("webrtc_control_unavailable");
+    } catch (error) {
+      throw guardFailure(error, "webrtc_control_unavailable");
     }
   }
 
@@ -494,10 +504,7 @@ export class PlatformNetworkSafetyService
     await Promise.all([
       (async () => {
         try {
-          const [dynamic, session] = await Promise.all([
-            chrome.declarativeNetRequest.getDynamicRules(),
-            chrome.declarativeNetRequest.getSessionRules(),
-          ]);
+          const [dynamic, session] = await readRules();
           const filters = safetyFilterRules(chrome.runtime.id);
           const exclusions = siteExclusionRules(this.exclusions);
           const guard = exclusionGuardRules(this.exclusionGuard);
@@ -550,41 +557,43 @@ export class PlatformNetworkSafetyService
           }
           status.trafficBlocked =
             status.blockingScope === "all" || status.blockingScope === "except_excluded";
-        } catch {
+        } catch (error) {
           // A failed read is unknown, never a verified protection claim.
+          if (error instanceof NativeTimeoutError) status.filterUnread = true;
         }
       })(),
       (async () => {
         try {
-          const settings = await Promise.all(
-            (await protectedBrowserContexts()).map((incognito) =>
-              chrome.privacy.network.webRTCIPHandlingPolicy.get({ incognito }),
-            ),
-          );
-          status.webRtcProtected = settings.every(
-            (setting) =>
-              setting.levelOfControl === "controlled_by_this_extension" &&
-              setting.value === WEBRTC_POLICY,
-          );
-        } catch {
+          const settings = await readWebRtcPolicies();
+          status.webRtcProtected = settings.every((setting) => heldAt(setting, WEBRTC_POLICY));
+          if (
+            status.webRtcProtected &&
+            settings.every((setting) => setting.levelOfControl !== "controlled_by_this_extension")
+          )
+            status.webRtcHeldElsewhere = true;
+        } catch (error) {
           // The traffic guard remains independently inspectable without the privacy API.
+          if (error instanceof NativeTimeoutError) status.webRtcUnread = true;
         }
       })(),
     ]);
     return status;
   }
 
+  /** A caller which reads the session rules again does not stop at a silence here. */
   private async removeSessionAllowance(): Promise<void> {
     await chrome.declarativeNetRequest.updateSessionRules({
       // Also remove owned rules found in the wrong store: none of the persistent
       // guard or exclusion rules may survive as a browser-session allowance.
       removeRuleIds: [...ALL_OWNED_IDS],
     });
-    const session = await chrome.declarativeNetRequest.getSessionRules();
-    if (session.some((rule) => ALL_OWNED_IDS.includes(rule.id))) {
-      throw new SafetyError("traffic_guard_failed");
-    }
+    assertNoneOwned(await nativeRead(() => chrome.declarativeNetRequest.getSessionRules()));
   }
+}
+
+function assertNoneOwned(rules: { id: number }[] = []): void {
+  if (rules.some((rule) => ALL_OWNED_IDS.includes(rule.id)))
+    throw new SafetyError("traffic_guard_failed");
 }
 
 function sameOwnedRules(

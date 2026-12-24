@@ -2,7 +2,8 @@
 
 import type { ProxySession } from "../../src/core/api/types";
 import { ExtensionAlarmService } from "../../src/core/background/session-refresh";
-import { ExtensionStorageService } from "../../src/core/storage/storage";
+import { SECONDARY_CALL_TIMEOUT_MS } from "../../src/core/shared/config";
+import { EMPTY_TRANSIENT_STATE, ExtensionStorageService } from "../../src/core/storage/storage";
 import { authenticatedState, createHarness, LOCATIONS, NOW, proxySession } from "./helpers";
 
 describe("restored proxy session validation", () => {
@@ -137,5 +138,23 @@ describe("restored proxy session validation", () => {
     expect(h.safety.events.indexOf("block")).toBeLessThan(h.safety.events.indexOf("allow"));
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls.every(([, options]) => Number.isFinite(options.when))).toBe(true);
+  });
+
+  it("gives up the record of a session, or its purge, when storage does not answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const silent = () => new Promise<never>(() => undefined);
+      vi.stubGlobal("browser", { storage: { session: { set: silent, remove: silent } } });
+      const storage = new ExtensionStorageService();
+      const refusals = Promise.all(
+        [storage.writeTransient(EMPTY_TRANSIENT_STATE), storage.clearTransient()].map((call) =>
+          expect(call).rejects.toThrow("native_read_timeout"),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(SECONDARY_CALL_TIMEOUT_MS);
+      await refusals;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Vaihdetaan sijaintia…"
   },
+  "applyingChange": {
+    "message": "Otetaan muutosta käyttöön…"
+  },
   "statusProtected": {
     "message": "Suojattu tässä selaimessa"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Tämä toiminto ei ole enää käytettävissä. Yritä uudelleen."
   },
+  "commandInterrupted": {
+    "message": "Toinen muutos keskeytti tämän toiminnon. Yritä uudelleen."
+  },
+  "previousLocationKept": {
+    "message": "Sijaintia ei muutettu. Edellinen sijainti säilyy."
+  },
   "error_invalid_location": {
     "message": "Tämä sijainti ei ole käytettävissä. Valitse toinen."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Jatka suojausta valitsemalla Yritä uudelleen. Katkaise yhteys -toiminnolla voit selata ilman FuzeVPN:ää."
+  },
+  "sessionRefusedHelp": {
+    "message": "Jatka suojausta kirjautumalla uudelleen tilillesi. Katkaise yhteys -toiminnolla voit selata ilman FuzeVPN:ää."
   },
   "proxyConflictTitle": {
     "message": "Toinen laajennus hallitsee jo selaimen yhteyttä"
@@ -567,7 +579,13 @@
     "message": "Laiteraja ei saatavilla"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Palvelin ei vahvistanut uuden yhteyden luomista. Automaattinen uudelleenyhdistäminen on keskeytetty."
+    "message": "Palvelin ei vahvistanut uutta yhteyttä. Tee uusi yritys valitsemalla Yritä uudelleen."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Palvelin ei vahvistanut uutta yhteyttä. FuzeVPN yrittää automaattisesti uudelleen."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Nykyinen yhteytesi suojaa edelleen tätä selainta. Palvelin ei ole vahvistanut yhteyden uusimista."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Tallennetut sivustopoikkeukset nollattiin, koska niitä ei voitu lukea. Lisää poissuljettavat sivustot uudelleen."
@@ -612,7 +630,7 @@
     "message": "Oletuksena pois käytöstä. Kun tämä on käytössä, tästä tilistä lähetetään yksinkertaisia teknisiä raportteja ilman selaushistoriaa. Poista asetus käytöstä täällä lopettaaksesi automaattisen lähetyksen ja poistaaksesi odottavat automaattiset raportit."
   },
   "diagnosticsHistoryHelp": {
-    "message": "Tekninen historia pysyy paikallisena: enintään 200 tapahtumaa lokia kohden 10 minuutin ajalta, vaikka automaattinen lähetys olisi pois käytöstä. Se ei sisällä selaushistoriaa, ja se tyhjennetään manuaalisesti, kun selain suljetaan tai kun tili vaihtuu."
+    "message": "Tekninen historia pysyy paikallisena: enintään 200 tapahtumaa lokia kohden 10 minuutin ajalta, vaikka automaattinen lähetys olisi pois käytöstä. Se ei sisällä selaushistoriaa. Voit tyhjentää sen itse, ja se tyhjenee myös, kun selain suljetaan tai kun tili vaihtuu."
   },
   "diagnosticsHistoryCount": {
     "message": "Paikallisia teknisiä tapahtumia: $1"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Avaa Firefoxissa about:addons → FuzeVPN → Oikeudet, salli pääsy kaikille verkkosivustoille ja yritä uudelleen."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN tarvitsee pääsyn kaikille verkkosivustoille. Napsauta sen kuvaketta selaimen työkalupalkissa hiiren kakkospainikkeella, salli pääsy kaikille verkkosivustoille ja yritä uudelleen."
   },
   "cancelAction": {
     "message": "Peruuta"
@@ -921,7 +942,7 @@
     "message": "Paikallinen poistaminen ja ladatut tiedostot"
   },
   "privacyNoticeDelete": {
-    "message": "Diagnostiikka-osiossa voit tyhjentää teknisen historian tai poistaa yksittäisen paikallisen raportin. Historian tyhjentäminen ei poista olemassa olevia raporttien kopioita. Paikallinen peruutus tai poisto ei voi palauttaa tietoja, jotka palvelu on jo vastaanottanut, mukaan lukien ennen peruutusta perille tullut lähetys. Ladatut viennit ovat erillisiä tiedostoja, jotka sinun on poistettava itse."
+    "message": "Diagnostiikka-osiossa voit tyhjentää teknisen historian tai poistaa yksittäisen paikallisen raportin. Historian tyhjentäminen ei poista olemassa olevia raporttien kopioita. Paikallisella peruutuksella tai poistolla ei voi vetää takaisin tietoja, jotka palvelu on jo vastaanottanut, mukaan lukien ennen peruutusta perille tullut lähetys. Ladatut viennit ovat erillisiä tiedostoja, jotka sinun on poistettava itse."
   },
   "privacyNoticeServerTitle": {
     "message": "Palvelimella säilyttäminen ja pyynnöt"

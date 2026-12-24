@@ -683,6 +683,8 @@ const pageFunctions = new Set([
   "resetSelection",
   "selectReport",
   "command",
+  "holdFocus",
+  "focusReplacements",
   "schedulePoll",
   "render",
   "date",
@@ -715,7 +717,7 @@ class PageOption {
 }
 
 class PageNode {
-  private readonly events = new Map<string, () => void>();
+  private readonly events = new Map<string, (event: { detail: number }) => void>();
   private readonly attributes = new Map<string, string>();
   checked = false;
   disabled = false;
@@ -733,7 +735,7 @@ class PageNode {
   setAttribute(name: string, value: string) {
     this.attributes.set(name, value);
   }
-  addEventListener(event: string, fn: () => void) {
+  addEventListener(event: string, fn: (event: { detail: number }) => void) {
     this.events.set(event, fn);
   }
   private dispatch(event: string) {
@@ -741,7 +743,8 @@ class PageNode {
     expect(this.hidden).toBe(false);
     const handler = this.events.get(event);
     if (!handler) throw new Error("missing_page_handler");
-    handler();
+    // Each click of these tests is a separate one.
+    handler({ detail: 1 });
   }
   click() {
     this.dispatch("click");
@@ -778,6 +781,7 @@ function openPage(f: Awaited<ReturnType<typeof fixture>>) {
   const download = vi.fn<(filename: string, href: string) => void>();
   const document = {
     visibilityState: "visible",
+    activeElement: null,
     documentElement: {},
     querySelectorAll: () => [],
     body: { append: vi.fn() },

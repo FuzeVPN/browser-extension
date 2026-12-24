@@ -14,7 +14,8 @@ function evaluatePac(config = proxyConfig(proxySession())) {
   const script = decodeURIComponent(config.autoConfigUrl!.split(",").slice(1).join(","));
   const context: { FindProxyForURL?: (url: string, host: string) => string } = {};
   // An isolated evaluator supplies no DNS functions, so accidental DNS use fails this test.
-  runInNewContext(script, context, { timeout: 100 });
+  // Only stops a script which never ends: a busy machine can take more than 100 ms.
+  runInNewContext(script, context, { timeout: 2_000 });
   return (url: string) => context.FindProxyForURL!(url, new URL(url).hostname);
 }
 

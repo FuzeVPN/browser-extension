@@ -2,9 +2,8 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { projectRoot, sha256 } from "../../../scripts/validation-common.mjs";
+import { nativeTool, projectRoot, sha256 } from "../../../scripts/validation-common.mjs";
 
 export function existingFirefoxToolchain(environment) {
   // Read browser metadata without executing Firefox or creating a browser session.
@@ -17,11 +16,8 @@ export function existingFirefoxToolchain(environment) {
     process.env.GECKODRIVER_EXECUTABLE ||
       join(projectRoot, "node_modules/.cache/firefox-validation/geckodriver-0.37.1.exe"),
   );
-  const python = resolve(
-    process.env.PYTHON_EXECUTABLE ||
-      join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe"),
-  );
-  for (const file of [executable, gecko, python])
+  const python = nativeTool("PYTHON_EXECUTABLE");
+  for (const file of [executable, gecko])
     if (!existsSync(file))
       throw new Error(`Existing native tool missing; preflight never downloads tools: ${file}`);
   const probe = (command, arguments_) => {

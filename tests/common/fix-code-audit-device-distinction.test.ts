@@ -288,7 +288,8 @@ describe("actual popup device rendering preserves the accessible target", () => 
       const [first, second] = subject.elements.deviceList.children.map((row) => row.children[3]!);
       expect(first!.disabled).toBe(true);
       expect(first!.attributes.get("aria-busy")).toBe("true");
-      expect(second!.disabled).toBe(status !== "connected");
+      // A renewal holds the device of this browser alone.
+      expect(second!.disabled).toBe(status === "connecting" || status === "disconnecting");
       expect(second!.attributes.get("aria-busy")).toBe("false");
       expect(first!.attributes.get("aria-label")).toContain("Same (1)");
       expect(second!.attributes.get("aria-label")).toContain("Same (2)");
@@ -373,10 +374,9 @@ describe("actual popup device rendering preserves the accessible target", () => 
 
     await subject.deleteDevice("c", JSON.stringify([4, "c"]), targetRow.children[3]!);
 
-    expect(subject.request).toHaveBeenCalledExactlyOnceWith({
-      type: "delete_device",
-      deviceId: "c",
-    });
+    expect(subject.request.mock.calls.map(([command]) => command)).toEqual([
+      { type: "delete_device", deviceId: "c" },
+    ]);
     expect(subject.deviceDeletions.size).toBe(0);
   });
 });

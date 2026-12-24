@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Spreminjanje lokacije…"
   },
+  "applyingChange": {
+    "message": "Uveljavljanje spremembe…"
+  },
   "statusProtected": {
     "message": "Zaščiteno v tem brskalniku"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Ta postopek ni več na voljo. Poskusite znova."
   },
+  "commandInterrupted": {
+    "message": "To dejanje je prekinila druga sprememba. Poskusite znova."
+  },
+  "previousLocationKept": {
+    "message": "Lokacija ni bila spremenjena. Ohranjena je prejšnja lokacija."
+  },
   "error_invalid_location": {
     "message": "Ta lokacija ni na voljo. Izberite drugo."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Poskusite znova, da nadaljujete zaščito. „Prekini povezavo“ omogoča brskanje brez FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Znova se prijavite v svoj račun, da nadaljujete zaščito. „Prekini povezavo“ omogoča brskanje brez FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Povezavo brskalnika že upravlja druga razširitev"
@@ -567,7 +579,13 @@
     "message": "Omejitev naprav ni na voljo"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Strežnik ni potrdil vzpostavitve nove povezave. Samodejno vnovično povezovanje je začasno ustavljeno."
+    "message": "Strežnik ni potrdil nove povezave. Za nov poskus izberite „Poskusi znova“."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Strežnik ni potrdil nove povezave. FuzeVPN bo samodejno poskusil znova."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Vaša trenutna povezava še vedno ščiti ta brskalnik. Strežnik ni potrdil njene obnovitve."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Vaše shranjene izjeme spletnih mest so bile ponastavljene, ker jih ni bilo mogoče prebrati. Znova dodajte spletna mesta, ki jih želite izvzeti."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "V Firefoxu odprite about:addons → FuzeVPN → Dovoljenja in dovolite dostop do vseh spletnih mest, nato poskusite znova."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN potrebuje dostop do vseh spletnih mest. Z desno tipko miške kliknite njegovo ikono v orodni vrstici brskalnika, dovolite dostop do vseh spletnih mest, nato poskusite znova."
   },
   "cancelAction": {
     "message": "Prekliči"

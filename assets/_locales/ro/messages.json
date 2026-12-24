@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Se schimbă locația…"
   },
+  "applyingChange": {
+    "message": "Se aplică modificarea..."
+  },
   "statusProtected": {
     "message": "Protejat în acest browser"
   },
@@ -81,7 +84,7 @@
     "message": "Se deconectează…"
   },
   "statusError": {
-    "message": "Protecția sa oprit"
+    "message": "Protecția s-a oprit"
   },
   "browserOnlyDetail": {
     "message": "Protecție pentru acest browser."
@@ -99,7 +102,7 @@
     "message": "Protejați browserul"
   },
   "disconnect": {
-    "message": "Deconectați-vă"
+    "message": "Deconectare"
   },
   "subscription": {
     "message": "Abonament"
@@ -192,7 +195,7 @@
     "message": "Resetați dispozitivul"
   },
   "confirmResetDevice": {
-    "message": "Resetați această extensie? Va fi înregistrat ca dispozitiv nou data viitoare când îl utilizați."
+    "message": "Resetați această extensie? Va fi înregistrată ca dispozitiv nou data viitoare când o utilizați."
   },
   "signOutAccount": {
     "message": "Deconectați-vă de la cont"
@@ -210,7 +213,7 @@
     "message": "Verificați-vă adresa de e-mail înainte de a activa protecția."
   },
   "errorVerificationCooldown": {
-    "message": "Un nou e-mail poate fi solicitat în $1 s."
+    "message": "Un nou e-mail poate fi solicitat peste $1 s."
   },
   "error_verification_email_cooldown": {
     "message": "Vă rugăm să așteptați înainte de a solicita un alt e-mail."
@@ -228,7 +231,7 @@
     "message": "Nu am putut verifica acest dispozitiv. Verificați data și ora computerului, apoi reîncercați."
   },
   "error_device_proof_replayed": {
-    "message": "Această solicitare a fost deja procesată. Încearcă din nou."
+    "message": "Această solicitare a fost deja procesată. Încercați din nou."
   },
   "error_invalid_device": {
     "message": "Acest dispozitiv nu a fost recunoscut. Încercați să vă conectați din nou."
@@ -239,8 +242,14 @@
   "error_not_found": {
     "message": "Această operațiune nu mai este disponibilă. Încercați din nou."
   },
+  "commandInterrupted": {
+    "message": "O altă modificare a întrerupt această acțiune. Încercați din nou."
+  },
+  "previousLocationKept": {
+    "message": "Locația nu a fost schimbată. Locația anterioară este păstrată."
+  },
   "error_invalid_location": {
-    "message": "Această locație este indisponibilă. Alege altul."
+    "message": "Această locație este indisponibilă. Alegeți alta."
   },
   "error_rate_limited": {
     "message": "Prea multe încercări. Așteptați un moment și încercați din nou."
@@ -255,7 +264,7 @@
     "message": "Rețeaua este indisponibilă. Verificați-vă conexiunea la internet."
   },
   "error_request_timeout": {
-    "message": "Serviciul a durat prea mult să răspundă. Încearcă din nou."
+    "message": "Serviciul nu a răspuns la timp. Încercați din nou."
   },
   "error_invalid_response": {
     "message": "Serviciul a returnat un răspuns neașteptat."
@@ -279,7 +288,7 @@
     "message": "E-mailul nu poate fi trimis acum."
   },
   "error_unknown_error": {
-    "message": "A apărut o eroare neașteptată. Încearcă din nou."
+    "message": "A apărut o eroare neașteptată. Încercați din nou."
   },
   "actionBlocked": {
     "message": "FuzeVPN — Navigare blocată"
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Reîncercați să reluați protecția. Deconectare vă permite să navigați fără FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Autentificați-vă din nou în cont pentru a relua protecția. Deconectare vă permite să navigați fără FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "O altă extensie gestionează deja conexiunea browserului"
@@ -324,7 +336,7 @@
     "message": "Această setare nu a putut fi citită sau modificată. Redeschideți setările pentru a încerca din nou."
   },
   "killSwitch": {
-    "message": "Comutator de oprire"
+    "message": "Blocare de urgență"
   },
   "killSwitchHelp": {
     "message": "Blochează noi solicitări web dacă conexiunea VPN se întrerupe. Site-urile excluse rămân accesibile în afara VPN."
@@ -375,7 +387,7 @@
     "message": "Modificările se aplică imediat. Modul automat urmează limba browserului, care poate diferi de limba sistemului."
   },
   "languageSaveError": {
-    "message": "Nu s-a putut salva limba. Alegerea dvs. anterioară este păstrată. Încearcă din nou."
+    "message": "Nu s-a putut salva limba. Alegerea dvs. anterioară este păstrată. Încercați din nou."
   },
   "languageSaveUnconfirmed": {
     "message": "Nu s-a putut confirma dacă alegerea acestei limbi a fost salvată."
@@ -399,7 +411,7 @@
     "message": "IP-ul este verificat prin conexiunea actuală cu ipify sau, ca alternativă, cu icanhazip. Istoricul de navigare nu este trimis."
   },
   "automaticLocation": {
-    "message": "automată"
+    "message": "Automată"
   },
   "automaticLocationHelp": {
     "message": "Cel mai bun timp de răspuns recent sau ultima locație."
@@ -510,7 +522,7 @@
     "message": "Se aplică excepții..."
   },
   "siteExclusionsInterrupted": {
-    "message": "Schimbarea a fost întreruptă. Garda temporară rămâne pe loc."
+    "message": "Modificarea a fost întreruptă. Blocarea temporară rămâne activă."
   },
   "siteExclusionsSaveError": {
     "message": "Schimbarea nu a putut fi finalizată. Verificați setările și încercați din nou."
@@ -525,10 +537,10 @@
     "message": "Acest domeniu este deja pe listă."
   },
   "siteExclusionsLimit": {
-    "message": "Limita de 100 de locații a fost atinsă. Eliminați un site pentru a adăuga altul."
+    "message": "Limita de 100 de site-uri a fost atinsă. Eliminați un site pentru a adăuga altul."
   },
   "statusProtectedExceptions": {
-    "message": "VPN activă · Excepții ($1)"
+    "message": "VPN activ · Excepții ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Doar site-urile excluse rămân accesibile"
@@ -543,7 +555,7 @@
     "message": "Deconectare locală finalizată."
   },
   "logoutApiSession": {
-    "message": "Sesiune de cont curent"
+    "message": "Sesiunea curentă a contului"
   },
   "logoutProxySessions": {
     "message": "Sesiuni VPN cunoscute"
@@ -561,19 +573,25 @@
     "message": "Unele sesiuni la distanță pot rămâne active până când expiră."
   },
   "deviceQuotaLoading": {
-    "message": "Se încarcă limita dispozitivului..."
+    "message": "Se încarcă limita de dispozitive..."
   },
   "deviceQuotaUnknown": {
-    "message": "Limita dispozitivului nu este disponibilă"
+    "message": "Limita de dispozitive nu este disponibilă"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Serverul nu a confirmat crearea noii conexiuni. Reconectarea automată este întreruptă."
+    "message": "Serverul nu a confirmat noua conexiune. Selectați „Reîncercați” pentru a încerca din nou."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Serverul nu a confirmat noua conexiune. FuzeVPN va încerca din nou automat."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Conexiunea dvs. actuală protejează în continuare acest browser. Serverul nu a confirmat reînnoirea acesteia."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Excepțiile de site salvate au fost resetate după ce nu au putut fi citite. Adăugați din nou site-urile pe care doriți să le excludeți."
   },
   "siteExclusionsConflict": {
-    "message": "Lista de site-uri excluse s-a schimbat. Examinați-l, apoi încercați din nou modificarea."
+    "message": "Lista de site-uri excluse s-a schimbat. Examinați-o, apoi încercați din nou modificarea."
   },
   "unavailableLocation": {
     "message": "Locație indisponibilă"
@@ -588,7 +606,7 @@
     "message": "Deconectați conexiunea VPN curentă înainte de a vă conecta la alt cont."
   },
   "error_storage_unavailable": {
-    "message": "Setările contului local nu sunt disponibile. Reîncercați când stocarea browserului este disponibilă; contul dvs. salvat a fost păstrat."
+    "message": "Setările locale ale contului nu sunt disponibile. Reîncercați când stocarea browserului este disponibilă; contul dvs. salvat a fost păstrat."
   },
   "diagnosticsAssistance": {
     "message": "Sprijin"
@@ -600,7 +618,7 @@
     "message": "Verificați FuzeVPN și conexiunea curentă fără a vă schimba protecția."
   },
   "diagnosticsPrivacyTitle": {
-    "message": "Datele dvs"
+    "message": "Datele dvs."
   },
   "diagnosticsPrivacy": {
     "message": "Raportul JSON conține stări tehnice și coduri de eroare, fără parole, tokenuri, adrese de e-mail, adrese IP, URL-uri vizitate sau domenii excluse. Trimiterea este autentificată și asociază raportul cu contul dvs. Consultați informarea pentru detalii despre datele de rețea."
@@ -627,10 +645,10 @@
     "message": "Rulați diagnosticarea"
   },
   "diagnosticsClearHistory": {
-    "message": "Ștergeți istoria locală"
+    "message": "Ștergeți istoricul local"
   },
   "diagnosticsPreparing": {
-    "message": "Se pregateste raportul..."
+    "message": "Se pregătește raportul…"
   },
   "diagnosticsReports": {
     "message": "Rapoarte"
@@ -657,7 +675,7 @@
     "message": "Vizualizați conținutul raportului (JSON)"
   },
   "diagnosticsExport": {
-    "message": "Raport de export"
+    "message": "Exportă raportul"
   },
   "diagnosticsDelete": {
     "message": "Ștergeți raportul local"
@@ -672,7 +690,7 @@
     "message": "Firefox trebuie să permită colectarea datelor tehnice pentru a trimite diagnostice. Încercați din nou și acordați această permisiune."
   },
   "diagnosticsSendHelp": {
-    "message": "Trimiterea este opțională. Odată aprobat, poate reîncerca până la 24 de ore cu o sesiune validă pentru același cont. Puteți anula alte încercări. Anularea cu întârziere nu garantează că serverul nu a primit deja raportul."
+    "message": "Trimiterea este opțională. Odată aprobată, poate fi reîncercată timp de cel mult 24 de ore cu o sesiune validă pentru același cont. Puteți anula încercările următoare. Anularea cu întârziere nu garantează că serverul nu a primit deja raportul."
   },
   "diagnosticsSend": {
     "message": "Trimite raport"
@@ -696,7 +714,7 @@
     "message": "Acțiunea de diagnosticare nu a putut fi finalizată. VPN-ul dvs. este neschimbat."
   },
   "diagnosticsChecks": {
-    "message": "Cecuri"
+    "message": "Verificări"
   },
   "diagnosticsCheckFallback": {
     "message": "Verificare tehnică: $1"
@@ -732,7 +750,7 @@
     "message": "Gata pe acest dispozitiv"
   },
   "diagnosticsStatus_pending": {
-    "message": "Astept sa trimita"
+    "message": "În așteptarea trimiterii"
   },
   "diagnosticsStatus_sending": {
     "message": "Se trimite…"
@@ -759,7 +777,10 @@
     "message": "Firefox necesită această permisiune pentru a configura VPN-ul, chiar și în ferestrele normale. Deschideți about:addons → FuzeVPN, permiteți rularea în ferestre private și încercați din nou."
   },
   "error_host_permissions_required": {
-    "message": "În Firefox, deschide about:addons → FuzeVPN → Permisiuni și permite accesul la toate site-urile, apoi încearcă din nou."
+    "message": "În Firefox, deschideți about:addons → FuzeVPN → Permisiuni și permiteți accesul la toate site-urile, apoi încercați din nou."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN are nevoie de acces la toate site-urile. Faceți clic dreapta pe pictograma sa din bara de instrumente a browserului, permiteți accesul la toate site-urile, apoi încercați din nou."
   },
   "cancelAction": {
     "message": "Anulează"
@@ -771,25 +792,25 @@
     "message": "Se actualizează locațiile…"
   },
   "locationsRefreshError": {
-    "message": "Lista locațiilor nu a putut fi actualizată. Încearcă din nou."
+    "message": "Lista locațiilor nu a putut fi actualizată. Încercați din nou."
   },
   "error_device_revoked_limit": {
     "message": "Autorizarea acestui dispozitiv a fost revocată. A fost atins numărul maxim de dispozitive: vă rugăm să eliminați un dispozitiv."
   },
   "noAvailableLocations": {
-    "message": "Nu există locații disponibile momentan. Încearcă din nou peste câteva clipe."
+    "message": "Nu există locații disponibile momentan. Încercați din nou peste câteva clipe."
   },
   "noAvailableFavoriteLocations": {
-    "message": "Locațiile tale favorite sunt temporar indisponibile."
+    "message": "Locațiile dvs. favorite sunt temporar indisponibile."
   },
   "error_location_favorites_limit": {
-    "message": "A fost atinsă limita de 100 de favorite. Elimină o favorită pentru a adăuga alta."
+    "message": "A fost atinsă limita de 100 de favorite. Eliminați o favorită pentru a adăuga alta."
   },
   "error_server_full": {
-    "message": "Acest server este plin. Alege altă locație."
+    "message": "Acest server este plin. Alegeți altă locație."
   },
   "error_capacity_unavailable": {
-    "message": "Disponibilitatea acestui server nu poate fi confirmată momentan. Încearcă din nou peste câteva clipe."
+    "message": "Disponibilitatea acestui server nu poate fi confirmată momentan. Încercați din nou peste câteva clipe."
   },
   "locationHierarchyHelp": {
     "message": "Numele selectează un server; săgeata afișează detaliile."
@@ -840,28 +861,28 @@
     "message": "Autentificare în curs…"
   },
   "webSignInHelp": {
-    "message": "Autentifică-te sau creează un cont cu Google ori e-mailul tău în zona de clienți FuzeVPN."
+    "message": "Autentificați-vă sau creați un cont cu Google ori cu e-mailul dvs. în zona de clienți FuzeVPN."
   },
   "webSignInDisconnectHelp": {
     "message": "Acest buton oprește protecția browserului pentru autentificarea cu Google ori e-mail. Navigarea nu va fi protejată în timpul autentificării."
   },
   "webSignInStatus": {
-    "message": "Continuă în fereastra de autentificare FuzeVPN. Extensia se actualizează automat la final. Închide acea fereastră pentru anulare."
+    "message": "Continuați în fereastra de autentificare FuzeVPN. Extensia se actualizează automat la final. Închideți acea fereastră pentru anulare."
   },
   "error_web_login_cancelled": {
-    "message": "Autentificarea a fost anulată. Încearcă din nou."
+    "message": "Autentificarea a fost anulată. Încercați din nou."
   },
   "error_web_login_timeout": {
-    "message": "Autentificarea a durat prea mult. Încearcă din nou."
+    "message": "Autentificarea a durat prea mult. Încercați din nou."
   },
   "error_web_login_unavailable": {
-    "message": "Autentificarea web nu este disponibilă. Încearcă mai târziu."
+    "message": "Autentificarea web nu este disponibilă. Încercați mai târziu."
   },
   "error_web_login_invalid_callback": {
     "message": "Autentificarea nu a putut fi verificată. Reîncepe din extensie."
   },
   "error_web_login_denied": {
-    "message": "Autentificarea nu a fost autorizată. Încearcă din nou."
+    "message": "Autentificarea nu a fost autorizată. Încercați din nou."
   },
   "error_web_login_busy": {
     "message": "Închide fereastra de autentificare deja deschisă înainte de a încerca din nou."
@@ -921,7 +942,7 @@
     "message": "Ștergerea locală și fișierele descărcate"
   },
   "privacyNoticeDelete": {
-    "message": "În Diagnostice, ștergeți istoricul tehnic sau un raport local individual. Ștergerea istoricului nu elimină copiile existente ale rapoartelor. Anularea sau ștergerea locală nu poate retrage datele deja primite de serviciu, inclusiv datele ajunse înainte de anularea încărcării. Exporturile descărcate sunt fișiere separate pe care trebuie să le ștergeți dvs."
+    "message": "În Diagnosticare, ștergeți istoricul tehnic sau un raport local individual. Ștergerea istoricului nu elimină copiile existente ale rapoartelor. Anularea sau ștergerea locală nu poate retrage datele deja primite de serviciu, inclusiv datele ajunse înainte de anularea încărcării. Exporturile descărcate sunt fișiere separate pe care trebuie să le ștergeți dvs."
   },
   "privacyNoticeServerTitle": {
     "message": "Păstrarea pe server și cererile"
@@ -936,7 +957,7 @@
     "message": "Trimiterea unui raport de diagnostic nu trimite în sine un mesaj de asistență din extensie. Pentru a explica o problemă sau a cere ștergerea unui raport primit, folosiți canalul de contact FuzeVPN de mai jos. Dacă alegeți să distribuiți un fișier exportat prin alt canal, verificați mai întâi conținutul acestuia."
   },
   "privacyNoticeManage": {
-    "message": "Deschideți Diagnostice"
+    "message": "Deschideți Diagnosticare"
   },
   "privacyNoticeLinksTitle": {
     "message": "Politica serviciului și contact"

@@ -105,7 +105,8 @@
     "status": "corrected",
     "tests": [
       "OK DE2 la relecture du budget ne retient pas disconnect",
-      "OK DE2 la relecture du budget ne retient pas logout"
+      "OK DE2 la relecture du budget ne retient pas logout",
+      "OK DE2 a silent budget read does not hold the renewal alarm"
     ]
   },
   {
@@ -121,7 +122,8 @@
       "OK DM5 la lecture silencieuse exclusions libère les commandes et son retour tardif respecte l’arrêt",
       "OK DM5 la lecture silencieuse readTransient libère les commandes et son retour tardif respecte l’arrêt",
       "OK DM5 la lecture silencieuse verifyReleased libère les commandes et son retour tardif respecte l’arrêt",
-      "OK DM5 la lecture silencieuse getControlLevel libère les commandes et son retour tardif respecte l’arrêt"
+      "OK DM5 la lecture silencieuse getControlLevel libère les commandes et son retour tardif respecte l’arrêt",
+      "OK DM5 sign-out completes when the session data unreadable at startup stops answering"
     ]
   },
   {
@@ -187,7 +189,8 @@
     "status": "corrected",
     "tests": [
       "OK PF2 la reprise prévue du profil aboutit après un changement de réglage",
-      "OK PF2 un refus 429 au nouvel essai ne reste pas attribué au stockage"
+      "OK PF2 un refus 429 au nouvel essai ne reste pas attribué au stockage",
+      "OK PF2 a settings change keeps the reason why the profile is awaited"
     ]
   },
   {
@@ -220,7 +223,7 @@
     "status": "corrected",
     "tests": [
       "OK PU2 Le refus de fermeture reste visible dans les deux ordres de publication",
-      "OK PU2 Le refus de connexion du nouveau service appelle un nouveau clic"
+      "OK PU2 Le clic refusé par le nouveau service lui est renvoyé une fois et le connecte"
     ]
   },
   {
@@ -438,7 +441,8 @@
     "status": "corrected",
     "tests": [
       "OK DG2 la page retrouve le brouillon après un refus transitoire sans nouvelle collecte",
-      "OK DG2 le nettoyage rattrape une lecture refusée à l’échéance sans intervention"
+      "OK DG2 le nettoyage rattrape une lecture refusée à l’échéance sans intervention",
+      "OK DG2 an unreadable draft list is reported and never shown as empty"
     ]
   },
   {
@@ -484,7 +488,8 @@
     "status": "corrected",
     "tests": [
       "OK DG6 un recul d’une seconde après la création conserve le rapport en session",
-      "OK DG6 un recul pendant la sonde laisse l’identifiant confirmé immédiatement consultable"
+      "OK DG6 un recul pendant la sonde laisse l’identifiant confirmé immédiatement consultable",
+      "OK DG6 a clock set back one second before a restart keeps the report"
     ]
   },
   {
@@ -1004,6 +1009,700 @@
     "tests": [
       "OK DG113 restores a rejected batch from session storage before the first retry",
       "OK DG113 deleting a receipt at quota preserves its replacement across restarts"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "ET1",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK ET1 withdraws the protection when the browser withdraws access to every site",
+      "OK ET1 reconnects when site access returns although the route could still block",
+      "OK ET1 the popup says how to give the access to sites back in the browser it runs in"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "B2",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK B2 reconnects once the permission is granted, whichever worker learns of it"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "G1",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK G1 is released by that change although a newer sign-in superseded it"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IFT1",
+    "group": 11,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK IFT1 keeps misleading wordings out of the kill switch, exclusion and sign-out texts"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "C2",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK C2 costs no blocked browsing, whether the browser knows of the cut or not"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "TEMPS2",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK TEMPS2 is replaced once by the first reader, whatever it reads"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "ECR2",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK ECR2 neither ends a valid session nor the automatic retries"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "C4",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK C4 confirming a device writes nothing when no recovery is in progress"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "ECH6",
+    "group": 4,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK ECH6 a takeover of the proxy is handled when the settings cannot be read"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N8",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK N8 applies the setting and leaves the protected connection usable"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N6",
+    "group": 9,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK N6 losing the WebRTC setting to another extension gives the route back"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N3",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK N3 is counted once by the workers which follow a clock set back"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "TEMPS3",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK TEMPS3 renews its session before the server ends it, whatever the worker"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "ECR1",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK ECR1 the next worker finishes the stop which was asked for"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "CONC1",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK CONC1 reports a lost answer and connects once that session would have ended"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "TEMPS1",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK TEMPS1 is made once its delay has passed, by this worker or by the next"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "LIV4",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK LIV4 accepts the parse5 advisory only while the validator's lockfile needs it"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "G2",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK G2 the location which this account chose is proposed again"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "A2",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK A2 the attempt is made again at once and not at the earlier deadline",
+      "OK A2 the popup says that a security setting ended the sign-in under way",
+      "OK A2 the popup says that a security setting left the location unchanged"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "B1",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK B1 the reconnection goes to the requested location after an expiry"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "G3",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK G3 a choice made during a refused restoration replaces the session kept for it"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "G5",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK G5 the stop is not undone by that failure"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "G8",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK G8 a choice made while an exclusion is applied moves the standing session"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "CONC4",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK CONC4 a renewal which starts during its lookup does not cancel it"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "F4",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK F4 the deletion of another device is sent during a renewal, and that of this one is not"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "V5",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK V5 a command refused by a replacement worker is announced in the main banner"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "V6",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK V6 keeps every refusal which the user must resolve through reads and restarts"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "A1",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK A1 keeps its reason and its date through other choices and worker restarts"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "V1",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK V1 it reconnects after the storage refused one write of the account"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "V4",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK V4 names the local storage, not the traffic guard nor an unexpected error"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "V3",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK V3 they are neither counted, nor said to be none, off or half changed"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "V2",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK V2 does not present a stopped protection as an interrupted one"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "F6",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK F6 it finishes an interrupted change of the exclusions when no connection is requested"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "CONC3",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK CONC3 is scheduled when the proxy refuses the session which is being restored"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "CONC5",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK CONC5 a permission event keeps the refusal and the block which it announces"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "CONC6",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK CONC6 leaves the installed session the renewal which was set for it"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "CONC2",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK CONC2 is reconnected, and the list which was saved is not reported as failed"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "C5",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK C5 connects by itself a second later, without waiting for a late alarm"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "C6",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK C6 waits for the catalogue instead of suspending the retries"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "TEMPS5",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK TEMPS5 is still due after the alarm woke a worker which could not read a store"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "TEMPS4",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK TEMPS4 A report queued under a later date is deleted one day after the clock was corrected",
+      "OK TEMPS4 A report queued under a later date is retried within the hour of the correction",
+      "OK TEMPS4 Reports queued under a later date do not use up the hourly limit after the correction",
+      "OK TEMPS4 A report queued at the right time keeps its own day of retention"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "ECH1",
+    "group": 8,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK ECH1 never keep an explicit stop waiting"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "ECH2",
+    "group": 8,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK ECH2 the route and the guard are released before the alarms and the purge answer"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "ECH4",
+    "group": 8,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ECH4 A storage restriction which never answers leaves the diagnostics page an answer and nothing stored",
+      "OK ECH4 Reports are still prepared while alarms.create never answers",
+      "OK ECH4 Reports are still prepared while alarms.get never answers",
+      "OK ECH4 The diagnostics page still gets its state while alarms.clear never answers",
+      "OK ECH4 A report stays available for export while its storage never answers",
+      "OK ECH4 Incidents are still recorded after a data consent read which never answered",
+      "OK ECH4 An alarm answer which comes too late never delays the purge of the history"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "ECH5",
+    "group": 8,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK ECH5 falls back within 500 ms when the browser never gives its version"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "CONTRAT1",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK CONTRAT1 keeps the account and the connection in use"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "CONTRAT2",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK CONTRAT2 is kept when the row of its device cannot be displayed"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "C7",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK C7 is left out alone, without blocking the browser or losing the other sites"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "D2",
+    "group": 8,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK D2 a shared read which expires for its first request is retried for a later one"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "E1",
+    "group": 7,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK E1 A failed sign-in without an account stays in the technical history",
+      "OK E1 A sign-in which succeeds after a failure still starts a new technical history"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "E2",
+    "group": 7,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK E2 A double click on the delete button of the diagnostics page deletes only one report"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "E4",
+    "group": 7,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK E4 The deletion warning is lifted once the planned retry has emptied storage",
+      "OK E4 The deletion warning is lifted once another command has emptied storage",
+      "OK E4 The diagnostics page drops its failure banner once the pending deletion is confirmed"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "F1",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK F1 a disconnection and a change of the exclusions are not shown as failures"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "F2",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK F2 the end of a refresh leaves in place the location which is being pressed"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "F3",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK F3 the second click of a double-click neither closes nor reopens the settings"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "F5",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK F5 the security settings keep the choice made while it is being saved"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IFA1",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IFA1 Every action of the diagnostics page leaves the keyboard focus on a usable control",
+      "OK IFA1 A refused action of the diagnostics page gives the keyboard focus back to its control",
+      "OK IFA1 A new read of a diagnostics report leaves the keyboard focus on the page",
+      "OK IFA1 The diagnostics page never takes a keyboard focus which the user moved",
+      "OK IFA1 it goes to what takes the place of the control, never to the page"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IFC1",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IFC1 a screen reader hears the wait when it starts and when it ends, not each second"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IFD1",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IFD1 the chosen location and the automatic mode are underlined, as the filters are"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IFE1",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK IFE1 the help of a refused session names the sign-in which its button offers"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IFG1",
+    "group": 11,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IFG1 The logo of the diagnostics page keeps a contrasted background in every forced-colours theme",
+      "OK IFG1 The logo of the privacy page keeps a contrasted background in every forced-colours theme",
+      "OK IFG1 the logo keeps a white background of its own, whatever the theme"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "LIV2",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK LIV2 rejects a token written in a commit message or an annotated tag"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "LIV3",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK LIV3 refuses writes outside the project from the tests of every Vitest project"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "LIV5",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "LIV6",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK LIV6 native suites take their tools from documented variables, never from a personal folder"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N1",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK N1 an exclusion saved after a refused connection leaves ordinary browsing open"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N2",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK N2 a worker started after the session ended gives its route back"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N4",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK N4 one sign-in releases a refused guard and opens its window despite the events of that release"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N5",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK N5 reports the refusal which followed an unanswered creation"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N7",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK N7 reads the account and the locations, whatever protection waits for"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N9",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK N9 is never authorized by the commands which superseded its connection"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "N10",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK N10 names what holds the proxy, then opens the account by itself"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IP2",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK IP2 it is stored and in force although another command took over"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IP3",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IP3 the answer to an interrupted change already names the location which stands",
+      "OK IP3 the popup says that a disconnection left the location unchanged"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "IP4",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IP4 an accepted automatic choice is saved although the session expires at that moment"
+    ]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "REP1",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK REP1 tells every later worker why the account is gone"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "REP2",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK REP2 is tried again, during a reconnection and during a renewal"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "REP3",
+    "group": 4,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK REP3 withdraws the message once the WebRTC setting returns, without reconnecting"]
+  },
+  {
+    "baseline": "1.1.12",
+    "id": "REP4",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK REP4 an unconfirmed connection is told with what happens next",
+      "OK REP4 announces and stores the date of the retry with its alarm"
     ]
   }
 ]

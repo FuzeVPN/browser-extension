@@ -59,7 +59,11 @@ describe("device recovery with a slow IndexedDB reopen", () => {
 
   function database(initial?: unknown) {
     let record = initial;
+    const put = vi.fn((value: unknown) => {
+      record = value;
+    });
     return {
+      put,
       close: vi.fn(),
       onversionchange: () => undefined,
       onclose: () => undefined,
@@ -75,9 +79,7 @@ describe("device recovery with a slow IndexedDB reopen", () => {
               });
               return request;
             },
-            put: (value: unknown) => {
-              record = value;
-            },
+            put,
           }),
         };
         return transaction;
@@ -114,6 +116,30 @@ describe("device recovery with a slow IndexedDB reopen", () => {
       expect((await service.getRecovery("owner")).pending).toBe(false);
       expect(open).toHaveBeenCalledOnce();
       expect(db.transaction.mock.calls.length).toBeGreaterThan(1);
+    } finally {
+      db.onversionchange();
+    }
+  });
+
+  it("OK C4 confirming a device writes nothing when no recovery is in progress", async () => {
+    const db = database({
+      ...(await generateDeviceKeyPair()),
+      keyId: "enrolled",
+      deviceId: "browser-device-1",
+    });
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const request = { result: db, onsuccess: () => undefined };
+        queueMicrotask(() => request.onsuccess());
+        return request;
+      },
+    });
+    const service = new IndexedDbDeviceIdentityService();
+    try {
+      // Every authorization confirms its device: a full disk must not refuse them all.
+      await service.completeRecovery("owner", "browser-device-1");
+      expect(db.put).not.toHaveBeenCalled();
+      expect(await service.getDeviceId("owner")).toBe("browser-device-1");
     } finally {
       db.onversionchange();
     }

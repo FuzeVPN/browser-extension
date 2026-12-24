@@ -2,33 +2,20 @@ import { installSyntheticWebAuth, assertSyntheticTokenRequest } from "./syntheti
 // SPDX-License-Identifier: MPL-2.0
 
 // Run after building the extension. All account and API data is synthetic.
-// Optional: CHROME_EXTENSION_DIR, PLAYWRIGHT_MODULE_PATH, CHROMIUM_EXECUTABLE,
+// Requires PLAYWRIGHT_MODULE_PATH. Optional: CHROME_EXTENSION_DIR, CHROMIUM_EXECUTABLE,
 // and POPUP_REGRESSION_OUTPUT (the report/screenshot directory).
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
+import { createChromiumProfile, nativeTool } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const require = createRequire(import.meta.url);
-let playwrightPath = process.env.PLAYWRIGHT_MODULE_PATH;
-if (!playwrightPath) {
-  try {
-    playwrightPath = require.resolve("playwright");
-  } catch {
-    playwrightPath = join(
-      homedir(),
-      ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-    );
-  }
-}
-const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const output = resolve(
   process.env.POPUP_REGRESSION_OUTPUT ??
     (await mkdtemp(join(tmpdir(), "fuzevpn-popup-regressions-"))),

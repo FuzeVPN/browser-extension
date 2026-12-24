@@ -85,6 +85,16 @@ a:focus-visible {
   outline-offset: 4px;
 }
 
+@media (forced-colors: active) {
+  /* The logo keeps its own dark colour: it needs its own background, whatever the theme. */
+  header img {
+    padding: 4px;
+    filter: none;
+    background: white;
+    forced-color-adjust: none;
+  }
+}
+
 @media print {
   :root {
     color-scheme: light;

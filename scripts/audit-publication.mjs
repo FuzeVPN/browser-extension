@@ -73,6 +73,20 @@ function entries(output, stage) {
     });
 }
 
+/** NUL-separated records, each an object hash on its own line followed by a text. */
+function records(output) {
+  return output
+    .toString("utf8")
+    .split("\0")
+    .map((record) => record.trim())
+    .filter(Boolean)
+    .map((record) => {
+      const [, hash, text] = /^([0-9a-f]{40,64})(?:\n([^]*))?$/.exec(record) ?? [];
+      if (!hash) throw new Error("Invalid Git message record");
+      return [hash, text ?? ""];
+    });
+}
+
 function* readBlobBatch(root, hashes, expectedBytes) {
   const output = git(root, ["cat-file", "--batch"], {
     input: [...hashes].join("\n") + "\n",
@@ -134,9 +148,26 @@ export function auditPublication(root, { history = false } = {}) {
   const findings = [];
   const blobs = new Map();
   const staged = entries(git(root, ["ls-files", "--stage", "-z"]), true);
-  const commits = history
-    ? git(root, ["rev-list", "--all"]).toString("utf8").trim().split(/\s+/).filter(Boolean)
+  const messages = history
+    ? records(git(root, ["log", "--all", "--no-show-signature", "-z", "--format=%H%n%B"]))
     : [];
+  const annotations = history
+    ? records(
+        git(root, [
+          "for-each-ref",
+          "--format=%(if:equals=tag)%(objecttype)%(then)%(objectname)%0a%(contents)%00%(end)",
+          "refs/tags",
+        ]),
+      )
+    : [];
+  // The trees and blobs read below do not contain the text of commits and annotated tags.
+  for (const [file, list] of [
+    ["commit message", messages],
+    ["tag message", annotations],
+  ])
+    for (const [scope, text] of list)
+      for (const rule of inspectPublicText(text)) findings.push({ scope, file, rule });
+  const commits = messages.map(([commit]) => commit);
   for (const [scope, list] of [
     ["index", staged],
     ...commits.map((commit) => [

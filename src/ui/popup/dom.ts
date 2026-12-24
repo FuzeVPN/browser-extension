@@ -19,10 +19,14 @@ export function formatCount(value: number, locale: string): string {
   return counts.formatter.format(value);
 }
 
-interface Control {
-  disabled: boolean;
+interface Focusable {
+  readonly disabled?: boolean;
   readonly ownerDocument: { readonly activeElement: unknown; readonly body: unknown };
   focus(options?: { preventScroll?: boolean }): void;
+}
+
+interface Control extends Focusable {
+  disabled: boolean;
 }
 
 /**
@@ -41,9 +45,32 @@ export function setDisabled(control: Control, disabled: boolean): void {
   control.disabled = false;
   if (parked !== control) return;
   parked = null;
-  // The focus is given back only when nothing took it meanwhile.
+  offerFocus(control);
+}
+
+/** Gives the focus to a control unless something has it, and keeps it for one which cannot take it yet. */
+export function offerFocus(control: Focusable): void {
+  const page = control.ownerDocument;
   const active = page.activeElement;
-  if (active === null || active === page.body) control.focus({ preventScroll: true });
+  if (active !== null && active !== page.body) return;
+  if (!control.disabled) control.focus({ preventScroll: true });
+  if (page.activeElement !== control) parked = control;
+}
+
+/**
+ * A control which leaves the page with the state it belongs to loses the focus to the
+ * page as well. When one of `controls` had it, `replacement` names what takes it. A
+ * control which is still shown keeps it, and so does anything the user moved to.
+ */
+export function replaceFocus(controls: readonly HTMLElement[], replacement: () => Focusable): void {
+  const holder = controls.find(
+    (control) => control === parked || control === control.ownerDocument.activeElement,
+  );
+  if (!holder || holder.getClientRects().length > 0) return;
+  const page = holder.ownerDocument;
+  if (parked === holder) parked = null;
+  if (page.activeElement === holder) holder.blur();
+  offerFocus(replacement());
 }
 
 /** What each element was last given by `setContent`. */

@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "advisory": "GHSA-wp8c-jm64-5g84",
+    "package": "parse5",
+    "reason": "parse5 7.3.0 comes from cheerio 1.2.0, required by addons-linter. The fix exists only in parse5 8.1.1, while the latest cheerio (1.2.0) still requires parse5 7, so updating addons-linter to 10.18.0 changes nothing. It is a development dependency of Mozilla's validator, run on this project's own build; it is not part of the extension.",
+    "until": "2027-03-22"
+  },
+  {
+    "advisory": "GHSA-42h4-gpjh-8xhf",
+    "package": "domutils",
+    "reason": "domutils 3.2.2 comes from cheerio 1.2.0, required by addons-linter. The fix exists only in domutils 4.1.0, while the latest cheerio (1.2.0) and its selectors still require domutils 3. It is a development dependency of Mozilla's validator, run on this project's own build; it is not part of the extension.",
+    "until": "2027-03-22"
+  },
+  {
+    "advisory": "GHSA-67qx-9g9r-35qr",
+    "package": "domutils",
+    "reason": "domutils 3.2.2 comes from cheerio 1.2.0, required by addons-linter. The fix exists only in domutils 4.1.0, while the latest cheerio (1.2.0) and its selectors still require domutils 3. It is a development dependency of Mozilla's validator, run on this project's own build; it is not part of the extension.",
+    "until": "2027-03-22"
+  }
+]

@@ -3,6 +3,11 @@
 import { ApiError, NetworkError, ProxyCreationUncertainError } from "../../src/core/api/client";
 import type { ProxySession } from "../../src/core/api/types";
 import { ALARM_EXPIRY, ALARM_RECONNECT, ALARM_REFRESH } from "../../src/core/shared/config";
+import {
+  emptySiteExclusionRecord,
+  type SiteExclusionRecord,
+  type SiteExclusionStorage,
+} from "../../src/core/storage/site-exclusion-storage";
 import { AUTH, authenticatedState, createHarness, NOW, PROFILE, proxySession } from "./helpers";
 
 function deferred<T>() {
@@ -254,5 +259,141 @@ describe("known proxy creations discarded by a newer settings command", () => {
     expect(h.storage.transient.proxySession).toEqual(previous);
     expect(h.proxy.active).toEqual(previous);
     expect(h.controller.getSnapshot().protected).toBe(true);
+  });
+});
+
+describe("a session given back to the server while it was being installed", () => {
+  class Policies implements SiteExclusionStorage {
+    record: SiteExclusionRecord = emptySiteExclusionRecord();
+
+    async read() {
+      return structuredClone(this.record);
+    }
+
+    async write(record: SiteExclusionRecord) {
+      this.record = structuredClone(record);
+    }
+  }
+
+  type Harness = ReturnType<typeof createHarness>;
+  const sessionAt = (time: number, id: string, locationId = "frankfurt-01") =>
+    proxySession(
+      id,
+      locationId,
+      new Date(time).toISOString(),
+      new Date(time + 600_000).toISOString(),
+    );
+  async function settle() {
+    for (let turn = 0; turn < 30; turn++) await new Promise<void>((done) => setImmediate(done));
+  }
+
+  /**
+   * An exclusion change waits for the installation to end, then a settings change supersedes
+   * it: neither may go on with a session which its own attempt has already given back.
+   */
+  async function supersededInstallation(h: Harness, attempt: () => Promise<unknown>) {
+    const entered = deferred<undefined>();
+    const held = deferred<undefined>();
+    const schedule = h.alarms.scheduleSession.bind(h.alarms);
+    vi.spyOn(h.alarms, "scheduleSession").mockImplementationOnce(async (...args) => {
+      await schedule(...args);
+      entered.resolve(undefined);
+      await held.promise;
+    });
+    const attempting = attempt();
+    await entered.promise;
+    const excluding = h.controller.updateSiteExclusions(0, true, [
+      { domain: "example.com", includeSubdomains: true },
+    ]);
+    await settle();
+    const changing = h.controller.updateSecurityPreferences(true, false);
+    await settle();
+    held.resolve(undefined);
+    await Promise.all([attempting, excluding, changing]);
+    await settle();
+  }
+
+  async function expectUsableSession(h: Harness, discarded: string, replacement: string) {
+    expect(h.api.revoked).toContain(discarded);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "connected",
+      protected: true,
+      trafficBlocked: false,
+      error: null,
+    });
+    expect((await h.controller.getActiveSession())?.id).toBe(replacement);
+    expect(h.proxy.active?.id).toBe(replacement);
+    expect(h.storage.transient.proxySession?.id).toBe(replacement);
+    expect(h.api.revoked).not.toContain(replacement);
+  }
+
+  async function harness() {
+    const h = createHarness({
+      persisted: authenticatedState(),
+      siteExclusionStorage: new Policies(),
+      remoteCleanupTimeoutMs: 20,
+    });
+    h.identity.deviceId = "browser-device-1";
+    await h.controller.initialize();
+    return h;
+  }
+
+  it("OK N9 is never authorized by the commands which superseded its connection", async () => {
+    const h = await harness();
+    h.api.sessions = [sessionAt(NOW, "given-back"), sessionAt(NOW, "replacement")];
+    await supersededInstallation(h, () => h.controller.connect("frankfurt-01"));
+    await expectUsableSession(h, "given-back", "replacement");
+  });
+
+  it("is never authorized after a change of location", async () => {
+    const h = await harness();
+    h.api.sessions = [
+      sessionAt(NOW, "first"),
+      sessionAt(NOW, "given-back"),
+      sessionAt(NOW, "replacement"),
+    ];
+    await h.controller.connect("frankfurt-01");
+    await supersededInstallation(h, () => h.controller.changeLocation("frankfurt-02"));
+    await expectUsableSession(h, "given-back", "replacement");
+  });
+
+  it("is never authorized after a renewal", async () => {
+    const h = await harness();
+    const due = NOW + 510_000;
+    h.api.sessions = [
+      sessionAt(NOW, "first"),
+      sessionAt(due, "given-back"),
+      sessionAt(due, "replacement"),
+    ];
+    await h.controller.connect("frankfurt-01");
+    h.setNow(due);
+    await supersededInstallation(h, () => h.controller.handleAlarm(ALARM_REFRESH));
+    await expectUsableSession(h, "given-back", "replacement");
+  });
+
+  it("leaves no stored copy for a later worker", async () => {
+    const h = await harness();
+    h.api.sessions = [sessionAt(NOW, "given-back"), sessionAt(NOW, "replacement")];
+    const entered = deferred<undefined>();
+    const held = deferred<undefined>();
+    const write = h.storage.writeTransient.bind(h.storage);
+    vi.spyOn(h.storage, "writeTransient").mockImplementationOnce(async (state) => {
+      await write(state);
+      entered.resolve(undefined);
+      await held.promise;
+    });
+    const connecting = h.controller.connect("frankfurt-01");
+    await entered.promise;
+    const changing = h.controller.updateSecurityPreferences(true, false);
+    await settle();
+    held.resolve(undefined);
+    await Promise.all([connecting, changing]);
+
+    // The worker may stop before it reconnects: its storage is what is left.
+    expect(h.api.revoked).toContain("given-back");
+    expect(h.storage.transient.proxySession).toBeNull();
+    h.setNow(h.alarms.reconnectAt!);
+    await h.controller.handleAlarm(ALARM_RECONNECT);
+    await expectUsableSession(h, "given-back", "replacement");
   });
 });

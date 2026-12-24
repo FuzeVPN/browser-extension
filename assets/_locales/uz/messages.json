@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Joylashuv oʻzgartirilmoqda…"
   },
+  "applyingChange": {
+    "message": "Oʻzgarish qoʻllanmoqda…"
+  },
   "statusProtected": {
     "message": "Bu brauzerda himoyalangan"
   },
@@ -105,10 +108,10 @@
     "message": "Obuna"
   },
   "refreshSubscription": {
-    "message": "Obunani yangilash"
+    "message": "Obuna holatini yangilash"
   },
   "refreshingSubscription": {
-    "message": "Obuna yangilanmoqda…"
+    "message": "Obuna holati yangilanmoqda…"
   },
   "subscriptionActive": {
     "message": "Faol"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Bu amal endi mavjud emas. Qayta urinib koʻring."
   },
+  "commandInterrupted": {
+    "message": "Boshqa oʻzgarish bu amalni toʻxtatdi. Qayta urinib koʻring."
+  },
+  "previousLocationKept": {
+    "message": "Joylashuv oʻzgartirilmadi. Avvalgi joylashuv saqlanib qoldi."
+  },
   "error_invalid_location": {
     "message": "Bu joylashuv mavjud emas. Boshqasini tanlang."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Himoyani tiklash uchun qayta urinib koʻring. Uzish tugmasi FuzeVPN ishlatmasdan veb-kezish imkonini beradi."
+  },
+  "sessionRefusedHelp": {
+    "message": "Himoyani tiklash uchun hisobingizga qayta kiring. Uzish tugmasi FuzeVPN ishlatmasdan veb-kezish imkonini beradi."
   },
   "proxyConflictTitle": {
     "message": "Brauzer ulanishini allaqachon boshqa kengaytma boshqarmoqda"
@@ -567,7 +579,13 @@
     "message": "Qurilmalar chegarasi mavjud emas"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Server yangi ulanish yaratilganini tasdiqlamadi. Avtomatik qayta ulanish toʻxtatildi."
+    "message": "Server yangi ulanishni tasdiqlamadi. Yana urinib koʻrish uchun “Qayta urinish” tugmasini tanlang."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Server yangi ulanishni tasdiqlamadi. FuzeVPN avtomatik ravishda qayta urinib koʻradi."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Joriy ulanishingiz bu brauzerni hali ham himoya qilmoqda. Server uning yangilanganini tasdiqlamadi."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Saqlangan sayt istisnolarini oʻqib boʻlmagani uchun ular asliga qaytarildi. Istisno qilmoqchi boʻlgan saytlarni qaytadan qoʻshing."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Firefox brauzerida about:addons → FuzeVPN → Ruxsatlar boʻlimini oching va barcha veb-saytlarga kirishga ruxsat bering, soʻng qayta urinib koʻring."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN uchun barcha veb-saytlarga kirish ruxsati kerak. Brauzer asboblar panelidagi FuzeVPN belgisini sichqonchaning oʻng tugmasi bilan bosing, barcha veb-saytlarga kirishga ruxsat bering, soʻng qayta urinib koʻring."
   },
   "cancelAction": {
     "message": "Bekor qilish"

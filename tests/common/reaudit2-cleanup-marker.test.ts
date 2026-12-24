@@ -29,7 +29,7 @@ class MemoryCleanup implements ProxyCleanupStorage {
 // Each cause fails the attempt after its POST returned an ID which the ledger recorded,
 // before the attempt commits that creation.
 const CAUSES = [
-  ["transient-write", "unknown_error"],
+  ["transient-write", "storage_unavailable"],
   ["invalid-response", "invalid_response"],
   ["near-expiry", "session_expired"],
 ] as const;

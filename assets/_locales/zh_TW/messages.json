@@ -18,7 +18,7 @@
     "message": "FuzeVPN — 瀏覽器已受保護"
   },
   "actionReconnecting": {
-    "message": "FuzeVPN — 重新連接"
+    "message": "FuzeVPN — 正在重新連接"
   },
   "actionDisconnecting": {
     "message": "FuzeVPN — 正在斷開連接..."
@@ -69,13 +69,16 @@
     "message": "正在連線…"
   },
   "statusChanging": {
-    "message": "改變位置…"
+    "message": "正在變更位置…"
+  },
+  "applyingChange": {
+    "message": "正在套用變更..."
   },
   "statusProtected": {
     "message": "瀏覽器已受保護"
   },
   "statusRefreshing": {
-    "message": "安全性更新..."
+    "message": "正在安全地更新連線…"
   },
   "statusDisconnecting": {
     "message": "正在斷開連接..."
@@ -111,16 +114,16 @@
     "message": "正在刷新訂閱..."
   },
   "subscriptionActive": {
-    "message": "活躍"
+    "message": "有效"
   },
   "subscriptionInactive": {
-    "message": "不活躍"
+    "message": "無效"
   },
   "expiresOn": {
     "message": "到期日 $1"
   },
   "noExpiry": {
-    "message": "無有效期限"
+    "message": "無到期日"
   },
   "browserOnlyNotice": {
     "message": "僅保護此瀏覽器，不保護其他瀏覽器或應用程式。"
@@ -150,10 +153,10 @@
     "message": "裝置 ($1 / $2)"
   },
   "loadingDevices": {
-    "message": "加載設備..."
+    "message": "正在載入裝置..."
   },
   "noDevices": {
-    "message": "沒有活動設備。"
+    "message": "沒有使用中的裝置。"
   },
   "currentDevice": {
     "message": "這個裝置"
@@ -168,10 +171,10 @@
     "message": "瀏覽器代理"
   },
   "profile_wireguard": {
-    "message": "線衛"
+    "message": "WireGuard"
   },
   "profile_openvpn": {
-    "message": "開放VPN"
+    "message": "OpenVPN"
   },
   "none": {
     "message": "無"
@@ -189,7 +192,7 @@
     "message": "刪除“$1”？其 VPN 連線將停止，其設定檔將被刪除。"
   },
   "resetDevice": {
-    "message": "復位裝置"
+    "message": "重置裝置"
   },
   "confirmResetDevice": {
     "message": "重置此擴充功能？下次使用時，它將被註冊為新設備。"
@@ -204,7 +207,7 @@
     "message": "電子郵件地址或密碼不正確。"
   },
   "error_unauthorized": {
-    "message": "您的會話已過期。請重新登入。"
+    "message": "您的工作階段已過期。請重新登入。"
   },
   "error_email_verification_required": {
     "message": "在啟用保護之前驗證您的電子郵件地址。"
@@ -225,7 +228,7 @@
     "message": "此裝置已不再獲得授權。請嘗試重新連線。"
   },
   "error_device_proof_invalid": {
-    "message": "我們無法驗證該設備。檢查計算機的日期和時間，然後重試。"
+    "message": "我們無法驗證此裝置。請檢查電腦的日期和時間，然後重試。"
   },
   "error_device_proof_replayed": {
     "message": "該請求已被處理。再試一次。"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "此操作已無法使用。請重試。"
   },
+  "commandInterrupted": {
+    "message": "另一項變更中斷了此操作。請再試一次。"
+  },
+  "previousLocationKept": {
+    "message": "位置未變更。已保留先前的位置。"
+  },
   "error_invalid_location": {
     "message": "該位置不可用。選擇另一個。"
   },
@@ -249,7 +258,7 @@
     "message": "該伺服器暫時無法使用。稍後再試一次。"
   },
   "error_api_token_expired": {
-    "message": "您的帳戶會話已過期。請重新登入。"
+    "message": "您的帳戶工作階段已過期。請重新登入。"
   },
   "error_network_error": {
     "message": "網路不可用。檢查您的網路連線。"
@@ -258,7 +267,7 @@
     "message": "該服務回應時間太長。再試一次。"
   },
   "error_invalid_response": {
-    "message": "該服務返回了意外的響應。"
+    "message": "該服務傳回了非預期的回應。"
   },
   "error_proxy_certificate_invalid": {
     "message": "我們無法驗證伺服器的安全性。連線已停止。"
@@ -267,7 +276,7 @@
     "message": "另一個擴充功能目前正在控制瀏覽器的代理伺服器。"
   },
   "error_proxy_controlled_by_policy": {
-    "message": "管理員策略阻止 FuzeVPN 更改代理程式。"
+    "message": "管理員政策阻止 FuzeVPN 變更代理伺服器。"
   },
   "error_proxy_authentication_failed": {
     "message": "伺服器不接受連線。再次嘗試連線。"
@@ -294,7 +303,10 @@
     "message": "保護不可用－瀏覽未被阻止"
   },
   "recoveryHelp": {
-    "message": "重試恢復保護。斷開連線讓您無需 FuzeVPN 即可瀏覽。"
+    "message": "重試恢復保護。「斷開連接」讓您無需 FuzeVPN 即可瀏覽。"
+  },
+  "sessionRefusedHelp": {
+    "message": "重新登入您的帳戶以恢復保護。「斷開連接」讓您無需 FuzeVPN 即可瀏覽。"
   },
   "proxyConflictTitle": {
     "message": "另一個擴充功能已在管理瀏覽器的連線"
@@ -348,7 +360,7 @@
     "message": "WebRTC 限制已啟動"
   },
   "securityWebRtcInactive": {
-    "message": "WebRTC 限制無效"
+    "message": "WebRTC 限制未生效"
   },
   "localNetworkHelp": {
     "message": "本地IP位址和常見本地名稱在保護期間被封鎖。排除的網域仍然可以提供對本地網路的存取。系統 IPv6 設定不變。"
@@ -360,7 +372,7 @@
     "message": "僅限此瀏覽器：現有連線，以及瀏覽器內部或其他擴充功能的部分通訊可能會繼續。其他擴充功能或政策可能在 FuzeVPN 回應前變更代理伺服器。停用擴充功能將解除保護，不會阻擋整個系統的通訊。"
   },
   "error_traffic_guard_failed": {
-    "message": "無法驗證瀏覽塊。無法保證保護。檢查擴充權限。"
+    "message": "無法確認瀏覽是否已被阻止。無法保證保護。請檢查擴充功能的權限。"
   },
   "error_webrtc_control_unavailable": {
     "message": "無法套用 WebRTC 限制。檢查您的設定、其他擴充功能或管理員策略。"
@@ -387,7 +399,7 @@
     "message": "公有IP"
   },
   "vpnIp": {
-    "message": "虛擬專用網IP"
+    "message": "VPN IP"
   },
   "ipChecking": {
     "message": "正在檢查..."
@@ -447,7 +459,7 @@
     "message": "排除的網站"
   },
   "siteExclusionsHelp": {
-    "message": "這些網站無需 FuzeVPN 即可使用您的連接，即使 VPN 發生故障也是如此。"
+    "message": "這些網站不經過 FuzeVPN，直接使用您的網路連線，即使 VPN 中斷也是如此。"
   },
   "siteExclusionsEnabled": {
     "message": "啟用例外"
@@ -459,10 +471,10 @@
     "message": "example.com"
   },
   "siteExclusionPreview": {
-    "message": "選定的域：$1"
+    "message": "選定的網域：$1"
   },
   "siteExclusionSubdomains": {
-    "message": "包括子域"
+    "message": "包括子網域"
   },
   "siteExclusionAdd": {
     "message": "新增站點"
@@ -474,10 +486,10 @@
     "message": "$1 / $2 個站點"
   },
   "siteExclusionScopeSubdomains": {
-    "message": "域和子域"
+    "message": "網域和子網域"
   },
   "siteExclusionScopeExact": {
-    "message": "僅精確域"
+    "message": "僅此網域"
   },
   "siteExclusionRemove": {
     "message": "刪除$1"
@@ -498,19 +510,19 @@
     "message": "僅儲存在此瀏覽器中，並在登出帳戶後保留。"
   },
   "siteExclusionsOn": {
-    "message": "啟用例外"
+    "message": "例外已啟用"
   },
   "siteExclusionsOff": {
-    "message": "禁用例外"
+    "message": "例外已停用"
   },
   "siteExclusionsSummary": {
-    "message": "$1 VPN 以外的站點"
+    "message": "VPN 以外的網站（$1）"
   },
   "siteExclusionsPending": {
-    "message": "應用例外..."
+    "message": "正在套用例外..."
   },
   "siteExclusionsInterrupted": {
-    "message": "變化中斷。臨時警衛仍留在原地。"
+    "message": "變更已中斷。臨時阻止仍然有效。"
   },
   "siteExclusionsSaveError": {
     "message": "無法完成更改。檢查您的設定並重試。"
@@ -519,7 +531,7 @@
     "message": "重試"
   },
   "siteExclusionInvalid": {
-    "message": "輸入有效的公共域。不接受 IP、本機名稱、通配符、公共後綴和保留網域。"
+    "message": "請輸入有效的公用網域。不接受 IP、本機名稱、萬用字元、公用後綴和保留網域。"
   },
   "siteExclusionDuplicate": {
     "message": "該域名已在清單中。"
@@ -528,7 +540,7 @@
     "message": "已達到 100 個站點的限制。刪除一個網站以新增另一個網站。"
   },
   "statusProtectedExceptions": {
-    "message": "VPN 活動 · $1 例外"
+    "message": "VPN 已啟用 · 例外（$1）"
   },
   "statusBlockedExceptions": {
     "message": "僅排除的網站仍可訪問"
@@ -537,16 +549,16 @@
     "message": "瀏覽被阻止，排除的網站除外"
   },
   "securityBlockUnverified": {
-    "message": "阻止未驗證"
+    "message": "無法確認瀏覽是否已被阻止"
   },
   "logoutLocalComplete": {
-    "message": "本地註銷完成。"
+    "message": "已在此裝置上登出帳戶。"
   },
   "logoutApiSession": {
-    "message": "目前帳戶會話"
+    "message": "目前帳戶工作階段"
   },
   "logoutProxySessions": {
-    "message": "已知 VPN 會話"
+    "message": "已知 VPN 工作階段"
   },
   "logoutRevocationPending": {
     "message": "撤銷正在進行中..."
@@ -558,16 +570,22 @@
     "message": "撤銷未確認"
   },
   "logoutUnconfirmedHelp": {
-    "message": "某些遠端會話可能會保持活動狀態，直到過期。"
+    "message": "某些遠端工作階段可能會保持活動狀態，直到過期。"
   },
   "deviceQuotaLoading": {
     "message": "載入設備限制..."
   },
   "deviceQuotaUnknown": {
-    "message": "設備限制不可用"
+    "message": "無法取得裝置數量上限"
   },
   "error_proxy_creation_uncertain": {
-    "message": "伺服器未確認新連線的建立。自動重新連線已暫停。"
+    "message": "伺服器未確認新連線。請選取「重試」再試一次。"
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "伺服器未確認新連線。FuzeVPN 將自動重試。"
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "您目前的連線仍在保護此瀏覽器。伺服器尚未確認該連線已更新。"
   },
   "siteExclusionsPreferencesReset": {
     "message": "您儲存的網站例外在無法讀取後已重設。再次新增您要排除的網站。"
@@ -615,7 +633,7 @@
     "message": "技術歷程僅儲存在本機：即使關閉自動傳送，每個記錄也會保留最近10分鐘內最多200個事件。不包含瀏覽紀錄，可手動清除，也會在關閉瀏覽器或切換帳戶時清除。"
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 當地技術活動"
+    "message": "本機技術事件（$1）"
   },
   "diagnosticsConnectionLog": {
     "message": "匯出連線記錄"
@@ -627,7 +645,7 @@
     "message": "運行診斷"
   },
   "diagnosticsClearHistory": {
-    "message": "清除本地歷史記錄"
+    "message": "清除本機歷史記錄"
   },
   "diagnosticsPreparing": {
     "message": "準備報告..."
@@ -636,7 +654,7 @@
     "message": "報告"
   },
   "diagnosticsEmpty": {
-    "message": "當地還沒有報道。"
+    "message": "尚無本機報告。"
   },
   "diagnosticsChooseReport": {
     "message": "選擇報告"
@@ -657,10 +675,10 @@
     "message": "查看報告內容（JSON）"
   },
   "diagnosticsExport": {
-    "message": "出口報告"
+    "message": "匯出報告"
   },
   "diagnosticsDelete": {
-    "message": "刪除本地報告"
+    "message": "刪除本機報告"
   },
   "diagnosticsRetention": {
     "message": "本機報告會在 24 小時後到期。在此刪除不會刪除服務已收到的報告。關於伺服器保留和刪除要求，請參閱聲明。"
@@ -672,7 +690,7 @@
     "message": "傳送診斷需要 Firefox 允許收集技術資料。請重試並授予此權限。"
   },
   "diagnosticsSendHelp": {
-    "message": "發送是可選的。一旦獲得批准，它可能會在最多 24 小時內使用相同帳戶的有效會話重試。您可以取消進一步的嘗試。延遲取消並不能保證伺服器尚未收到報告。"
+    "message": "發送是可選的。一旦獲得批准，它可能會在最多 24 小時內使用相同帳戶的有效工作階段重試。您可以取消進一步的嘗試。延遲取消並不能保證伺服器尚未收到報告。"
   },
   "diagnosticsSend": {
     "message": "發送報告"
@@ -687,16 +705,16 @@
     "message": "無法使用診斷功能。請在瀏覽器的擴充功能管理員中重新載入 FuzeVPN，然後重新開啟此頁面。您的 VPN 連線未變更。"
   },
   "diagnosticsQueueFull": {
-    "message": "發送隊列已滿。刪除本地報告或等待待處理的報告完成。"
+    "message": "發送隊列已滿。刪除本機報告或等待待處理的報告完成。"
   },
   "diagnosticsContentUnavailable": {
-    "message": "報告內容不可用。匯出本地報告（如果可用）並聯絡支援人員。"
+    "message": "報告內容不可用。匯出本機報告（如果可用）並聯絡支援人員。"
   },
   "diagnosticsFailure": {
     "message": "診斷操作無法完成。您的 VPN 沒有變更。"
   },
   "diagnosticsChecks": {
-    "message": "支票"
+    "message": "檢查項目"
   },
   "diagnosticsCheckFallback": {
     "message": "技術檢查：$1"
@@ -708,16 +726,16 @@
     "message": "瀏覽器代理"
   },
   "diagnosticsStorage": {
-    "message": "本地儲存"
+    "message": "本機儲存"
   },
   "diagnosticsNetwork": {
     "message": "網路連線"
   },
   "diagnosticsCleanup": {
-    "message": "會話清理"
+    "message": "工作階段清理"
   },
   "diagnosticsResult_passed": {
-    "message": "透過"
+    "message": "通過"
   },
   "diagnosticsResult_failed": {
     "message": "失敗"
@@ -738,7 +756,7 @@
     "message": "正在發送..."
   },
   "diagnosticsStatus_session_required": {
-    "message": "等待同一帳戶的有效會話"
+    "message": "等待同一帳戶的有效工作階段"
   },
   "diagnosticsStatus_received": {
     "message": "服務已收到"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "在 Firefox 中開啟 about:addons → FuzeVPN → 權限，允許存取所有網站，然後重試。"
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN 需要存取所有網站的權限。在瀏覽器工具列中的 FuzeVPN 圖示上按一下滑鼠右鍵，允許存取所有網站，然後重試。"
   },
   "cancelAction": {
     "message": "取消"

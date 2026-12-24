@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "מחליף מיקום…"
   },
+  "applyingChange": {
+    "message": "השינוי מתבצע…"
+  },
   "statusProtected": {
     "message": "מוגן בדפדפן זה"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "פעולה זו כבר אינה זמינה. נסו שוב."
   },
+  "commandInterrupted": {
+    "message": "שינוי אחר הפסיק את הפעולה הזו. נסו שוב."
+  },
+  "previousLocationKept": {
+    "message": "המיקום לא שונה. המיקום הקודם נשאר בתוקף."
+  },
   "error_invalid_location": {
     "message": "מיקום זה אינו זמין. בחרו מיקום אחר."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "נסו שוב כדי לחדש את ההגנה. ניתוק מאפשר לגלוש בלי FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "היכנסו שוב לחשבון שלכם כדי לחדש את ההגנה. ניתוק מאפשר לגלוש בלי FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "תוסף אחר כבר מנהל את החיבור של הדפדפן"
@@ -567,7 +579,13 @@
     "message": "מגבלת המכשירים אינה זמינה"
   },
   "error_proxy_creation_uncertain": {
-    "message": "השרת לא אישר את יצירת החיבור החדש. החיבור מחדש האוטומטי מושהה."
+    "message": "השרת לא אישר את החיבור החדש. בחרו ב״ניסיון חוזר״ כדי לנסות שוב."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "השרת לא אישר את החיבור החדש. FuzeVPN ינסה שוב אוטומטית."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "החיבור הנוכחי שלכם עדיין מגן על הדפדפן הזה. השרת לא אישר את חידוש החיבור."
   },
   "siteExclusionsPreferencesReset": {
     "message": "האתרים המוחרגים השמורים אופסו מכיוון שלא ניתן היה לקרוא אותם. הוסיפו שוב את האתרים שברצונכם להחריג."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "ב-Firefox, פתחו את about:addons → FuzeVPN → הרשאות, אפשרו גישה לכל האתרים ונסו שוב."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "נדרשת ל-FuzeVPN גישה לכל האתרים. לחצו לחיצה ימנית על הסמל שלו בסרגל הכלים של הדפדפן, אפשרו גישה לכל האתרים ונסו שוב."
   },
   "cancelAction": {
     "message": "ביטול"

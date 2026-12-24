@@ -129,6 +129,19 @@ export function normalizeSiteExclusion(input: string, includeSubdomains: boolean
   return { domain, includeSubdomains };
 }
 
+/** A well-formed entry whose destination, and not its form, is refused by these rules. */
+export function isRefusedDestination(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const { domain, includeSubdomains } = value as Record<string, unknown>;
+  if (typeof domain !== "string" || typeof includeSubdomains !== "boolean") return false;
+  try {
+    normalizeSiteExclusion(domain, includeSubdomains);
+    return false;
+  } catch (error) {
+    return error instanceof SiteExclusionValidationError && error.reason !== "invalid";
+  }
+}
+
 /** Longest matching PSL rule, with exception rules taking precedence. */
 function publicSuffixLength(labels: string[]): number {
   const { exact, wildcard, exceptions } = suffixes();

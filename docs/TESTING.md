@@ -124,7 +124,8 @@ ad blocking read when opening Settings.
 Qualification runs on Windows and requires Firefox 160.0.1, geckodriver 0.37.1,
 Node.js 24.16.0, Python 3.12.14 and `cryptography` 50.0.2.
 Firefox 140 is the minimum desktop version for installing the extension.
-Install the matching tools in advance. If using custom paths, set them in PowerShell.
+Install the matching tools in advance. `PYTHON_EXECUTABLE` is required. Set the
+other variables only for custom paths. In PowerShell:
 
 ```powershell
 $env:FIREFOX_EXECUTABLE = 'C:\Program Files\Mozilla Firefox\firefox.exe'
@@ -147,7 +148,7 @@ distinct named checks, all passing.
   on Sign out in Settings. Verify that restarting the event page leaves protection
   off without creating another session. Chromium exercises this in `logout-contracts`.
 - `consent-only` requires 12 checks for native diagnostic permission and consent.
-- `proxy-conflict-only` requires 8 checks for competing browser settings.
+- `proxy-conflict-only` requires 10 checks for competing browser settings.
 - `full` requires 72 checks for network behavior, restoration and the UI.
 
 The full report must also include all eight [restoration checks](../tests/browser/firefox/qualification.mjs).
@@ -248,10 +249,17 @@ after the failure. Recovery must not create another VPN session.
 
 ## Connection progress and local failure journal
 
-While a connection or credential refresh is in progress, the temporary traffic guard
-must not replace the busy state with the recovery panel. The popup keeps progress
-visible and location changes disabled while retaining the disconnect command. Actual
-failures and unverified protection still show the recovery panel.
+While a connection, a credential refresh, a disconnection or a change of the site
+exclusions is in progress, the temporary traffic guard must not replace the busy state
+with the recovery panel, nor must an error which was already there beside a disconnection
+or a change of the exclusions. The popup keeps progress visible. During a connection or a
+credential refresh, location changes are disabled and the disconnect command stays
+available. Without an account no status card can say that a disconnection is in progress:
+the recovery panel stays, and says it. Actual failures
+and unverified protection still show the recovery panel. Its button does what the state
+calls for: read the account again, finish an interrupted change of the exclusions, lead to
+the sign-in form or reconnect (`src/ui/popup/recovery.ts`). Reconnecting first finishes
+such a change, before any session is created.
 
 Assistance can export `fuzevpn-connection-journal.json` without running or sending a
 diagnostic report. The journal records bounded state transitions, command outcomes,
@@ -279,6 +287,23 @@ and the diagnostics state is sent to open pages only when it differs from the on
 sent. Unit tests count the storage writes, alarm calls and broadcasts of each case; a
 native Chromium check counts the history entries around five polls.
 
+A sign-in which fails with no account before or after it keeps the history: its failure is
+what the next report has to show. Any account before or after a sign-in still starts a new
+history, including the return of a previous account.
+
+A browser call which never answers cannot hold the diagnostics. The service bounds each
+wait for storage, alarms or the data consent, never the write itself, so an older write
+cannot overtake a newer one. Test a call which never returns as well as one which fails,
+and an alarm answer which arrives after its deadline.
+
+A stored upload dated later than the current time was queued before the clock was set
+back. Its day of retention starts again at the correction, and its next attempt keeps the
+delay it had. Sends dated in the future do not count towards the hourly limits.
+
+The diagnostics page returns the keyboard focus to the control of a completed action, or
+to the nearest usable element which does nothing on Enter. It never takes a focus which
+the user moved. The second click of a double click never deletes a report.
+
 A manual connection retains its explicitly requested location from the catalogue at
 the start of that operation. If the refreshed catalogue drops that row, the controller
 still makes the normal signed session request for that exact target. The API decides
@@ -299,14 +324,76 @@ with the suites that exercise the affected path.
 npm run validate:tests -- route-guard-worker.test.ts audit-disconnect-ledger-retry.test.ts
 npm run validate:tests -- diagnostic-service.test.ts reaudit-consent-context-integration.test.ts
 npm run validate:tests -- latent-popup-communication-retry.test.ts latent-diagnostics-page-poll-error.test.ts
+npm run validate:tests -- idle-route.test.ts retained-selection-guard.test.ts discarded-proxy-creation.test.ts
+npm run validate:tests -- latent-suspension-cause-restart.test.ts permission-return.test.ts held-setting-cause.test.ts
+npm run validate:tests -- server-delay-cause.test.ts local-storage-refusal.test.ts suspended-startup-account.test.ts
+npm run validate:tests -- idle-command-failure.test.ts location-list-refusal.test.ts
+npm run validate:tests -- passing-refusal-retry.test.ts renewal-without-network.test.ts startup-retry-alarm.test.ts
+npm run validate:tests -- abandoned-creation.test.ts exclusion-change-lost-connection.test.ts legacy-device-identity.test.ts
+npm run validate:tests -- expired-session-reader.test.ts clock-set-back-retry.test.ts device-clock-behind.test.ts
+npm run validate:tests -- clock-set-back-session.test.ts kept-user-choices.test.ts popup-unread-settings.test.ts
 ```
 
 - Disconnect or sign out during a preference update, permission change or location
   write. Check that the operation finishes without starting another connection.
   Restart with pending cleanup and verify that the next attempt can finish it.
+- Leave protection requested without a session: save an exclusion after a refused
+  connection, start a worker after the session ended, let another extension take
+  the WebRTC setting for a weaker policy. With the kill switch off, the controller
+  must give its route back at the end of the change or of the start-up, so that
+  ordinary browsing works.
+  With the kill switch on, the same cases must stay blocked. The route must also stay
+  during a start-up or a connection attempt, while an exclusion change is unsettled,
+  and after a start-up refused for a missing permission, whose repair reuses it, as
+  long as an unexpired session is stored.
+- Supersede a connection, a location change and a renewal while each installs its
+  session. The session given back to the server must be neither authorized nor stored.
+- Deliver a settings or permission change while a connection failure is being
+  recorded. The change must wait, and the failure must keep its cause and its block.
+  An explicit stop must not wait.
+- Choose the location in use while a protection setting is being applied. The
+  setting must be in force before the connection is announced as protected.
+- Suspend requested protection with each refusal, then read the account and the
+  devices, change a setting and start several workers. The reason must stay until the
+  user resolves it, and the account and the locations must still be read. When session
+  storage refuses writes, only an open popup reads them. A state stored without a cause,
+  or with an unknown one, must start without a made-up reason.
+- Remove site access or private browsing access while protection is requested, then
+  grant it again, both with the worker running and stopped. The connection must come
+  back. A WebRTC or proxy setting given back by another extension only withdraws its
+  message: nothing is connected without being asked for.
+- Schedule a retry for a server delay or an unanswered creation. The popup must
+  announce the date of the alarm, and the next worker the same one.
+- Refuse each write and read of local storage in turn. With an account open, the error
+  must name storage, and the traffic guard only when it failed. With none open and none
+  left to read, the published error is the generic one, so that sign-in remains available.
+- Answer 401 to the location list alone. The account and the connection must stay.
+- Refuse one local read, write or alarm, or answer nonsense once, during a renewal and
+  during a reconnection. A valid session must stay, and the connection must come back by
+  itself. A refusal which lasts must end the automatic retries after a few attempts.
+- Cut the network before a renewal. No session may be asked for, and the renewal must
+  succeed once the network is back, without the eleven minutes of an unanswered request.
+- Change a setting or a permission while a session request is in flight, then end that
+  request in every way. The connection must resume, or its failure must be reported. It
+  must not resume after an explicit stop, nor ask for a second session while the first
+  one may exist.
+- Fail the connection while an exclusion change is being applied. The saved list must
+  not be reported as failed, and the connection must be retried.
+- Let a session expire, or a retry fall due, without delivering its alarm. The next read
+  of the state must do what the alarm would have done, once.
+- Set the clock back while a retry waits, in the same worker and before the next one
+  starts. The retry must wait its delay at most once more, and never less than a delay
+  which the server imposed.
+- Run with a clock which is minutes behind the server. Each session must be renewed
+  before the server ends it, after a worker restart as well.
+- Set the clock back while a session is in use, in the same worker and before the next
+  one starts. The session must be renewed before the server ends it. Credentials which
+  the proxy refuses after they have served are replaced once, never twice in a row.
+- Lose a permission or the control of the proxy during a change of location. The
+  protection must resume at the location asked for.
 - Switch accounts or restart the worker with a popup open. Old account commands
-  must leave the new account untouched. A rejected sign-out requires another
-  explicit click. A failed location write must preserve the previous mode and target.
+  must leave the new account untouched. A command refused with the view of a stopped
+  worker is sent once more to the same account, then announced. A failed location write must preserve the previous mode and target.
 - Refuse a device-list refresh or local identity cleanup. Verify that a retry
   refreshes the correct account and does not repeat a successful device deletion.
 - Simulate delayed storage reads, unavailable consent and a refused history
@@ -353,6 +440,17 @@ message appears after 1.5 seconds. A failed initial read or a ten-second timeout
 offers a retry without showing the sign-in form. The first eligible account state
 triggers one refresh even after a failed initial read. The popup fetches language
 catalogs concurrently and can render a changed account while translations load.
+
+A command of the user which another change interrupts is never dropped in silence. The
+main banner, or the dialog the command came from, says so until the state holds what was
+asked, the account changes or a new command answers it (`src/ui/popup/abandoned-command.ts`).
+A connection given up for a disconnection is not announced. A location given up for one
+is: the previous location is kept. `popup-abandoned-command.test.ts` runs these cases
+against the real controller.
+
+A control which leaves the page with its state hands the keyboard focus to what replaces
+it: the button of the recovery panel, or the status. The main button never takes it, so
+that pressing the same key again cannot disconnect.
 
 Replay these Chromium suites after changing the popup or assistance page.
 
@@ -421,6 +519,16 @@ they reach a tunnel.
 
 The suites which stop the worker note its stop when the browser reports it. Reading the
 latest state of the worker afterwards misses a stop which a page undid a moment later.
+
+## Interrupted stops
+
+`tests/common/interrupted-stop.test.ts` interrupts a disconnection and an account closure
+at each local step, then starts another worker over what the first one left: the VPN must
+stay off, and the account closed when that was asked for. It also refuses each step once,
+which must not be noticed, and for good, which must be reported. A connection, or another
+account, must withdraw the order first. The adapter and storage suites cover the calls
+which never answer. To exercise it by hand, disconnect and end the browser process within
+the same instant, then start it again. No native suite covers this path.
 
 ## Account refresh at worker start
 

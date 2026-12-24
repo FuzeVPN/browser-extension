@@ -7,6 +7,7 @@ import ts from "typescript";
 import { ApiError } from "../../src/core/api/client";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import { NOW, authenticatedState, createHarness } from "./helpers";
+import { deferred, openAuditPopup, signedIn } from "./popup-communication-fixture";
 
 interface Subject {
   renderVerification(next: AppSnapshot): void;
@@ -61,9 +62,19 @@ async function workerInCooldown() {
 
 /** The verification panel of a popup opened at the given time. */
 function openPopup(clock: { now: number }) {
+  const heard: string[] = [];
   const elements = {
     verificationPanel: { classList: { toggle: vi.fn() } },
     verificationStatus: { textContent: "" },
+    // Each text written in the region which a screen reader follows.
+    verificationAnnouncement: {
+      get textContent() {
+        return heard.at(-1) ?? "";
+      },
+      set textContent(text: string) {
+        heard.push(text);
+      },
+    },
     resendButton: { disabled: false, setAttribute: vi.fn() },
   };
   const context = {
@@ -94,6 +105,7 @@ function openPopup(clock: { now: number }) {
       return key === "errorVerificationCooldown" ? Number(seconds) : 0;
     },
     resendDisabled: () => elements.resendButton.disabled,
+    heard,
   };
 }
 
@@ -220,4 +232,93 @@ it("OK PU4 Le délai de renvoi s’écoule en une minute malgré un recul de l�
   expect(shifted, "À durée égale, les deux fenêtres doivent suivre le décompte témoin").toEqual(
     ordinary,
   );
+});
+
+it("OK IFC1 a screen reader hears the wait when it starts and when it ends, not each second", async () => {
+  const h = await workerInCooldown();
+  const popup = openPopup(h.clock);
+  popup.render(h.controller.getSnapshot());
+  const start = `errorVerificationCooldown:${String(COOLDOWN_SECONDS)}`;
+  for (let second = 1; second < COOLDOWN_SECONDS; second += 1) {
+    h.advanceBy(1000);
+    popup.render(h.controller.getSnapshot());
+    expect(popup.remainingSeconds()).toBe(COOLDOWN_SECONDS - second);
+  }
+  expect(popup.heard).toEqual([start]);
+  h.advanceBy(1000);
+  popup.render(h.controller.getSnapshot());
+  popup.render(h.controller.getSnapshot());
+  expect(popup.remainingSeconds()).toBe(0);
+  expect(popup.resendDisabled()).toBe(false);
+  // What can be done again is named as its button is.
+  expect(popup.heard).toEqual([start, "resendVerification"]);
+
+  // The visible count is outside the region which is read out.
+  const page = readFileSync(new URL("../../src/ui/popup/popup.html", import.meta.url), "utf8");
+  const tag = (id: string) => new RegExp(`<p[^>]*id="${id}"[^>]*>`).exec(page)?.[0];
+  expect(tag("verificationStatus")).not.toMatch(/role=|aria-live=/);
+  expect(tag("verificationAnnouncement")).toContain('role="status"');
+  expect(tag("verificationAnnouncement")).toContain("sr-only");
+});
+
+describe("the wait told to a screen reader when the texts of the popup are replaced", () => {
+  function openWaiting() {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    const p = openAuditPopup();
+    const heard: string[] = [];
+    Object.defineProperty(p.elements.verificationAnnouncement, "textContent", {
+      get: () => heard.at(-1) ?? "",
+      set: (text: string) => heard.push(text),
+    });
+    const catalog = deferred<unknown>();
+    let shown = "en";
+    p.subject.message = (key, substitutions = []) => [shown, key, ...substitutions].join(":");
+    Object.assign(p.subject, {
+      translator: { forLanguage: () => catalog.promise },
+      localizeDocument: () => {
+        shown = p.subject.snapshot!.effectiveLanguage;
+      },
+    });
+    const render = (revision: number, seconds: number, effectiveLanguage: "en" | "fr") =>
+      p.subject.render(
+        {
+          ...signedIn(revision),
+          error: "verification_email_cooldown",
+          retryAfterSeconds: seconds,
+          verificationCooldownId: 1,
+          effectiveLanguage,
+        } satisfies AppSnapshot,
+        true,
+      );
+    return { ...p, heard, catalog, render, pass: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  }
+  const visible = (p: ReturnType<typeof openWaiting>) => p.elements.verificationStatus!.textContent;
+
+  it("is told again, once, in the language which is chosen meanwhile", async () => {
+    const p = openWaiting();
+    p.render(1, 60, "en");
+    await p.pass(5_000);
+    expect(p.heard).toEqual(["en:errorVerificationCooldown:60"]);
+    p.render(2, 55, "fr");
+    p.catalog.resolve(p.subject.translate);
+    await p.pass(0);
+    expect(visible(p)).toBe("fr:errorVerificationCooldown:55");
+    expect(p.heard.slice(1)).toEqual(["fr:errorVerificationCooldown:55"]);
+    await p.pass(54_000);
+    expect(visible(p)).toBe("fr:errorVerificationCooldown:1");
+    expect(p.heard).toHaveLength(2);
+    await p.pass(1_000);
+    expect(p.heard.slice(2)).toEqual(["fr:resendVerification"]);
+  });
+
+  it("is not told again when the texts of the same language arrive", async () => {
+    const p = openWaiting();
+    Object.assign(p.subject, { loadedLocale: null });
+    p.render(1, 60, "en");
+    await p.pass(1_000);
+    p.catalog.resolve(p.subject.translate);
+    await p.pass(0);
+    expect(visible(p)).toBe("en:errorVerificationCooldown:59");
+    expect(p.heard).toEqual(["en:errorVerificationCooldown:60"]);
+  });
 });

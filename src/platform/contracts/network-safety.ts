@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { NativeTimeoutError } from "../../core/shared/read-deadline";
 import type { SecurityStatus } from "../../core/shared/security";
 import type { SiteExclusion } from "../../core/shared/site-exclusions";
 
@@ -8,6 +9,28 @@ export class SafetyError extends Error {
     super(code);
     this.name = "SafetyError";
   }
+}
+
+/** What stopped a guard. A browser which does not answer in time has refused nothing. */
+export function guardFailure(
+  error: unknown,
+  code: SafetyError["code"] = "traffic_guard_failed",
+): Error {
+  return error instanceof NativeTimeoutError ? error : new SafetyError(code);
+}
+
+/** Refuses an inspected guard which is not in place, or which could not be read. */
+export function assertGuarded(status: SecurityStatus, webRtcRequired = false): void {
+  if (!status.filterActive)
+    throw status.filterUnread ? new NativeTimeoutError() : new SafetyError("traffic_guard_failed");
+  if (webRtcRequired) assertWebRtcProtected(status);
+}
+
+export function assertWebRtcProtected(status: SecurityStatus): void {
+  if (!status.webRtcProtected)
+    throw status.webRtcUnread
+      ? new NativeTimeoutError()
+      : new SafetyError("webrtc_control_unavailable");
 }
 
 /**

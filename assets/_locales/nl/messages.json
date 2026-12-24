@@ -18,7 +18,7 @@
     "message": "FuzeVPN — Beschermd in deze browser"
   },
   "actionReconnecting": {
-    "message": "FuzeVPN — Opnieuw verbinden"
+    "message": "FuzeVPN — Verbinding wordt hersteld"
   },
   "actionDisconnecting": {
     "message": "FuzeVPN — Verbinding verbreken…"
@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Locatie wijzigen…"
   },
+  "applyingChange": {
+    "message": "Wijziging toepassen…"
+  },
   "statusProtected": {
     "message": "Beschermd in deze browser"
   },
@@ -105,10 +108,10 @@
     "message": "Abonnement"
   },
   "refreshSubscription": {
-    "message": "Abonnement vernieuwen"
+    "message": "Abonnementsstatus vernieuwen"
   },
   "refreshingSubscription": {
-    "message": "Abonnement vernieuwen…"
+    "message": "Abonnementsstatus vernieuwen…"
   },
   "subscriptionActive": {
     "message": "Actief"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Deze actie is niet meer beschikbaar. Probeer het opnieuw."
   },
+  "commandInterrupted": {
+    "message": "Een andere wijziging heeft deze actie onderbroken. Probeer opnieuw."
+  },
+  "previousLocationKept": {
+    "message": "De locatie is niet gewijzigd. De vorige locatie blijft behouden."
+  },
   "error_invalid_location": {
     "message": "Deze locatie is niet beschikbaar. Kies een andere."
   },
@@ -285,7 +294,7 @@
     "message": "FuzeVPN — Surfen geblokkeerd"
   },
   "statusBlockedRetry": {
-    "message": "Browsen gepauzeerd — opnieuw verbinden"
+    "message": "Browsen gepauzeerd — verbinding wordt hersteld"
   },
   "statusBlockedAction": {
     "message": "Browsen gepauzeerd — controleer de verbinding"
@@ -294,7 +303,10 @@
     "message": "Bescherming niet beschikbaar — browsen niet geblokkeerd"
   },
   "recoveryHelp": {
-    "message": "Probeer opnieuw om de bescherming te hervatten. Verbreken laat je browsen zonder FuzeVPN."
+    "message": "Probeer opnieuw om de bescherming te hervatten. Verbinding verbreken laat je browsen zonder FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Meld je opnieuw aan bij je account om de bescherming te hervatten. Verbinding verbreken laat je browsen zonder FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Een andere extensie beheert de verbinding van de browser al"
@@ -567,7 +579,13 @@
     "message": "Apparaatlimiet niet beschikbaar"
   },
   "error_proxy_creation_uncertain": {
-    "message": "De server heeft het maken van de nieuwe verbinding niet bevestigd. Automatisch opnieuw verbinden is gepauzeerd."
+    "message": "De server heeft de nieuwe verbinding niet bevestigd. Kies ‘Opnieuw proberen’ om het nog eens te proberen."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "De server heeft de nieuwe verbinding niet bevestigd. FuzeVPN probeert het automatisch opnieuw."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Je huidige verbinding beschermt deze browser nog steeds. De server heeft de vernieuwing van de verbinding nog niet bevestigd."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Je opgeslagen website-uitzonderingen zijn gewist omdat ze niet konden worden gelezen. Voeg de websites die je wilt uitsluiten opnieuw toe."
@@ -761,6 +779,9 @@
   "error_host_permissions_required": {
     "message": "Open in Firefox about:addons → FuzeVPN → Toestemmingen en sta toegang tot alle websites toe. Probeer het daarna opnieuw."
   },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN heeft toegang tot alle websites nodig. Klik met de rechtermuisknop op het pictogram in de werkbalk van de browser, sta toegang tot alle websites toe en probeer het daarna opnieuw."
+  },
   "cancelAction": {
     "message": "Annuleren"
   },
@@ -921,7 +942,7 @@
     "message": "Lokaal verwijderen en gedownloade bestanden"
   },
   "privacyNoticeDelete": {
-    "message": "Wis in Diagnostiek de technische geschiedenis of verwijder een afzonderlijk lokaal rapport. De geschiedenis wissen verwijdert geen bestaande rapportkopieën. Lokaal annuleren of verwijderen kan gegevens die de dienst al heeft ontvangen niet terughalen, ook niet als een upload vóór de annulering is aangekomen. Gedownloade exports zijn afzonderlijke bestanden die u zelf moet verwijderen."
+    "message": "Wis in Diagnose de technische geschiedenis of verwijder een afzonderlijk lokaal rapport. De geschiedenis wissen verwijdert geen bestaande rapportkopieën. Lokaal annuleren of verwijderen kan gegevens die de dienst al heeft ontvangen niet terughalen, ook niet als een upload vóór de annulering is aangekomen. Gedownloade exports zijn afzonderlijke bestanden die u zelf moet verwijderen."
   },
   "privacyNoticeServerTitle": {
     "message": "Bewaring op de server en verzoeken"
@@ -936,7 +957,7 @@
     "message": "Een diagnostisch rapport versturen verzendt op zichzelf geen ondersteuningsbericht vanuit de extensie. Gebruik het onderstaande contactkanaal van FuzeVPN om een probleem toe te lichten of om verwijdering van een ontvangen rapport te vragen. Als u een geëxporteerd bestand via een ander kanaal wilt delen, controleer dan eerst de inhoud."
   },
   "privacyNoticeManage": {
-    "message": "Diagnostiek openen"
+    "message": "Diagnose openen"
   },
   "privacyNoticeLinksTitle": {
     "message": "Dienstbeleid en contact"

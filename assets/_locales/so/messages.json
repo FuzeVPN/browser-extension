@@ -66,10 +66,13 @@
     "message": "Go'an"
   },
   "statusConnecting": {
-    "message": "Waa la xidhayaa…"
+    "message": "Waa la isku xidhayaa…"
   },
   "statusChanging": {
     "message": "Goobta waa la beddelayaa…"
+  },
+  "applyingChange": {
+    "message": "Isbeddelka waa la dhaqan gelinayaa…"
   },
   "statusProtected": {
     "message": "Ilaalsan biraawsarkan"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Hawlgalkan hadda lama heli karo. Isku day mar kale."
   },
+  "commandInterrupted": {
+    "message": "Isbeddel kale ayaa hakiyay ficilkan. Isku day mar kale."
+  },
+  "previousLocationKept": {
+    "message": "Goobta lama beddelin. Goobtii hore ayaa sii jirta."
+  },
   "error_invalid_location": {
     "message": "Goobtan lama heli karo. Dooro mid kale."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Isku day mar kale si ilaalintu u sii socoto. Ka goynta waxay kuu oggolaanaysaa inaad baadho adigoon FuzeVPN isticmaalin."
+  },
+  "sessionRefusedHelp": {
+    "message": "Mar kale gal akoonkaaga si ilaalintu u sii socoto. Ka goynta waxay kuu oggolaanaysaa inaad baadho adigoon FuzeVPN isticmaalin."
   },
   "proxyConflictTitle": {
     "message": "Kordhin kale ayaa hore u maamusha xiriirka biraawsarka"
@@ -567,7 +579,13 @@
     "message": "Xadka qalabka lama heli karo"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Seerfarku ma xaqiijin abuurista xidhiidhka cusub. Dib u xidhista tooska ah waa la hakiyay."
+    "message": "Seerfarku ma xaqiijin xidhiidhka cusub. Dooro “Isku day mar kale” si aad mar kale isku daydo."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Seerfarku ma xaqiijin xidhiidhka cusub. FuzeVPN si toos ah ayuu mar kale isku dayi doonaa."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Xidhiidhkaaga hadda weli wuu ilaalinayaa biraawsarkan. Seerfarku ma xaqiijin cusboonaysiintiisa."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Ka-reebisyadaada bogagga ee la kaydiyay dib ayaa loo dejiyay kadib markii aan la akhriyi karin. Mar kale ku dar bogagga aad rabto inaad reebto."
@@ -609,7 +627,7 @@
     "message": "Si toos ah u dir warbixinnada khaladaadka muhiimka ah"
   },
   "diagnosticsAutoHelp": {
-    "message": "Si caadi ah waa dansan yahay. Daariddiisu waxay u diraysaa warbixinno farsamo oo fudud akoonkan, iyadoo aan la lahayn taariikhda baadhista. Halkan ka dami si aad u joojiso dirista tooska ah oo aad meesha uga saarto warbixinnada tooska ah ee sugaya."
+    "message": "Si caadi ah waa dansan yahay. Daariddiisu waxay dirtaa warbixinno farsamo oo fudud oo la xidhiidha akoonkan, iyadoo aan la lahayn taariikhda baadhista. Halkan ka dami si aad u joojiso dirista tooska ah oo aad meesha uga saarto warbixinnada tooska ah ee sugaya."
   },
   "diagnosticsHistoryHelp": {
     "message": "Taariikhda farsamadu waxay ku jirtaa qalabkan: ilaa 200 dhacdo diiwaan kasta muddo 10 daqiiqo ah, xitaa marka dirista tooska ahi dansan tahay. Kuma jirto taariikhda baadhista, waxaana lagu tirtiraa gacan, marka biraawsarka la xidho ama marka akoonku isbeddelo."
@@ -624,7 +642,7 @@
     "message": "Gal si aad u daarto dirista. Weli waad arki kartaa oo dhoofin kartaa warbixin akoon la'aan."
   },
   "diagnosticsRun": {
-    "message": "Samee baadhista"
+    "message": "Samee baadhista cilladaha"
   },
   "diagnosticsClearHistory": {
     "message": "Tirtir taariikhda maxalliga ah"
@@ -666,10 +684,10 @@
     "message": "Warbixinnada maxalliga ahi waxay dhacaan 24 saacadood kadib. Halkan ka tirtiriddu ma tirtirto warbixin uu adeeggu horay u helay. Eeg ogeysiiska wixii ku saabsan kaydinta seerfarka iyo codsiyada tirtirista."
   },
   "diagnosticsConsent": {
-    "message": "U dir warbixintan baadhista FuzeVPN"
+    "message": "FuzeVPN u dir warbixintan baadhista cilladaha"
   },
   "diagnosticsDataCollectionRequired": {
-    "message": "Firefox waa inuu oggolaadaa ururinta xogta farsamada si loo diro baadhista. Isku day mar kale oo bixi oggolaanshahan."
+    "message": "Firefox waa inuu oggolaadaa ururinta xogta farsamada si loo diro warbixinta baadhista cilladaha. Isku day mar kale oo bixi oggolaanshahan."
   },
   "diagnosticsSendHelp": {
     "message": "Diristu waa ikhtiyaari. Marka la oggolaado, waxay isku dayi kartaa ilaa 24 saacadood iyadoo la adeegsanayo fadhi sax ah oo isla akoonka ah. Waad joojin kartaa isku dayada dambe. Joojinta goor dambe ma dammaanad qaado in seerfarku uusan horay u helin warbixinta."
@@ -693,7 +711,7 @@
     "message": "Waxa ku jira warbixinta lama heli karo. Dhoofi warbixinta maxalliga ah haddii la heli karo oo la xidhiidh taageerada."
   },
   "diagnosticsFailure": {
-    "message": "Ficilka baadhista lama dhammaystiri karin. VPN-kaagu isma beddelin."
+    "message": "Ficilka baadhista cilladaha lama dhammaystiri karin. VPN-kaagu isma beddelin."
   },
   "diagnosticsChecks": {
     "message": "Hubinnada"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Firefox gudihiisa, fur about:addons → FuzeVPN → Oggolaanshaha (Permissions) oo oggolow gelitaanka dhammaan bogagga internetka, kadibna isku day mar kale."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN wuxuu u baahan yahay gelitaanka dhammaan bogagga internetka. Badhanka midig ee mouse-ka ku guji astaantiisa ku taal bar-aaladeedka biraawsarka, oggolow gelitaanka dhammaan bogagga internetka, kadibna isku day mar kale."
   },
   "cancelAction": {
     "message": "Jooji"
@@ -876,7 +897,7 @@
     "message": "Asturnaanta kordhinta FuzeVPN"
   },
   "privacyNoticeIntro": {
-    "message": "Ogeysiiskan wuxuu sharxayaa xogta ay kordhintani isticmaasho. Wuxuu dhammaystirayaa siyaasadda asturnaanta guud ee FuzeVPN, oo hoos looga xidhay. Dirista ikhtiyaariga ah ee baadhistu way ka duwan tahay xogta loo baahan yahay si loo galo loona isticmaalo VPN-ka."
+    "message": "Ogeysiiskan wuxuu sharxayaa xogta ay kordhintani isticmaasho. Wuxuu dhammaystirayaa siyaasadda asturnaanta guud ee FuzeVPN, oo hoos looga xidhay. Dirista ikhtiyaariga ah ee baadhista cilladuhu way ka duwan tahay xogta loo baahan yahay si loo galo loona isticmaalo VPN-ka."
   },
   "privacyNoticeUpdated": {
     "message": "Ogeysiiska waxaa la cusboonaysiiyay 12 Nofembar 2026"
@@ -891,16 +912,16 @@
     "message": "Xogta lagu kaydiyay biraawsarkaaga"
   },
   "privacyNoticeLocal": {
-    "message": "Kaydka biraawsarku wuxuu hayaa fadhigaaga, faahfaahinta akoonka, dookhyada, ka-reebisyada bogagga iyo aqoonsiga qalabka. IP-ga ka bixitaanka VPN ee ugu dambeeyay ee goob kasta laga cabbiray waxaa la hayaa ilaa 30 maalmood, si loo muujiyo isla marka aad dib u xidhanto. Diiwaannada farsamada waxaa lagu hayaa qalabka ilaa 10 daqiiqo, xitaa marka warbixinta tooska ahi dansan tahay. Qabyo-qoraallada baadhista iyo warbixinnada safka ku jira waxay ku dhacaan qalabka 24 saacadood kadib; nadiifintu waxay dhacdaa marka kordhintu shaqayn karto."
+    "message": "Kaydka biraawsarku wuxuu hayaa fadhigaaga, faahfaahinta akoonka, dookhyada, ka-reebisyada bogagga iyo aqoonsiga qalabka. IP-ga ka bixitaanka VPN ee ugu dambeeyay ee goob kasta laga cabbiray waxaa la hayaa ilaa 30 maalmood, si loo muujiyo isla marka aad dib u xidhanto. Diiwaannada farsamada waxaa lagu hayaa qalabka ilaa 10 daqiiqo, xitaa marka warbixinta tooska ahi dansan tahay. Qabyo-qoraallada baadhista cilladaha iyo warbixinnada safka ku jira waxay ku dhacaan qalabka 24 saacadood kadib; nadiifintu waxay dhacdaa marka kordhintu shaqayn karto."
   },
   "privacyNoticeIpTitle": {
     "message": "Hubinta IP-ga dadweynaha iyo dhinacyo saddexaad"
   },
   "privacyNoticeIp": {
-    "message": "Muujinta IP-ga iyo baadhista shabakaddu waxay la xidhiidhaan api.ipify.org. Muujinta IP-ga waxay isticmaali kartaa ipv4.icanhazip.com beddel ahaan. Bixiyuhu wuxuu helaa IP-ga xidhiidhka iyo metadata-da caadiga ah ee codsiga: IP-gaaga dadweynaha qaabka tooska ah, ama IP-ga ka bixitaanka VPN marka proxy la mariyo. Codsiyadani kuma daraan cookies ama referrer, mana diraan token akoon ama taariikhda baadhista."
+    "message": "Muujinta IP-ga iyo baadhista cilladaha shabakaddu waxay la xidhiidhaan api.ipify.org. Muujinta IP-ga waxay isticmaali kartaa ipv4.icanhazip.com beddel ahaan. Bixiyuhu wuxuu helaa IP-ga xidhiidhka iyo metadata-da caadiga ah ee codsiga: IP-gaaga dadweynaha qaabka tooska ah, ama IP-ga ka bixitaanka VPN marka proxy la mariyo. Codsiyadani kuma daraan cookies ama referrer, mana diraan token akoon ama taariikhda baadhista."
   },
   "privacyNoticeReportsTitle": {
-    "message": "Waxa ku jira warbixinnada baadhista"
+    "message": "Waxa ku jira warbixinnada baadhista cilladaha"
   },
   "privacyNoticeReports": {
     "message": "Warbixinnadu waxay ku dari karaan aqoonsi warbixineed oo aan kala sooc lahayn, shaambadaha waqtiga, noocyada kordhinta iyo biraawsarka, qoyska iyo naqshadda nidaamka hawlgalka, xaaladaha xidhiidhka iyo ilaalinta, koodhadhka khaladka, tirinnada, muddooyinka iyo natiijooyinka hubinta. Warbixinnada dhammaystiran waxay ku dari karaan dhacdooyin farsamo oo dhawaan dhacay. JSON-koodu kama koobna furayaasha sirta ah, tokens-ka xaqiijinta, ciwaannada iimaylka, ciwaannada IP, URL-yada la booqday iyo domain-yada la reebay. Waad baadhi kartaa oo dhoofin kartaa warbixin dhammaystiran ka hor intaadan dirin."
@@ -915,7 +936,7 @@
     "message": "Dirista ikhtiyaariga ah iyo ka noqoshada"
   },
   "privacyNoticeChoice": {
-    "message": "Dirista tooska ahi si caadi ah waa dansan tahay. Daariddeedu waxay oggolaataa warbixinno khalad oo fudud oo loogu talagalay akoonkaas. Dirista gacanta ee warbixinta dhammaystiran waxay u baahan tahay sanduuqa calaamadaynta dirista. Firefox sidoo kale wuxuu u baahan yahay oggolaanshihiisa ikhtiyaariga ah ee xogta farsamada. Dami dirista tooska ah si aad u joojiso oo aad meesha uga saarto warbixinnada tooska ah ee sugaya; si gaar ah u jooji diris kasta oo sugaysa. Diidmada dirista baadhistu kama hor istaagto isticmaalka VPN-ka."
+    "message": "Dirista tooska ahi si caadi ah waa dansan tahay. Daariddeedu waxay oggolaataa warbixinno khalad oo fudud oo loogu talagalay akoonkaas. Dirista gacanta ee warbixinta dhammaystiran waxay u baahan tahay sanduuqa calaamadaynta dirista. Firefox sidoo kale wuxuu u baahan yahay oggolaanshihiisa ikhtiyaariga ah ee xogta farsamada. Dami dirista tooska ah si aad u joojiso oo aad meesha uga saarto warbixinnada tooska ah ee sugaya; si gaar ah u jooji diris kasta oo sugaysa. Diidmada dirista baadhista cilladuhu kama hor istaagto isticmaalka VPN-ka."
   },
   "privacyNoticeDeleteTitle": {
     "message": "Tirtiridda maxalliga ah iyo faylasha la soo dejiyay"
@@ -930,10 +951,10 @@
     "message": "Kordhintani ma maamusho mana xaqiijiso kaydinta seerfarka ama tirtirista dhinaca seerfarka. Muddada kaydinta ee FuzeVPN dabaqo iyo codsiyada ku saabsan warbixinnada horay loo diray, eeg siyaasadda asturnaanta guud ama la xidhiidh FuzeVPN. Ogeysiiskani ma dammaanad qaadayo muddo go'an oo kaydinta seerfarka ah."
   },
   "privacyNoticeSupportTitle": {
-    "message": "Baadhista iyo taageeradu way kala duwan yihiin"
+    "message": "Baadhista cilladaha iyo taageeradu way kala duwan yihiin"
   },
   "privacyNoticeSupport": {
-    "message": "Dirista warbixinta baadhistu iyada laftigeedu uma dirto fariin taageero kordhinta. Si aad u sharaxdo dhibaato ama u codsato tirtirista warbixin la helay, isticmaal habka la xidhiidhka FuzeVPN ee hoose. Haddii aad doorato inaad fayl la dhoofiyay ku wadaagto hab kale, marka hore hubi waxa ku jira."
+    "message": "Dirista warbixinta baadhista cilladuhu iyada laftigeedu kama dirto fariin taageero kordhinta. Si aad u sharaxdo dhibaato ama u codsato tirtirista warbixin la helay, isticmaal habka la xidhiidhka FuzeVPN ee hoose. Haddii aad doorato inaad fayl la dhoofiyay ku wadaagto hab kale, marka hore hubi waxa ku jira."
   },
   "privacyNoticeManage": {
     "message": "Fur Baadhista cilladaha"

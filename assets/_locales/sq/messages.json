@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Duke ndryshuar vendndodhjen…"
   },
+  "applyingChange": {
+    "message": "Duke zbatuar ndryshimin…"
+  },
   "statusProtected": {
     "message": "I mbrojtur në këtë shfletues"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Ky veprim nuk është më i disponueshëm. Provoni përsëri."
   },
+  "commandInterrupted": {
+    "message": "Një ndryshim tjetër e ndërpreu këtë veprim. Provoni përsëri."
+  },
+  "previousLocationKept": {
+    "message": "Vendndodhja nuk u ndryshua. Mbetet vendndodhja e mëparshme."
+  },
   "error_invalid_location": {
     "message": "Kjo vendndodhje nuk është e disponueshme. Zgjidhni një tjetër."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Provoni përsëri për të rifilluar mbrojtjen. «Shkëput» ju lejon të shfletoni pa FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Hyni përsëri në llogarinë tuaj për të rifilluar mbrojtjen. «Shkëput» ju lejon të shfletoni pa FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Një shtesë tjetër po e menaxhon tashmë lidhjen e shfletuesit"
@@ -447,7 +459,7 @@
     "message": "Sajtet e përjashtuara"
   },
   "siteExclusionsHelp": {
-    "message": "Këta sajte përdorin lidhjen tuaj pa FuzeVPN, edhe nëse VPN-ja bie."
+    "message": "Këto sajte përdorin lidhjen tuaj pa FuzeVPN, edhe nëse VPN-ja bie."
   },
   "siteExclusionsEnabled": {
     "message": "Aktivizo përjashtimet"
@@ -567,7 +579,13 @@
     "message": "Kufiri i pajisjeve i padisponueshëm"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Serveri nuk konfirmoi krijimin e lidhjes së re. Rilidhja automatike është pezulluar."
+    "message": "Serveri nuk e konfirmoi lidhjen e re. Zgjidhni «Provo përsëri» për ta provuar sërish."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Serveri nuk e konfirmoi lidhjen e re. FuzeVPN do të provojë përsëri automatikisht."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Lidhja juaj aktuale ende e mbron këtë shfletues. Serveri nuk e ka konfirmuar rinovimin e saj."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Përjashtimet e ruajtura të sajteve u rivendosën, sepse nuk mund të lexoheshin. Shtoni përsëri sajtet që doni të përjashtoni."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Në Firefox, hapni about:addons → FuzeVPN → Leje dhe lejoni qasjen në të gjitha sajtet, pastaj provoni përsëri."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN ka nevojë për qasje në të gjitha sajtet. Klikoni me të djathtën mbi ikonën e tij në shiritin e veglave të shfletuesit, lejoni qasjen në të gjitha sajtet, pastaj provoni përsëri."
   },
   "cancelAction": {
     "message": "Anulo"

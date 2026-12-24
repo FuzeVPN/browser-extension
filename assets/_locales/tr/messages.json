@@ -30,7 +30,7 @@
     "message": "Tarayıcı koruması"
   },
   "loginTitle": {
-    "message": "FuzeVPN'a hoş geldiniz"
+    "message": "FuzeVPN'e hoş geldiniz"
   },
   "loginSubtitle": {
     "message": "Bu tarayıcıdaki gezinmenizi korumak için oturum açın."
@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Konum değiştiriliyor…"
   },
+  "applyingChange": {
+    "message": "Değişiklik uygulanıyor…"
+  },
   "statusProtected": {
     "message": "Bu tarayıcıda korunuyor"
   },
@@ -105,10 +108,10 @@
     "message": "Abonelik"
   },
   "refreshSubscription": {
-    "message": "Aboneliği yenile"
+    "message": "Abonelik durumunu yenile"
   },
   "refreshingSubscription": {
-    "message": "Abonelik yenileniyor…"
+    "message": "Abonelik durumu yenileniyor…"
   },
   "subscriptionActive": {
     "message": "Aktif"
@@ -120,7 +123,7 @@
     "message": "Süresi $1 tarihinde doluyor"
   },
   "noExpiry": {
-    "message": "Son kullanma tarihi yok"
+    "message": "Bitiş tarihi yok"
   },
   "browserOnlyNotice": {
     "message": "Yalnızca bu tarayıcı. Diğer uygulamalar ve tarayıcılar kapsam dışındadır."
@@ -168,7 +171,7 @@
     "message": "Tarayıcı proxy'si"
   },
   "profile_wireguard": {
-    "message": "Tel Koruma"
+    "message": "WireGuard"
   },
   "profile_openvpn": {
     "message": "OpenVPN"
@@ -239,8 +242,14 @@
   "error_not_found": {
     "message": "Bu işlem artık kullanılamıyor. Yeniden deneyin."
   },
+  "commandInterrupted": {
+    "message": "Başka bir değişiklik bu işlemi kesintiye uğrattı. Tekrar deneyin."
+  },
+  "previousLocationKept": {
+    "message": "Konum değiştirilmedi. Önceki konum geçerli olmaya devam ediyor."
+  },
   "error_invalid_location": {
-    "message": "Bu konum kullanılamıyor. Başka bir tane seç."
+    "message": "Bu konum kullanılamıyor. Başka bir konum seçin."
   },
   "error_rate_limited": {
     "message": "Çok fazla deneme. Bir süre bekleyip tekrar deneyin."
@@ -296,6 +305,9 @@
   "recoveryHelp": {
     "message": "Korumayı sürdürmeyi yeniden deneyin. Bağlantıyı Kes, FuzeVPN olmadan göz atmanıza olanak tanır."
   },
+  "sessionRefusedHelp": {
+    "message": "Korumayı sürdürmek için hesabınızda tekrar oturum açın. “Bağlantıyı kes”, FuzeVPN olmadan göz atmanıza olanak tanır."
+  },
   "proxyConflictTitle": {
     "message": "Tarayıcının bağlantısını zaten başka bir uzantı yönetiyor"
   },
@@ -327,7 +339,7 @@
     "message": "Kapatma anahtarı"
   },
   "killSwitchHelp": {
-    "message": "VPN bağlantısı kesilirse yeni web isteklerini engeller. Hariç tutulan sitelere VPN dışında da erişilebilir durumda kalır."
+    "message": "VPN bağlantısı kesilirse yeni web isteklerini engeller. Hariç tutulan siteler VPN dışında erişilebilir durumda kalır."
   },
   "webRtcProtection": {
     "message": "WebRTC koruması"
@@ -351,7 +363,7 @@
     "message": "WebRTC kısıtlaması etkin değil"
   },
   "localNetworkHelp": {
-    "message": "Koruma sırasında yerel IP adresleri ve ortak yerel adlar engellenir. Hariç tutulan bir alan adı yine de yerel ağa erişim sağlayabilir. Sistem IPv6 ayarları değişmedi."
+    "message": "Koruma sırasında yerel IP adresleri ve yaygın yerel adlar engellenir. Hariç tutulan bir alan adı yine de yerel ağa erişim sağlayabilir. Sistem IPv6 ayarları değişmedi."
   },
   "securityLimits": {
     "message": "Bu koruma hakkında"
@@ -360,7 +372,7 @@
     "message": "Yalnızca bu tarayıcı: mevcut bağlantılar ve tarayıcının ya da diğer uzantıların bazı dahili iletişimleri devam edebilir. Başka bir uzantı veya politika, FuzeVPN tepki vermeden önce proxy ayarlarını değiştirebilir. Uzantının devre dışı bırakılması korumayı kaldırır. Sistem çapında engelleme yok."
   },
   "error_traffic_guard_failed": {
-    "message": "Göz atma bloğu doğrulanamadı. Koruma garanti edilmez. Uzantı izinlerini kontrol edin."
+    "message": "Tarama engellemesi doğrulanamadı. Koruma garanti edilmez. Uzantı izinlerini kontrol edin."
   },
   "error_webrtc_control_unavailable": {
     "message": "WebRTC kısıtlaması uygulanamadı. Ayarlarınızı, diğer uzantılarınızı veya yönetici politikanızı kontrol edin."
@@ -402,7 +414,7 @@
     "message": "Otomatik"
   },
   "automaticLocationHelp": {
-    "message": "En son yanıt süresi veya son konumunuz."
+    "message": "Yakın zamandaki en iyi yanıt süresi veya son konumunuz."
   },
   "automaticLocationName": {
     "message": "Otomatik · $1"
@@ -432,10 +444,10 @@
     "message": "Yakın zamanda bağlandığınız konumlar burada görünecek."
   },
   "addFavorite": {
-    "message": "$1'i favorilere ekle"
+    "message": "Favorilere ekle: $1"
   },
   "removeFavorite": {
-    "message": "$1'i favorilerden kaldır"
+    "message": "Favorilerden kaldır: $1"
   },
   "unavailableFavoriteLocation": {
     "message": "Kullanılamayan favori konum $1"
@@ -480,7 +492,7 @@
     "message": "Yalnızca tam alan adı"
   },
   "siteExclusionRemove": {
-    "message": "$1'i kaldır"
+    "message": "Kaldır: $1"
   },
   "siteExclusionsDetails": {
     "message": "İstisnalar nasıl çalışır?"
@@ -492,7 +504,7 @@
     "message": "Değişiklikten sonra siteyi yeniden yükleyin. Mevcut bağlantılar önceki rotalarını koruyabilir."
   },
   "siteExclusionsWebRtc": {
-    "message": "WebRTC koruması, hariç tutulan siteler de dahil olmak üzere küresel bir ayar olmaya devam ediyor."
+    "message": "WebRTC koruması, hariç tutulan siteler de dahil olmak üzere genel bir ayar olmaya devam ediyor."
   },
   "siteExclusionsLocal": {
     "message": "Yalnızca bu tarayıcıda kaydedilir ve hesabınızdan çıkış yaptıktan sonra saklanır."
@@ -543,7 +555,7 @@
     "message": "Yerel oturum kapatma işlemi tamamlandı."
   },
   "logoutApiSession": {
-    "message": "Cari hesap oturumu"
+    "message": "Mevcut hesap oturumu"
   },
   "logoutProxySessions": {
     "message": "Bilinen VPN oturumları"
@@ -567,7 +579,13 @@
     "message": "Cihaz sınırı kullanılamıyor"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Sunucu yeni bağlantının oluşturulmasını onaylamadı. Otomatik yeniden bağlanma duraklatıldı."
+    "message": "Sunucu yeni bağlantının kurulduğunu onaylamadı. Tekrar denemek için “Yeniden dene” seçeneğini belirleyin."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Sunucu yeni bağlantının kurulduğunu onaylamadı. FuzeVPN otomatik olarak yeniden deneyecek."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Mevcut bağlantınız bu tarayıcıyı korumaya devam ediyor. Sunucu bağlantının yenilendiğini onaylamadı."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Kaydedilen site istisnalarınız okunamadığı için sıfırlandı. Hariç tutmak istediğiniz siteleri tekrar ekleyin."
@@ -594,7 +612,7 @@
     "message": "Destek"
   },
   "diagnosticsTitle": {
-    "message": "Teşhis"
+    "message": "Tanılama"
   },
   "diagnosticsIntro": {
     "message": "Korumanızı değiştirmeden FuzeVPN ve mevcut bağlantıyı kontrol edin."
@@ -615,7 +633,7 @@
     "message": "Teknik geçmiş yerel kalır: otomatik gönderim kapalıyken bile her günlükte son 10 dakikadan en fazla 200 olay tutulur. Tarama geçmişi içermez; elle, tarayıcı kapatıldığında veya hesap değiştiğinde temizlenir."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 yerel teknik etkinlik"
+    "message": "Yerel teknik olaylar ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Bağlantı günlüğünü dışa aktar"
@@ -696,7 +714,7 @@
     "message": "Tanılama eylemi tamamlanamadı. VPN'iniz değişmedi."
   },
   "diagnosticsChecks": {
-    "message": "Çekler"
+    "message": "Kontroller"
   },
   "diagnosticsCheckFallback": {
     "message": "Teknik kontrol: $1"
@@ -732,7 +750,7 @@
     "message": "Bu cihazda hazır"
   },
   "diagnosticsStatus_pending": {
-    "message": "Gönderilmeyi bekliyorum"
+    "message": "Gönderilmeyi bekliyor"
   },
   "diagnosticsStatus_sending": {
     "message": "Gönderiliyor…"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Firefox’ta about:addons → FuzeVPN → İzinler yolunu açın ve tüm sitelere erişime izin verin. Ardından yeniden deneyin."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN’in tüm sitelere erişmesi gerekiyor. Tarayıcı araç çubuğundaki simgesine sağ tıklayın, tüm sitelere erişime izin verin, ardından yeniden deneyin."
   },
   "cancelAction": {
     "message": "İptal"

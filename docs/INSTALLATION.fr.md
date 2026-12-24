@@ -1,4 +1,4 @@
-# Installer FuzeVPN 1.1.12 localement
+# Installer FuzeVPN 1.1.13 localement
 
 Depuis les sources, utiliser Node.js 24 et lancer `npm ci`, puis `npm run build`.
 Les [instructions de construction](../BUILDING.md) détaillent les prérequis.
@@ -7,9 +7,9 @@ Le dossier à charger doit contenir `manifest.json` à sa racine.
 
 | Navigateur | Dossier après compilation | Archive pour un essai local   |
 | ---------- | ------------------------- | ----------------------------- |
-| Chrome     | `dist/chrome`             | `fuzevpn-chrome-v1.1.12.zip`  |
-| Edge       | `dist/edge`               | `fuzevpn-edge-v1.1.12.zip`    |
-| Firefox    | `dist/firefox`            | `fuzevpn-firefox-v1.1.12.zip` |
+| Chrome     | `dist/chrome`             | `fuzevpn-chrome-v1.1.13.zip`  |
+| Edge       | `dist/edge`               | `fuzevpn-edge-v1.1.13.zip`    |
+| Firefox    | `dist/firefox`            | `fuzevpn-firefox-v1.1.13.zip` |
 
 Réserver le paquet `-store.zip` au dépôt sur Edge Add-ons. L’archive `-sources.zip`
 contient le projet à compiler. Les paquets locaux ne sont pas signés.
@@ -76,7 +76,7 @@ Dans PowerShell, comparer le SHA-256 du ZIP au premier champ du fichier
 `.sha256` fourni avec lui. Adapter le nom au navigateur choisi.
 
 ```powershell
-$zip = '.\releases\fuzevpn-firefox-v1.1.12.zip'
+$zip = '.\releases\fuzevpn-firefox-v1.1.13.zip'
 $attendu = ((Get-Content -Raw -LiteralPath ([IO.Path]::ChangeExtension($zip, '.sha256'))) -split '\s+')[0]
 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $attendu) {
     throw 'Le SHA-256 du paquet ne correspond pas au fichier fourni.'

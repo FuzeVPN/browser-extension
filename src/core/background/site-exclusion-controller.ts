@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
-import { boundedRead, withReadDeadline } from "../shared/read-deadline";
+import { boundedRead, NativeTimeoutError, withReadDeadline } from "../shared/read-deadline";
 import {
   effectiveExclusions,
   intersectExclusions,
@@ -18,6 +18,7 @@ import {
 } from "../storage/site-exclusion-storage";
 import { ProxyControlError, type ProxyService } from "./proxy-controller";
 import { SafetyError, type NetworkSafetyService } from "./network-safety";
+import { guardFailure } from "../../platform/contracts/network-safety";
 
 /** All methods run under the app controller's network mutation lock. */
 export class SiteExclusionController {
@@ -25,6 +26,10 @@ export class SiteExclusionController {
   private error = false;
   private unreadable = true;
   private reading: Promise<void> | null = null;
+  /** The policy which a rollback restored and storage refused: it may still hold the change. */
+  private unwritten: { record: SiteExclusionRecord; refusal: unknown } | null = null;
+  /** The last revision which an explicit stop withdrew. */
+  private withdrawn = 0;
 
   constructor(
     private readonly storage: SiteExclusionStorage | undefined,
@@ -50,9 +55,15 @@ export class SiteExclusionController {
 
   /**
    * One read at a time: a caller arriving during a read joins it. No read is then left
-   * to end, with what storage held when it began, after a caller has moved on.
+   * to end, with what storage held when it began, after a caller has moved on. Storage is
+   * not believed while it still holds a change which was withdrawn.
    */
   initialize(): Promise<void> {
+    if (this.unwritten?.record === this.record) {
+      // The caller may have emptied what the proxy and the guard apply meanwhile.
+      this.configure();
+      return Promise.resolve();
+    }
     this.reading ??= this.read().finally(() => {
       this.reading = null;
     });
@@ -64,6 +75,7 @@ export class SiteExclusionController {
       this.record = this.storage
         ? await boundedRead(this.storage.read())
         : emptySiteExclusionRecord();
+      this.raise();
       this.unreadable = false;
       this.error = false;
       this.configure();
@@ -276,11 +288,7 @@ export class SiteExclusionController {
     }
     if (!this.storage || !this.safety.configureExclusions || !this.safety.setExclusionGuard)
       throw new SafetyError("traffic_guard_failed");
-    const previous: SiteExclusionPolicy = {
-      ...structuredClone(this.record.applied),
-      // Preserve monotonic revisions when canceling a staged change.
-      revision: this.record.saved.revision,
-    };
+    const restored = withoutChange(this.record);
     try {
       // A poisoned target may never compile. Use an empty temporary policy and
       // a universal guard while the last committed preference is restored.
@@ -288,14 +296,10 @@ export class SiteExclusionController {
       const target = effectiveExclusions(this.record.saved);
       this.safety.configureExclusions([]);
       await this.confineForRelease([applied, target, intersectExclusions(applied, target)]);
-      const restored: SiteExclusionRecord = {
-        version: 1,
-        saved: previous,
-        applied: previous,
-        pending: false,
-        ...(this.record.recoveryNotice ? { recoveryNotice: this.record.recoveryNotice } : {}),
-      };
-      await this.storage.write(restored);
+      await this.storage.write(restored).catch((refusal: unknown) => {
+        this.unwritten = { record: restored, refusal };
+        throw refusal;
+      });
       this.record = restored;
       this.configure();
       await this.safety.setExclusionGuard(null);
@@ -307,6 +311,49 @@ export class SiteExclusionController {
       this.configure();
       throw error;
     }
+  }
+
+  /**
+   * After a rollback which only storage refused, for an explicit stop: this worker goes on
+   * with the last applied policy. The change stays in storage: the caller records its
+   * revision for withdrawStored(). False when something else was refused.
+   */
+  async settleUnwritten(refusal: unknown): Promise<boolean> {
+    if (!this.unwritten || this.unwritten.refusal !== refusal) return false;
+    // A connection may overtake the stop before it removes the other guards. It would find
+    // no change to finish, and nothing else lifts this one.
+    await this.safety.setExclusionGuard?.(null);
+    this.record = this.unwritten.record;
+    this.error = false;
+    this.configure();
+    return true;
+  }
+
+  /** The same in a later worker, which has just read that change again, or what preceded it. */
+  withdrawStored(revision: number): void {
+    this.withdrawn = revision;
+    if (this.record.pending && this.record.saved.revision <= revision) {
+      this.record = withoutChange(this.record, revision);
+      this.unwritten = { record: this.record, refusal: null };
+    }
+    this.raise();
+    this.configure();
+  }
+
+  /**
+   * A settled list never stays behind the withdrawn revision: the next change would take it,
+   * and be withdrawn in its turn. Storage is left alone: a reset still to be made for another
+   * account knows the list by its content.
+   */
+  private raise(): void {
+    if (!this.record.pending && this.record.saved.revision < this.withdrawn)
+      this.record = withoutChange(this.record, this.withdrawn);
+  }
+
+  /** Storage no longer holds the withdrawn change, or this throws. */
+  async writeSettled(): Promise<void> {
+    if (this.unwritten?.record === this.record) await this.storage?.write(this.record);
+    this.unwritten = null;
   }
 
   private async recoverCorruptRecord(): Promise<void> {
@@ -338,6 +385,9 @@ export class SiteExclusionController {
     try {
       await this.restrictTraffic([], accepted);
     } catch (error) {
+      // The browser accepted each change and does not say what is in place: nothing is
+      // routed any more, and a stop does not wait for an answer which may never come.
+      if (error instanceof NativeTimeoutError) return;
       if (!this.safety.setExclusionGuard) throw error;
       // A level which cannot be read is taken as a route of ours: nothing is assumed.
       const level = await this.proxy.getControlLevel().catch(() => null);
@@ -354,7 +404,8 @@ export class SiteExclusionController {
     }
   }
 
-  private configure(): void {
+  /** Gives the proxy and the guard the list again, for a caller which emptied theirs. */
+  configure(): void {
     const previous = effectiveExclusions(this.record.applied);
     const target = effectiveExclusions(this.record.saved);
     const allowed = this.unreadable
@@ -425,8 +476,28 @@ export class SiteExclusionController {
         await this.safety.block(true);
       }
     });
-    if (!(await this.proxy.isGuardedConfiguration().catch(() => false)))
-      failure ??= new SafetyError("traffic_guard_failed");
+    try {
+      if (!(await this.proxy.isGuardedConfiguration()))
+        failure ??= new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      failure ??= guardFailure(error);
+    }
     if (failure !== undefined) throw failure;
   }
+}
+
+/** The policy last applied, once the change which a journal holds is withdrawn. */
+function withoutChange(
+  journal: SiteExclusionRecord,
+  // Preserve monotonic revisions when canceling a staged change.
+  revision = journal.saved.revision,
+): SiteExclusionRecord {
+  const previous: SiteExclusionPolicy = { ...structuredClone(journal.applied), revision };
+  return {
+    version: 1,
+    saved: previous,
+    applied: previous,
+    pending: false,
+    ...(journal.recoveryNotice ? { recoveryNotice: journal.recoveryNotice } : {}),
+  };
 }

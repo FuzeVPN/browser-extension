@@ -2,27 +2,21 @@ import { installSyntheticWebAuth, assertSyntheticTokenRequest } from "./syntheti
 // SPDX-License-Identifier: MPL-2.0
 
 // Built extension worker and native browser APIs; all server data is synthetic.
-// Optional: CHROME_EXTENSION_DIR, PLAYWRIGHT_MODULE_PATH, CHROMIUM_EXECUTABLE,
+// Requires PLAYWRIGHT_MODULE_PATH. Optional: CHROME_EXTENSION_DIR, CHROMIUM_EXECUTABLE,
 // CAPACITY_INTEGRATION_OUTPUT. No production connection or credentials are used.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
+import { createChromiumProfile, nativeTool } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { assertNoApiRequests } from "../observations.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const playwright =
-  process.env.PLAYWRIGHT_MODULE_PATH ??
-  join(
-    homedir(),
-    ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-  );
-const { chromium } = await import(pathToFileURL(resolve(playwright)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const output = resolve(
   process.env.CAPACITY_INTEGRATION_OUTPUT ?? (await mkdtemp(join(tmpdir(), "capacity-"))),
 );
@@ -478,7 +472,8 @@ try {
   assert.equal(renewal.snapshot.protected, true);
   assert.equal(renewal.snapshot.activeLocationId, france.id);
   assert.equal(counts().creations, beforeRenewal.creations + 1);
-  assert.equal(counts().locations, beforeRenewal.locations + 1);
+  // Once to check that the network answers, once for the catalogue after the refusal.
+  assert.equal(counts().locations, beforeRenewal.locations + 2);
   assert.equal(counts().profiles, beforeRenewal.profiles);
   assert.equal(counts().subscriptions, beforeRenewal.subscriptions);
   assert.equal(enrollmentKeys.length, 1);

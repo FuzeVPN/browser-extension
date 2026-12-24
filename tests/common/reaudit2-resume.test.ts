@@ -126,7 +126,8 @@ describe("a settlement without a session after a read or a rejected command", ()
       commandError: "invalid_location",
     });
     expect(await h.controller.refreshAccount()).toEqual({ ok: true });
-    expect(h.controller.getSnapshot()).toMatchObject({ error: null });
+    // The reason of the suspension outlives what a read displays.
+    expect(h.controller.getSnapshot()).toMatchObject({ error: "traffic_guard_failed" });
 
     response.resolve(proxySession("discarded-initial"));
     await connecting;

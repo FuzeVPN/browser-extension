@@ -24,7 +24,15 @@ const source = readFileSync(
   "utf8",
 );
 const ast = ts.createSourceFile("diagnostics.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set(["render", "selected", "date", "command", "schedulePoll"]);
+const functionNames = new Set([
+  "render",
+  "selected",
+  "date",
+  "command",
+  "holdFocus",
+  "focusReplacements",
+  "schedulePoll",
+]);
 const declarations = ast.statements
   .filter(ts.isFunctionDeclaration)
   .filter((node) => functionNames.has(node.name?.text ?? ""))
@@ -50,6 +58,8 @@ interface PageOption {
 interface PageNode {
   ownerDocument: { body: object; activeElement: object };
   focus(): void;
+  matches(selector: string): boolean;
+  closest(selector: string): unknown;
   hidden: boolean;
   disabled: boolean;
   checked: boolean;
@@ -98,6 +108,10 @@ function page(send: (request: DiagnosticWorkerRequest) => Promise<unknown>) {
       ownerDocument: document,
       focus() {
         if (!disabled) document.activeElement = this;
+      },
+      matches: (selector) => selector === ":focus-visible",
+      closest(selector) {
+        return selector === ":disabled, [hidden]" && (disabled || this.hidden) ? this : null;
       },
       hidden: false,
       get disabled() {
@@ -313,6 +327,23 @@ describe("the diagnostics page feedback when a command cannot be completed", () 
       checked: true,
       disabled: false,
     });
+  });
+
+  it("OK DG2 an unreadable draft list is reported and never shown as empty", async () => {
+    const state = { ...(await worker()).service.state(), signedIn: true, reports: [] };
+    const opened = page(async () => undefined);
+    opened.client.receive({
+      type: "diagnostics_changed",
+      state: { ...state, draftsUnavailable: true },
+    });
+    expect(opened.shown()).toMatchObject({ banner: "diagnosticsFailure", reloadOffered: true });
+    expect(opened.node("emptyReports").hidden).toBe(true);
+    opened.client.receive({
+      type: "diagnostics_changed",
+      state: { ...state, revision: state.revision + 1 },
+    });
+    expect(opened.shown()).toMatchObject({ banner: null, reloadOffered: false });
+    expect(opened.node("emptyReports").hidden).toBe(false);
   });
 
   it("keeps a failed history deletion visible and retryable when both counts are zero", async () => {

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import type { ProxyControlLevel } from "./proxy";
+
 /** The promise-based, browser-independent subset used by the shared application. */
 export interface ExtensionEvent<Listener> {
   addListener(listener: Listener): void;
@@ -58,6 +60,23 @@ export interface ExtensionApi {
   };
 }
 
+/**
+ * Whether an extension holds this setting at exactly this value: this one, or another one,
+ * which then stands in the way of nothing. A setting still free for this extension does not
+ * count, whatever its value: nothing tells who wants it, nor for how long.
+ */
+export function heldAt(
+  setting: { levelOfControl: string; value?: unknown } | null,
+  value: unknown,
+): boolean {
+  return (
+    setting !== null &&
+    setting.value === value &&
+    (setting.levelOfControl === "controlled_by_this_extension" ||
+      setting.levelOfControl === "controlled_by_other_extensions")
+  );
+}
+
 /** Native request route; the controller must also revalidate its current session. */
 export interface ProxyErrorProvenance {
   host: string;
@@ -73,7 +92,8 @@ export interface ProxyErrorProvenance {
 }
 
 export interface PlatformEventHandlers {
-  proxyChanged(): void;
+  /** The level is the one which the native event reports. */
+  proxyChanged(level: ProxyControlLevel): void;
   proxyError(message: string, provenance?: ProxyErrorProvenance): void;
   permissionsChanged(): void;
   diagnosticsConsentRemoved(): void;

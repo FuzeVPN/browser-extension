@@ -81,7 +81,7 @@
           <path d="m12 3 9 4v5c0 5-9 9-9 9s-9-4-9-9V7l9-4Z" />
           <path d="M12 8v5m0 3h.01" />
         </svg>
-        <p id="recoveryStatus" class="recovery-status"></p>
+        <p id="recoveryStatus" class="recovery-status" tabindex="-1"></p>
         <p id="recoveryHelp" class="muted"></p>
         <details id="recoveryWhy" class="recovery-why hidden" data-fit-apart>
           <summary data-i18n="proxyConflictWhy"></summary>
@@ -206,7 +206,8 @@
         </div>
 
         <div id="verificationPanel" class="hidden">
-          <p id="verificationStatus" class="muted" role="status"></p>
+          <p id="verificationStatus" class="muted"></p>
+          <p id="verificationAnnouncement" class="sr-only" role="status"></p>
           <button
             id="resendButton"
             class="text-button"
@@ -237,7 +238,7 @@
               <span></span>
             </div>
           </div>
-          <p id="statusLabel" class="status-label"></p>
+          <p id="statusLabel" class="status-label" tabindex="-1"></p>
           <p id="statusDetail" class="muted centered" data-i18n="browserOnlyDetail"></p>
           <button id="protectButton" class="primary large" type="button"></button>
         </section>

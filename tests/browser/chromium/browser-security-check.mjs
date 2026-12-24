@@ -2,35 +2,21 @@
 
 // Optional real-Chromium verification. Run after npm run build.
 // Uses an isolated temporary profile, synthetic credentials, and local test traffic only.
-// Set PLAYWRIGHT_MODULE_PATH / CHROMIUM_EXECUTABLE when Playwright is not on Node's path.
+// Requires PLAYWRIGHT_MODULE_PATH. Optional: CHROME_EXTENSION_DIR, CHROMIUM_EXECUTABLE.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
 import ts from "typescript";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
-import { assertInsideProject } from "../../../scripts/validation-common.mjs";
+import { assertInsideProject, nativeTool } from "../../../scripts/validation-common.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const require = createRequire(import.meta.url);
-const runtimeModules = join(
-  homedir(),
-  ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules",
-);
-let playwrightPath = process.env.PLAYWRIGHT_MODULE_PATH;
-if (!playwrightPath) {
-  try {
-    playwrightPath = require.resolve("playwright");
-  } catch {
-    playwrightPath = join(runtimeModules, "playwright/index.mjs");
-  }
-}
-const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const testRoot = await mkdtemp(join(tmpdir(), "fuzevpn-browser-security-"));
 // Edge's native DNR writer can reject deep profile paths before installing any rule.
 // Keep profiles short while retaining reports, fixture sources and captures in testRoot.
@@ -295,6 +281,7 @@ async function verifySafetyModule() {
   for (const file of [
     "platform/chromium/network-safety",
     "platform/chromium/proxy-controller",
+    "platform/contracts/extension-api",
     "platform/contracts/network-safety",
     "platform/contracts/proxy",
     "core/shared/config",

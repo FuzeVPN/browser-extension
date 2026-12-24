@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Changing location…"
   },
+  "applyingChange": {
+    "message": "Applying the change…"
+  },
   "statusProtected": {
     "message": "Protected in this browser"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "This operation is no longer available. Try again."
   },
+  "commandInterrupted": {
+    "message": "Another change interrupted this action. Try again."
+  },
+  "previousLocationKept": {
+    "message": "The location was not changed. The previous location is kept."
+  },
   "error_invalid_location": {
     "message": "This location is unavailable. Choose another one."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Retry to resume protection. Disconnect lets you browse without FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Sign in to your account again to resume protection. Disconnect lets you browse without FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Another extension is already managing this browser’s connection"
@@ -567,7 +579,13 @@
     "message": "Device limit unavailable"
   },
   "error_proxy_creation_uncertain": {
-    "message": "The server did not confirm creation of the new connection. Automatic reconnection is paused."
+    "message": "The server did not confirm the new connection. Select Retry to try again."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "The server did not confirm the new connection. FuzeVPN will try again automatically."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Your current connection still protects this browser. The server has not confirmed its renewal."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Your saved site exceptions were reset after they could not be read. Add the sites you want to exclude again."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "In Firefox, open about:addons → FuzeVPN → Permissions and allow access to all websites, then retry."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN needs access to all sites. Right-click its icon in the browser toolbar, allow access on all sites, then retry."
   },
   "cancelAction": {
     "message": "Cancel"

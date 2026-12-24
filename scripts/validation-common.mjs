@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const projectRoot = resolve(import.meta.dirname, "..");
 export const auditRoot = resolve(
@@ -57,6 +58,30 @@ export function createChromiumProfile() {
   const parent = assertInsideProject(join(projectRoot, "node_modules/.cache/validation"));
   mkdirSync(parent, { recursive: true });
   return assertInsideProject(mkdtempSync(join(parent, "p-")));
+}
+
+/**
+ * An installed tool of the native suites, named by its environment variable.
+ * Playwright may also be installed beside the project. No other location is
+ * searched, so a missing tool stops the suite with the variable to set.
+ */
+export function nativeTool(variable) {
+  let file = process.env[variable];
+  if (!file && variable === "PLAYWRIGHT_MODULE_PATH") {
+    try {
+      // The suites import it, and its CommonJS entry does not export chromium by name.
+      file = fileURLToPath(import.meta.resolve("playwright"));
+    } catch {
+      // Reported below like any other missing tool.
+    }
+  }
+  if (!file)
+    throw new Error(
+      `${variable} is not set. Point it to an existing tool, as described in BUILDING.md; nothing is installed automatically.`,
+    );
+  file = resolve(file);
+  if (!existsSync(file)) throw new Error(`${variable} points to a missing file: ${file}`);
+  return file;
 }
 
 export function scopedEnvironment() {

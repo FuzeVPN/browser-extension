@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { API_BASE_URL } from "../../core/shared/config";
+import { NativeTimeoutError, nativeRead, unlessSilent } from "../../core/shared/read-deadline";
 import type { SecurityStatus } from "../../core/shared/security";
 import {
   MAX_SITE_EXCLUSIONS,
@@ -10,7 +11,10 @@ import {
 
 export { SafetyError } from "../contracts/network-safety";
 export type { NetworkSafetyService } from "../contracts/network-safety";
+import { heldAt } from "../contracts/extension-api";
 import {
+  assertGuarded,
+  guardFailure,
   RouteExclusionPolicy,
   SafetyError,
   type NetworkSafetyService,
@@ -237,6 +241,21 @@ export function safetyFilterRules(extensionHost: string): browser.declarativeNet
   ];
 }
 
+/**
+ * The controller waits for these reads under the lock which an explicit stop needs too:
+ * one which never answers is given up, and reported as a silence rather than a refusal.
+ */
+function readRules(): Promise<
+  [browser.declarativeNetRequest.Rule[], browser.declarativeNetRequest.Rule[]]
+> {
+  return nativeRead(() =>
+    Promise.all([
+      browser.declarativeNetRequest.getDynamicRules(),
+      browser.declarativeNetRequest.getSessionRules(),
+    ]),
+  );
+}
+
 /** Calls are serialized by the controller with proxy and storage mutations. */
 export class PlatformNetworkSafetyService
   extends RouteExclusionPolicy
@@ -268,16 +287,15 @@ export class PlatformNetworkSafetyService
   async setExclusionGuard(entries: SiteExclusion[] | null): Promise<void> {
     this.exclusionGuard = entries === null ? null : copyExclusions(entries);
     try {
-      await this.removeSessionAllowance();
+      await unlessSilent(this.removeSessionAllowance());
       const rules = exclusionGuardRules(this.exclusionGuard);
       await browser.declarativeNetRequest.updateDynamicRules({
         removeRuleIds: [...EXCLUSION_GUARD_IDS],
         addRules: rules,
       });
-      const [dynamic, session] = await Promise.all([
-        browser.declarativeNetRequest.getDynamicRules(),
-        browser.declarativeNetRequest.getSessionRules(),
-      ]);
+      const read = await (entries === null ? unlessSilent(readRules()) : readRules());
+      if (read === null) return;
+      const [dynamic, session] = read;
       if (
         !sameOwnedRules(dynamic, rules, EXCLUSION_GUARD_IDS) ||
         session.some((rule) => ALL_OWNED_IDS.includes(rule.id))
@@ -305,22 +323,22 @@ export class PlatformNetworkSafetyService
           throw new SafetyError("traffic_guard_failed");
         }
       }
-    } catch {
-      throw new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      throw guardFailure(error);
     }
   }
 
   async suspend(): Promise<void> {
     try {
       await this.removeSessionAllowance();
-    } catch {
-      throw new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      throw guardFailure(error);
     }
   }
 
   async block(killSwitchEnabled: boolean): Promise<void> {
     try {
-      await this.removeSessionAllowance();
+      await unlessSilent(this.removeSessionAllowance());
       const rules = [
         ...safetyFilterRules(new URL(browser.runtime.getURL("")).hostname),
         ...siteExclusionRules(this.exclusions),
@@ -331,20 +349,20 @@ export class PlatformNetworkSafetyService
         removeRuleIds: [...ALL_OWNED_IDS],
         addRules: rules,
       });
-      const dynamic = await browser.declarativeNetRequest.getDynamicRules();
+      const dynamic = await nativeRead(() => browser.declarativeNetRequest.getDynamicRules());
       if (!sameOwnedRules(dynamic, rules, ALL_OWNED_IDS))
         throw new SafetyError("traffic_guard_failed");
       await this.setPredictionProtection(true);
       const status = await this.inspect();
+      assertGuarded(status);
       if (
-        !status.filterActive ||
         status.blockingScope === "unverified" ||
         status.trafficBlocked !== (killSwitchEnabled || this.exclusionGuard !== null)
       ) {
         throw new SafetyError("traffic_guard_failed");
       }
-    } catch {
-      throw new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      throw guardFailure(error);
     }
   }
 
@@ -352,25 +370,25 @@ export class PlatformNetworkSafetyService
     try {
       if (this.exclusionGuard !== null) throw new SafetyError("traffic_guard_failed");
       await this.setPredictionProtection(true);
-      if (!(await this.inspect()).filterActive) throw new SafetyError("traffic_guard_failed");
+      assertGuarded(await this.inspect());
       await browser.declarativeNetRequest.updateSessionRules({
         removeRuleIds: [SAFETY_RULE_IDS.sessionAllow],
         addRules: [sessionRule()],
       });
-      const session = await browser.declarativeNetRequest.getSessionRules();
+      const session = await nativeRead(() => browser.declarativeNetRequest.getSessionRules());
       const status = await this.inspect();
+      assertGuarded(status);
       if (
         !sameOwnedRules(session, [sessionRule()], [SAFETY_RULE_IDS.sessionAllow]) ||
-        !status.filterActive ||
         status.blockingScope !== "none" ||
         status.trafficBlocked
       ) {
         throw new SafetyError("traffic_guard_failed");
       }
-    } catch {
+    } catch (error) {
       // Never leave a newly installed allow rule behind when verification failed.
       await this.removeSessionAllowance().catch(() => undefined);
-      throw new SafetyError("traffic_guard_failed");
+      throw guardFailure(error);
     }
   }
 
@@ -378,10 +396,7 @@ export class PlatformNetworkSafetyService
     try {
       // A guard of this event page, or the rules of one an earlier page left, forbid it.
       if (this.exclusionGuard !== null) return false;
-      const [dynamic, session] = await Promise.all([
-        browser.declarativeNetRequest.getDynamicRules(),
-        browser.declarativeNetRequest.getSessionRules(),
-      ]);
+      const [dynamic, session] = await readRules();
       const rules = [
         ...safetyFilterRules(new URL(browser.runtime.getURL("")).hostname),
         ...siteExclusionRules(this.exclusions),
@@ -409,11 +424,10 @@ export class PlatformNetworkSafetyService
   async verifyReleased(): Promise<boolean> {
     try {
       if (this.exclusionGuard !== null) return false;
-      const [dynamic, session, webRtc, prediction] = await Promise.all([
-        browser.declarativeNetRequest.getDynamicRules(),
-        browser.declarativeNetRequest.getSessionRules(),
-        browser.privacy.network.webRTCIPHandlingPolicy.get({}),
-        browser.privacy.network.networkPredictionEnabled.get({}),
+      const [[dynamic, session], webRtc, prediction] = await Promise.all([
+        readRules(),
+        nativeRead(() => browser.privacy.network.webRTCIPHandlingPolicy.get({})),
+        nativeRead(() => browser.privacy.network.networkPredictionEnabled.get({})),
       ]);
       return (
         ![...dynamic, ...session].some((rule) => ALL_OWNED_IDS.includes(rule.id)) &&
@@ -427,15 +441,13 @@ export class PlatformNetworkSafetyService
 
   async release(): Promise<void> {
     try {
-      await this.removeSessionAllowance();
+      await unlessSilent(this.removeSessionAllowance());
       await browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [...ALL_OWNED_IDS] });
-      const dynamic = await browser.declarativeNetRequest.getDynamicRules();
-      if (!sameOwnedRules(dynamic, [], ALL_OWNED_IDS))
-        throw new SafetyError("traffic_guard_failed");
+      assertNoneOwned((await unlessSilent(readRules()))?.flat());
       this.exclusionGuard = null;
       await this.setPredictionProtection(false);
-    } catch {
-      throw new SafetyError("traffic_guard_failed");
+    } catch (error) {
+      throw guardFailure(error);
     }
   }
 
@@ -446,20 +458,24 @@ export class PlatformNetworkSafetyService
 
   private async assertPrivacyControl(
     key: "webRTCIPHandlingPolicy" | "networkPredictionEnabled",
+    queue = false,
   ): Promise<void> {
-    const error =
+    const code =
       key === "webRTCIPHandlingPolicy" ? "webrtc_control_unavailable" : "traffic_guard_failed";
     try {
-      const { levelOfControl } = await browser.privacy.network[key].get({});
+      const held = await nativeRead(() => browser.privacy.network[key].get({}));
       if (
-        levelOfControl === "controllable_by_this_extension" ||
-        levelOfControl === "controlled_by_this_extension"
+        heldAt(held, key === "webRTCIPHandlingPolicy" ? WEBRTC_POLICY : false) ||
+        (queue && held.levelOfControl === "controlled_by_other_extensions") ||
+        held.levelOfControl === "controllable_by_this_extension" ||
+        held.levelOfControl === "controlled_by_this_extension"
       )
         return;
-    } catch {
+    } catch (error) {
       // An unreadable control cannot be relied on for a new transaction.
+      throw guardFailure(error, code);
     }
-    throw new SafetyError(error);
+    throw new SafetyError(code);
   }
 
   async setWebRtc(enabled: boolean): Promise<void> {
@@ -469,20 +485,22 @@ export class PlatformNetworkSafetyService
       const setting = browser.privacy.network.webRTCIPHandlingPolicy;
       if (enabled) {
         await this.assertPrivacyControl("webRTCIPHandlingPolicy");
+        // Under another extension, Firefox keeps this request for when that one leaves.
         await setting.set({ scope: "regular", value: WEBRTC_POLICY });
       } else {
         await setting.clear({ scope: "regular" });
       }
-      const after = await setting.get({});
+      const read = nativeRead(() => setting.get({}));
+      const after = await (enabled ? read : unlessSilent(read));
       if (
         enabled
-          ? after.levelOfControl !== "controlled_by_this_extension" || after.value !== WEBRTC_POLICY
-          : after.levelOfControl === "controlled_by_this_extension"
+          ? !heldAt(after, WEBRTC_POLICY)
+          : after?.levelOfControl === "controlled_by_this_extension"
       ) {
         throw new SafetyError("webrtc_control_unavailable");
       }
-    } catch {
-      throw new SafetyError("webrtc_control_unavailable");
+    } catch (error) {
+      throw guardFailure(error, "webrtc_control_unavailable");
     }
   }
 
@@ -496,10 +514,7 @@ export class PlatformNetworkSafetyService
     await Promise.all([
       (async () => {
         try {
-          const [dynamic, session] = await Promise.all([
-            browser.declarativeNetRequest.getDynamicRules(),
-            browser.declarativeNetRequest.getSessionRules(),
-          ]);
+          const [dynamic, session] = await readRules();
           const filters = safetyFilterRules(new URL(browser.runtime.getURL("")).hostname);
           const exclusions = siteExclusionRules(this.exclusions);
           const guard = exclusionGuardRules(this.exclusionGuard);
@@ -538,10 +553,10 @@ export class PlatformNetworkSafetyService
             !malformedSession;
           if (status.filterActive) {
             status.filterActive = false;
-            const prediction = await browser.privacy.network.networkPredictionEnabled.get({});
-            status.filterActive =
-              prediction.levelOfControl === "controlled_by_this_extension" &&
-              prediction.value === false;
+            const prediction = await nativeRead(() =>
+              browser.privacy.network.networkPredictionEnabled.get({}),
+            );
+            status.filterActive = predictionOff(prediction.levelOfControl, prediction.value);
           }
           if (!hasOwnedRules && !unexpectedAllow) {
             status.blockingScope = "none";
@@ -559,18 +574,22 @@ export class PlatformNetworkSafetyService
           }
           status.trafficBlocked =
             status.blockingScope === "all" || status.blockingScope === "except_excluded";
-        } catch {
+        } catch (error) {
           // A failed read is unknown, never a verified protection claim.
+          if (error instanceof NativeTimeoutError) status.filterUnread = true;
         }
       })(),
       (async () => {
         try {
-          const setting = await browser.privacy.network.webRTCIPHandlingPolicy.get({});
-          status.webRtcProtected =
-            setting.levelOfControl === "controlled_by_this_extension" &&
-            setting.value === WEBRTC_POLICY;
-        } catch {
+          const setting = await nativeRead(() =>
+            browser.privacy.network.webRTCIPHandlingPolicy.get({}),
+          );
+          status.webRtcProtected = heldAt(setting, WEBRTC_POLICY);
+          if (status.webRtcProtected && setting.levelOfControl !== "controlled_by_this_extension")
+            status.webRtcHeldElsewhere = true;
+        } catch (error) {
           // The traffic guard remains independently inspectable without the privacy API.
+          if (error instanceof NativeTimeoutError) status.webRtcUnread = true;
         }
       })(),
     ]);
@@ -581,32 +600,51 @@ export class PlatformNetworkSafetyService
   private async setPredictionProtection(enabled: boolean): Promise<void> {
     const setting = browser.privacy.network.networkPredictionEnabled;
     if (enabled) {
-      await this.assertPrivacyControl("networkPredictionEnabled");
+      // Under another extension, Firefox keeps this request and applies it once that one leaves,
+      // so that nothing is left to close then. Prediction which it keeps on is refused below.
+      await this.assertPrivacyControl("networkPredictionEnabled", true);
       await setting.set({ scope: "regular", value: false });
     } else {
       // Clearing our override restores the user's underlying preference.
       await setting.clear({ scope: "regular" });
     }
-    const after = await setting.get({});
+    const read = nativeRead(() => setting.get({}));
+    const after = await (enabled ? read : unlessSilent(read));
     if (
       enabled
-        ? after.levelOfControl !== "controlled_by_this_extension" || after.value !== false
-        : after.levelOfControl === "controlled_by_this_extension"
+        ? !predictionOff(after?.levelOfControl, after?.value)
+        : after?.levelOfControl === "controlled_by_this_extension"
     )
       throw new SafetyError("traffic_guard_failed");
   }
 
+  /** A caller which reads the session rules again does not stop at a silence here. */
   private async removeSessionAllowance(): Promise<void> {
     await browser.declarativeNetRequest.updateSessionRules({
       // Also remove owned rules found in the wrong store: none of the persistent
       // guard or exclusion rules may survive as a browser-session allowance.
       removeRuleIds: [...ALL_OWNED_IDS],
     });
-    const session = await browser.declarativeNetRequest.getSessionRules();
-    if (session.some((rule) => ALL_OWNED_IDS.includes(rule.id))) {
-      throw new SafetyError("traffic_guard_failed");
-    }
+    assertNoneOwned(await nativeRead(() => browser.declarativeNetRequest.getSessionRules()));
   }
+}
+
+/**
+ * Asked off by this extension, or by another one which holds the setting: ad blockers do so.
+ * Firefox answers false as soon as one of the three mechanisms it covers is off (link
+ * prefetching, speculative connections, DNS prefetching), and tells them apart nowhere: a
+ * preference changed by hand under another extension may leave the other two on.
+ */
+function predictionOff(level: string | undefined, value: unknown): boolean {
+  return (
+    value === false &&
+    (level === "controlled_by_this_extension" || level === "controlled_by_other_extensions")
+  );
+}
+
+function assertNoneOwned(rules: { id: number }[] = []): void {
+  if (rules.some((rule) => ALL_OWNED_IDS.includes(rule.id)))
+    throw new SafetyError("traffic_guard_failed");
 }
 
 function sameOwnedRules(

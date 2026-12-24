@@ -43,6 +43,8 @@ const functionNames = new Set([
   "selectReport",
   "command",
   "exportConnectionLog",
+  "holdFocus",
+  "focusReplacements",
   "schedulePoll",
 ]);
 const declarations = ast.statements

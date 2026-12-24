@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Guhindura ahantu…"
   },
+  "applyingChange": {
+    "message": "Impinduka irimo gukorwa…"
+  },
   "statusProtected": {
     "message": "Birinzwe muri iyi mushakisha"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Iki gikorwa ntikikiboneka. Ongera ugerageze."
   },
+  "commandInterrupted": {
+    "message": "Indi mpinduka yahagaritse iki gikorwa. Ongera ugerageze."
+  },
+  "previousLocationKept": {
+    "message": "Ahantu ntihahindutse. Ahantu hasanzwe ni ho hagumyeho."
+  },
   "error_invalid_location": {
     "message": "Aha hantu ntihaboneka. Hitamo ahandi."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Ongera ugerageze kugira ngo uburinzi bukomeze. Guhagarika guhuza bigufasha gusura imbuga udakoresheje FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Ongera winjire muri konti yawe kugira ngo uburinzi bukomeze. Guhagarika guhuza bigufasha gusura imbuga udakoresheje FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Undi mugereka usanzwe ucunga ukwihuza kwa mushakisha"
@@ -567,7 +579,13 @@
     "message": "Umubare ntarengwa w'ibikoresho ntuboneka"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Seriveri ntiyemeje ishyirwaho ry'uguhuza gushya. Kongera guhuza byikora byahagaritswe by'agateganyo."
+    "message": "Seriveri ntiyemeje ko guhuza gushya kwashyizweho. Hitamo “Ongera ugerageze” kugira ngo usubiremo."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Seriveri ntiyemeje ko guhuza gushya kwashyizweho. FuzeVPN izongera igerageze mu buryo bwikora."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Guhuza kwawe kw'ubu kuracyarinda iyi mushakisha. Seriveri ntiremeza ko kwavuguruwe."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Imbuga zisonewe wari wabitse zasubijwe ku ntangiriro kuko zitashoboye gusomwa. Ongera ushyiremo imbuga ushaka gusonera."
@@ -759,7 +777,10 @@
     "message": "Firefox isaba uru ruhushya kugira ngo itunganye VPN, ndetse no mu madirishya asanzwe. Fungura about:addons → FuzeVPN, uyemerere gukora mu madirishya y'ibanga, hanyuma wongere ugerageze."
   },
   "error_host_permissions_required": {
-    "message": "Muri Firefox, fungura about:addons → FuzeVPN → Uburenganzira, wemere kugera ku mbuga zose, hanyuma wongere ugerageze."
+    "message": "Muri Firefox, fungura about:addons → FuzeVPN → Uburenganzira (Permissions), wemere kugera ku mbuga zose, hanyuma wongere ugerageze."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN ikeneye kugera ku mbuga zose. Kanda buto y'iburyo ya mouse ku gashushondanga kayo kari mu murongo w'ibikoresho wa mushakisha, wemere kugera ku mbuga zose, hanyuma wongere ugerageze."
   },
   "cancelAction": {
     "message": "Hagarika"

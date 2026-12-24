@@ -8,12 +8,18 @@ import {
   DEFAULT_SECURITY_STATE,
   isRetryCause,
   isSuspensionCause,
+  MAX_LIMITED_RETRIES,
   type SecurityState,
 } from "../shared/security";
 
 export const SECURITY_STORAGE_KEY = "fuzevpnSecurityState";
 
 export const TEMPORARY_GUARD_KEY = "fuzevpnTemporaryGuard";
+
+export const STOP_ORDER_KEY = "fuzevpnStopOrder";
+
+/** What the user asked to end: the VPN alone, or the account with it. */
+export type StopOrder = "disconnect" | "logout";
 
 export interface SecurityStorage {
   read(
@@ -34,6 +40,9 @@ export interface SecurityStorage {
    */
   readTemporaryGuard?(): Promise<boolean>;
   writeTemporaryGuard?(armed: boolean): Promise<void>;
+  /** A stop which was asked for and has not ended: the next worker carries it out. */
+  readStopOrder?(): Promise<StopOrder | null>;
+  writeStopOrder?(order: StopOrder | null): Promise<void>;
 }
 
 export function securityFromLegacy(
@@ -100,6 +109,19 @@ export class ExtensionSecurityStorage implements SecurityStorage {
     await extensionApi.storage.local.set({ [TEMPORARY_GUARD_KEY]: armed });
     if ((await this.readTemporaryGuard()) !== armed) throw new Error("security_storage_failed");
   }
+
+  async readStopOrder(): Promise<StopOrder | null> {
+    const stored = await boundedRead(extensionApi.storage.local.get(STOP_ORDER_KEY));
+    const order: unknown = stored[STOP_ORDER_KEY];
+    return order === "disconnect" || order === "logout" ? order : null;
+  }
+
+  async writeStopOrder(order: StopOrder | null): Promise<void> {
+    if (order) return extensionApi.storage.local.set({ [STOP_ORDER_KEY]: order });
+    await extensionApi.storage.local.remove(STOP_ORDER_KEY);
+    // Left behind, it would end the connection which was asked for since.
+    if ((await this.readStopOrder()) !== null) throw new Error("security_storage_failed");
+  }
 }
 
 function sanitize(value: unknown): SecurityState {
@@ -120,6 +142,14 @@ function sanitize(value: unknown): SecurityState {
       value.nextRetryAt > 0
         ? value.nextRetryAt
         : null,
+    ...(typeof value.nextRetryAt === "number" &&
+    Number.isSafeInteger(value.nextRetryAt) &&
+    value.nextRetryAt > 0 &&
+    typeof value.nextRetryAfterMs === "number" &&
+    Number.isSafeInteger(value.nextRetryAfterMs) &&
+    value.nextRetryAfterMs > 0
+      ? { nextRetryAfterMs: value.nextRetryAfterMs }
+      : {}),
     retrySuspended: value.retrySuspended === true,
     proxyCreationUncertain: value.proxyCreationUncertain === true,
     proxyCleanupUncertain: value.proxyCleanupUncertain === true,
@@ -169,10 +199,20 @@ function sanitize(value: unknown): SecurityState {
     value.backoffLevel > 0
       ? { backoffLevel: Math.min(value.backoffLevel, 1_000) }
       : {}),
+    ...(typeof value.limitedRetries === "number" &&
+    Number.isSafeInteger(value.limitedRetries) &&
+    value.limitedRetries > 0
+      ? { limitedRetries: Math.min(value.limitedRetries, MAX_LIMITED_RETRIES) }
+      : {}),
     ...(typeof value.connectedSince === "number" &&
     Number.isSafeInteger(value.connectedSince) &&
     value.connectedSince > 0
       ? { connectedSince: value.connectedSince }
+      : {}),
+    ...(typeof value.withdrawnExclusions === "number" &&
+    Number.isSafeInteger(value.withdrawnExclusions) &&
+    value.withdrawnExclusions > 0
+      ? { withdrawnExclusions: value.withdrawnExclusions }
       : {}),
   };
 }

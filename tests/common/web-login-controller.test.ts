@@ -237,6 +237,47 @@ describe("web authentication controller", () => {
     },
   );
 
+  it("OK N4 one sign-in releases a refused guard and opens its window despite the events of that release", async () => {
+    const webAuth = service();
+    const harness = createHarness({
+      webAuth,
+      security: {
+        ...DEFAULT_SECURITY_STATE,
+        protectionRequested: true,
+        retrySuspended: true,
+        suspensionCause: "unauthorized",
+      },
+    });
+    const { controller, proxy, safety } = harness;
+    // The account was refused earlier, and another extension holds the proxy since.
+    proxy.level = "controlled_by_other_extensions";
+    await controller.initialize();
+    expect(controller.getSnapshot()).toMatchObject({
+      profile: null,
+      protectionRequested: true,
+      error: "proxy_controlled_by_extension",
+    });
+    // Each setting which the release gives back is announced by the browser.
+    const clear = proxy.clear.bind(proxy);
+    vi.spyOn(proxy, "clear").mockImplementation(async () => {
+      await clear();
+      void controller.handleProxyControlLost(proxy.level);
+    });
+    const setWebRtc = safety.setWebRtc.bind(safety);
+    vi.spyOn(safety, "setWebRtc").mockImplementation(async (enabled) => {
+      await setWebRtc(enabled);
+      void controller.handlePrivacyChange().catch(() => undefined);
+    });
+    expect(await controller.webLogin(true)).toEqual({ ok: true });
+    expect(webAuth.authorize).toHaveBeenCalledOnce();
+    expect(controller.getSnapshot()).toMatchObject({
+      profile: PROFILE,
+      protectionRequested: false,
+      trafficBlocked: false,
+      error: null,
+    });
+  });
+
   it.each(["web_login_timeout", "web_login_cancelled", "web_login_unavailable"] as const)(
     "publishes %s and leaves an explicitly released browser disconnected",
     async (code) => {
@@ -277,6 +318,24 @@ describe("web authentication controller", () => {
     expect(await first).toEqual({ ok: true });
     expect(harness.api.exchangedCodes).toHaveLength(1);
     expect(harness.controller.getSnapshot().webLoginPending).toBe(false);
+  });
+
+  it("is not cancelled by a setting received while it disconnects first", async () => {
+    const { controller, proxy, securityStorage } = await armed();
+    const held = deferred<undefined>();
+    const clear = proxy.clear.bind(proxy);
+    vi.spyOn(proxy, "clear").mockImplementationOnce(async () => {
+      await held.promise;
+      await clear();
+    });
+    const loggingIn = controller.webLogin(true);
+    await vi.waitFor(() => expect(proxy.clear).toHaveBeenCalled());
+    const changing = controller.updateSecurityPreferences(false, true);
+    held.resolve(undefined);
+    expect(await loggingIn).toEqual({ ok: true });
+    await changing;
+    expect(controller.getSnapshot()).toMatchObject({ profile: PROFILE, error: null });
+    expect(securityStorage.state?.killSwitchEnabled).toBe(false);
   });
 
   it.each(["logout", "disconnect", "connect"] as const)(

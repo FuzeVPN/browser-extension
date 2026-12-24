@@ -4,6 +4,7 @@ import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import {
   ExtensionSecurityStorage,
   SECURITY_STORAGE_KEY,
+  STOP_ORDER_KEY,
 } from "../../src/core/storage/security-storage";
 import { ExtensionStorageService } from "../../src/core/storage/storage";
 
@@ -130,6 +131,19 @@ describe("independent security preferences", () => {
     });
   });
 
+  it.each([
+    [2, { withdrawnExclusions: 2 }],
+    [0, {}],
+    [1.5, {}],
+    ["2", {}],
+  ])("keeps the change which a stop withdrew by its revision: %j", async (revision, kept) => {
+    local[SECURITY_STORAGE_KEY] = { ...DEFAULT_SECURITY_STATE, withdrawnExclusions: revision };
+    await expect(new ExtensionSecurityStorage().read(false, null)).resolves.toEqual({
+      ...DEFAULT_SECURITY_STATE,
+      ...kept,
+    });
+  });
+
   it.each(["", "x".repeat(257), 42, { id: "full-server" }])(
     "does not restore malformed capacity blocks: %j",
     async (capacityBlockedLocationId) => {
@@ -169,5 +183,28 @@ describe("independent security preferences", () => {
     await expect(new ExtensionSecurityStorage().write(DEFAULT_SECURITY_STATE)).rejects.toThrow(
       "security_storage_failed",
     );
+  });
+
+  it("keeps a stop which was asked for apart from the preferences, until it has ended", async () => {
+    const storage = new ExtensionSecurityStorage();
+    await storage.write({ ...DEFAULT_SECURITY_STATE, protectionRequested: true });
+    const preferences = structuredClone(local[SECURITY_STORAGE_KEY]);
+    expect(await storage.readStopOrder()).toBeNull();
+    for (const order of ["disconnect", "logout"] as const) {
+      await storage.writeStopOrder(order);
+      expect(await new ExtensionSecurityStorage().readStopOrder()).toBe(order);
+    }
+    expect(local[SECURITY_STORAGE_KEY]).toEqual(preferences);
+    await storage.writeStopOrder(null);
+    expect(local).not.toHaveProperty(STOP_ORDER_KEY);
+    local[STOP_ORDER_KEY] = "unknown";
+    expect(await storage.readStopOrder()).toBeNull();
+  });
+
+  it("does not take a stop for withdrawn while storage still holds it", async () => {
+    const storage = new ExtensionSecurityStorage();
+    await storage.writeStopOrder("disconnect");
+    vi.spyOn(browser.storage.local, "remove").mockResolvedValue(undefined);
+    await expect(storage.writeStopOrder(null)).rejects.toThrow("security_storage_failed");
   });
 });

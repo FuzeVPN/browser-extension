@@ -145,7 +145,13 @@ export class IndexedDbDeviceIdentityService implements DeviceIdentityService {
   completeRecovery(userId: string, expectedDeviceId: string): Promise<void> {
     return this.serialize(() =>
       mutateKeyRecord(accountKey(userId), (current) => {
-        if (!validIdentity(current) || current.deviceId !== expectedDeviceId)
+        // Every authorization ends here: without a recovery to close, a full disk must not
+        // refuse a connection for a record which would not change.
+        if (
+          !validIdentity(current) ||
+          current.deviceId !== expectedDeviceId ||
+          current.recovery === undefined
+        )
           return { result: undefined };
         const record = { ...current };
         delete record.recovery;

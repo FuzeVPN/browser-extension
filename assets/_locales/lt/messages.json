@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Keičiama vieta…"
   },
+  "applyingChange": {
+    "message": "Taikomas pakeitimas…"
+  },
   "statusProtected": {
     "message": "Apsaugota šioje naršyklėje"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Ši operacija nebepasiekiama. Bandykite dar kartą."
   },
+  "commandInterrupted": {
+    "message": "Kitas pakeitimas nutraukė šį veiksmą. Bandykite dar kartą."
+  },
+  "previousLocationKept": {
+    "message": "Vieta nepakeista. Palikta ankstesnė vieta."
+  },
   "error_invalid_location": {
     "message": "Ši vieta nepasiekiama. Pasirinkite kitą."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Spustelėkite „Bandyti dar kartą“, kad atnaujintumėte apsaugą. „Atjungti“ leidžia naršyti be FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Iš naujo prisijunkite prie paskyros, kad atnaujintumėte apsaugą. „Atjungti“ leidžia naršyti be FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Naršyklės ryšį jau valdo kitas plėtinys"
@@ -567,7 +579,13 @@
     "message": "Įrenginių limitas nepasiekiamas"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Serveris nepatvirtino, kad naujas ryšys sukurtas. Automatinis pakartotinis jungimasis pristabdytas."
+    "message": "Serveris nepatvirtino naujo ryšio. Pasirinkite „Bandyti dar kartą“, kad pakartotumėte bandymą."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Serveris nepatvirtino naujo ryšio. FuzeVPN automatiškai bandys dar kartą."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Dabartinis jūsų ryšys vis dar saugo šią naršyklę. Serveris dar nepatvirtino ryšio atnaujinimo."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Išsaugotos svetainių išimtys buvo išvalytos, nes jų nepavyko nuskaityti. Iš naujo pridėkite svetaines, kurias norite neįtraukti."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Naršyklėje Firefox atidarykite about:addons → FuzeVPN → Leidimai, leiskite prieigą prie visų svetainių ir bandykite dar kartą."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN reikia prieigos prie visų svetainių. Dešiniuoju pelės mygtuku spustelėkite jo piktogramą naršyklės įrankių juostoje, leiskite prieigą prie visų svetainių ir bandykite dar kartą."
   },
   "cancelAction": {
     "message": "Atšaukti"

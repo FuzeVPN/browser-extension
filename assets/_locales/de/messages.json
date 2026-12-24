@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Standort wird gewechselt…"
   },
+  "applyingChange": {
+    "message": "Änderung wird übernommen…"
+  },
   "statusProtected": {
     "message": "In diesem Browser geschützt"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Diese Aktion ist nicht mehr verfügbar. Versuche es erneut."
   },
+  "commandInterrupted": {
+    "message": "Eine andere Änderung hat diese Aktion unterbrochen. Versuche es erneut."
+  },
+  "previousLocationKept": {
+    "message": "Der Standort wurde nicht geändert. Der bisherige Standort bleibt erhalten."
+  },
   "error_invalid_location": {
     "message": "Dieser Standort ist nicht verfügbar. Wähle einen anderen."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Versuche es erneut, um den Schutz fortzusetzen. Trennen ermöglicht das Surfen ohne FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Melde dich erneut bei deinem Konto an, um den Schutz fortzusetzen. Trennen ermöglicht das Surfen ohne FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Eine andere Erweiterung verwaltet bereits die Verbindung des Browsers"
@@ -567,7 +579,13 @@
     "message": "Gerätelimit nicht verfügbar"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Der Server hat die Erstellung der neuen Verbindung nicht bestätigt. Die automatische Wiederverbindung ist pausiert."
+    "message": "Der Server hat die neue Verbindung nicht bestätigt. Wähle „Erneut versuchen“ für einen neuen Versuch."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Der Server hat die neue Verbindung nicht bestätigt. FuzeVPN versucht es automatisch erneut."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Deine aktuelle Verbindung schützt diesen Browser weiterhin. Der Server hat ihre Erneuerung nicht bestätigt."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Ihre gespeicherten Website-Ausnahmen wurden zurückgesetzt, weil sie nicht gelesen werden konnten. Fügen Sie die gewünschten Ausnahmen erneut hinzu."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Öffne in Firefox about:addons → FuzeVPN → Berechtigungen und erlaube den Zugriff auf alle Websites. Versuche es dann erneut."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN benötigt Zugriff auf alle Websites. Klicke mit der rechten Maustaste auf das FuzeVPN-Symbol in der Browser-Symbolleiste und erlaube den Zugriff auf alle Websites. Versuche es dann erneut."
   },
   "cancelAction": {
     "message": "Abbrechen"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import type { ExtensionApi, PlatformEventHandlers } from "../contracts/extension-api";
+import { heldAt, type ExtensionApi, type PlatformEventHandlers } from "../contracts/extension-api";
+import { boundedCall } from "../../core/shared/read-deadline";
 
 /** Resolve at access time: imports must not capture an absent API or a test fixture. */
 function nativeApi(): typeof chrome {
@@ -21,10 +22,13 @@ export function hasExtensionApi(): boolean {
 
 export async function configureTrustedStorage(): Promise<void> {
   const api = nativeApi();
-  await Promise.all([
-    api.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
-    api.storage.session.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
-  ]);
+  // A start-up awaits it before it reads anything, and a stop awaits that start-up.
+  await boundedCall(
+    Promise.all([
+      api.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
+      api.storage.session.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
+    ]),
+  );
 }
 
 export async function inspectWebRtc(): Promise<boolean> {
@@ -35,16 +39,14 @@ export async function inspectWebRtc(): Promise<boolean> {
   const settings = await Promise.all(
     contexts.map((incognito) => api.privacy.network.webRTCIPHandlingPolicy.get({ incognito })),
   );
-  return settings.every(
-    (setting) =>
-      setting.levelOfControl === "controlled_by_this_extension" &&
-      setting.value === "disable_non_proxied_udp",
-  );
+  return settings.every((setting) => heldAt(setting, "disable_non_proxied_udp"));
 }
 
 export function registerPlatformEvents(handlers: PlatformEventHandlers): void {
   const api = nativeApi();
-  api.proxy.settings.onChange.addListener(() => handlers.proxyChanged());
+  api.proxy.settings.onChange.addListener((details) =>
+    handlers.proxyChanged(details.levelOfControl),
+  );
   api.proxy.onProxyError.addListener((details) => handlers.proxyError(details.error));
   api.permissions.onRemoved.addListener(() => handlers.permissionsChanged());
   api.permissions.onAdded.addListener(() => handlers.permissionsChanged());

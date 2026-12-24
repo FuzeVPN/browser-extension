@@ -15,7 +15,7 @@
     "message": "FuzeVPN — Tapaka"
   },
   "actionConnected": {
-    "message": "FuzeVPN — Voaaro amin'ity mpitety ity"
+    "message": "FuzeVPN — Voaaro ity mpitety ity"
   },
   "actionReconnecting": {
     "message": "FuzeVPN — Mifandray indray"
@@ -71,8 +71,11 @@
   "statusChanging": {
     "message": "Manova toerana…"
   },
+  "applyingChange": {
+    "message": "Mampihatra ny fiovana…"
+  },
   "statusProtected": {
-    "message": "Voaaro amin'ity mpitety ity"
+    "message": "Voaaro ity mpitety ity"
   },
   "statusRefreshing": {
     "message": "Manavao amin'ny fomba azo antoka…"
@@ -105,10 +108,10 @@
     "message": "Famandrihana"
   },
   "refreshSubscription": {
-    "message": "Hanavao ny famandrihana"
+    "message": "Hanamarina indray ny famandrihana"
   },
   "refreshingSubscription": {
-    "message": "Manavao ny famandrihana…"
+    "message": "Manamarina indray ny famandrihana…"
   },
   "subscriptionActive": {
     "message": "Mavitrika"
@@ -117,7 +120,7 @@
     "message": "Tsy mavitrika"
   },
   "expiresOn": {
-    "message": "Lany daty: $1"
+    "message": "Daty fahataperana: $1"
   },
   "noExpiry": {
     "message": "Tsy misy daty fahataperana"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Tsy azo atao intsony ity asa ity. Andramo indray."
   },
+  "commandInterrupted": {
+    "message": "Nisy fiovana hafa nanapaka ity hetsika ity. Andramo indray."
+  },
+  "previousLocationKept": {
+    "message": "Tsy novana ny toerana. Voatazona ny toerana teo aloha."
+  },
   "error_invalid_location": {
     "message": "Tsy azo ampiasaina ity toerana ity. Misafidiana hafa."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Andramo indray mba hamerenana ny fiarovana. Ny fanapahana dia ahafahanao mitety tsy misy FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Midira indray amin'ny kaontinao mba hamerenana ny fiarovana. Ny fanapahana dia ahafahanao mitety tsy misy FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Fanitarana hafa no efa mitantana ny fifandraisan'ny mpitety"
@@ -510,7 +522,7 @@
     "message": "Mampihatra ny maningana…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Tapaka ny fiovana. Mijanona ihany ny fiarovana vonjimaika."
+    "message": "Tapaka ny fiovana. Mbola mihatra ny fanakanana vonjimaika."
   },
   "siteExclusionsSaveError": {
     "message": "Tsy vita ny fiovana. Hamarino ny fikiranao dia andramo indray."
@@ -567,7 +579,13 @@
     "message": "Tsy fantatra ny fetran'ny fitaovana"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Tsy nanamafy ny mpizara fa voaforona ny fifandraisana vaovao. Najanona ny fifandraisana indray ho azy."
+    "message": "Tsy nanamafy ny fifandraisana vaovao ny mpizara. Safidio ny “Andramo indray” mba hanandramana indray."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Tsy nanamafy ny fifandraisana vaovao ny mpizara. Hanandrana indray ho azy ny FuzeVPN."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Mbola miaro ity mpitety ity ny fifandraisanao ankehitriny. Mbola tsy nohamafisin'ny mpizara ny fanavaozana io fifandraisana io."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Naverina tamin'ny laoniny ny tranonkala maningana voatahiry satria tsy voavaky. Ampio indray ireo tranonkala tianao avahana."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Ao amin'ny Firefox, sokafy ny about:addons → FuzeVPN → Alalana ary omeo fidirana amin'ny tranonkala rehetra, dia andramo indray."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "Mila fidirana amin'ny tranonkala rehetra ny FuzeVPN. Tsindrio amin'ny bokotra havanan'ny totozy ny kisariny eo amin'ny bara fitaovan'ny mpitety, omeo fidirana amin'ny tranonkala rehetra, dia andramo indray."
   },
   "cancelAction": {
     "message": "Hanafoana"

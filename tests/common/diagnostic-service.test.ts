@@ -2506,6 +2506,20 @@ describe("DiagnosticService en usage depuis une page ou après redémarrage", ()
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 
+  it("OK DG6 a clock set back one second before a restart keeps the report", async () => {
+    const f = fixture();
+    const client = await currentClient(f.service);
+    const draft = await client.request({ type: "diagnostics_run" });
+    expectPrepared(draft);
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toHaveLength(1);
+    f.setNow(NOW - 1_000);
+    const restored = f.restart();
+    expect(
+      await restored.handle({ type: "diagnostics_report", reportId: draft.reportId }),
+    ).toMatchObject({ ok: true, report: { report_id: draft.reportId } });
+  });
+
   it("OK DG6 un recul pendant la sonde laisse l’identifiant confirmé immédiatement consultable", async () => {
     const f = fixture();
     const client = await currentClient(f.service);
@@ -3073,5 +3087,157 @@ describe("Reprise, compteurs et notifications des historiques", () => {
     expect(f.changes.map((s) => s.connectionHistoryCount)).toEqual([1, 2]);
     expect(f.changes[1]!.revision).toBeGreaterThan(f.changes[0]!.revision);
     expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
+  });
+});
+
+describe("a deletion of the technical history which storage first refused", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["the planned retry", "alarm"],
+    ["another command", "command"],
+  ] as const)("OK E4 The deletion warning is lifted once %s has emptied storage", async (_, by) => {
+    const f = fixture();
+    let stored: unknown;
+    const journal = new ConnectionJournal({
+      storage: {
+        read: async () => stored,
+        write: async (events) => {
+          stored = structuredClone(events);
+        },
+      },
+      now: f.dependencies.now,
+    });
+    const service = new DiagnosticService({ ...f.dependencies, connectionHistory: journal });
+    await service.initialize();
+    service.capture("connect")({ ok: false, commandError: "network_error" });
+    await vi.waitFor(() => expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1));
+
+    const write = f.storage.session.set.getMockImplementation()!;
+    f.storage.session.set.mockImplementation(async (value) => {
+      if (DIAGNOSTIC_HISTORY_KEY in value) throw new Error("storage");
+      return write(value);
+    });
+    expect(await sendTo(service, { type: "diagnostics_clear_history" })).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { historyClearPending: true },
+    });
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
+
+    // The warning stays for as long as the history is still stored.
+    f.setNow(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)!);
+    f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+    await service.historyAlarm().catch(() => undefined);
+    expect(service.state().historyClearPending).toBe(true);
+
+    f.storage.session.set.mockImplementation(write);
+    f.changes.length = 0;
+    if (by === "command")
+      expect(await sendTo(service, { type: "diagnostics_clear_history" })).toMatchObject({
+        ok: true,
+      });
+    else {
+      f.setNow(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)!);
+      f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+      await service.historyAlarm();
+    }
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toEqual([]);
+    expect(service.state().historyClearPending ?? false).toBe(false);
+    // The open pages are told, without having to ask.
+    expect(f.changes.at(-1)?.historyClearPending ?? false).toBe(false);
+    expect(f.changes.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a browser which never answers a diagnostic operation", () => {
+  beforeEach(() => vi.useFakeTimers({ now: NOW }));
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  type AlarmMock = ReturnType<typeof vi.fn<(name: string) => Promise<unknown>>>;
+  const never = () => new Promise<never>(() => undefined);
+  const nativeAlarms = () =>
+    (browser as unknown as { alarms: Record<"create" | "get" | "clear", AlarmMock> }).alarms;
+  /** What a page receives before it gives the worker up. */
+  async function answered<T>(reply: Promise<T>): Promise<T | "unanswered"> {
+    let value: T | "unanswered" = "unanswered";
+    void reply.then((result) => {
+      value = result;
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+    return value;
+  }
+
+  it.each(["create", "get"] as const)(
+    "OK ECH4 Reports are still prepared while alarms.%s never answers",
+    async (method) => {
+      const f = fixture();
+      nativeAlarms()[method].mockImplementation(never);
+      expect(await answered(f.send({ type: "diagnostics_run" }))).toMatchObject({ ok: true });
+      expect(nativeAlarms()[method]).toHaveBeenCalled();
+      expect(f.service.state().preparing).toBe(false);
+      expect(await answered(f.send({ type: "diagnostics_run" }))).toMatchObject({ ok: true });
+      expect(f.service.state().reports).toHaveLength(2);
+    },
+  );
+
+  it("OK ECH4 The diagnostics page still gets its state while alarms.clear never answers", async () => {
+    const f = fixture();
+    nativeAlarms().clear.mockImplementation(never);
+    expect(await answered(f.send({ type: "diagnostics_state" }))).toMatchObject({ ok: true });
+    expect(nativeAlarms().clear).toHaveBeenCalled();
+  });
+
+  it("OK ECH4 A report stays available for export while its storage never answers", async () => {
+    const f = fixture();
+    await answered(f.service.initialize());
+    f.storage.session.set.mockImplementation(never);
+    const answer = await answered(f.send({ type: "diagnostics_run" }));
+    expect(answer).toMatchObject({ ok: true, state: { reports: [{ temporary: true }] } });
+    expect(f.service.state().preparing).toBe(false);
+  });
+
+  it("OK ECH4 Incidents are still recorded after a data consent read which never answered", async () => {
+    const f = fixture();
+    expect(await answered(f.send({ type: "diagnostics_set_auto", enabled: true }))).toMatchObject({
+      ok: true,
+    });
+    f.dependencies.canSendDiagnostics.mockImplementationOnce(never);
+    f.service.record("connect", { ok: false, commandError: "unknown_error" });
+    await vi.advanceTimersByTimeAsync(15_000);
+    f.service.record("logout", { ok: false, commandError: "unknown_error" });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(f.service.state().historyCount).toBe(2);
+    expect(f.service.state().reports).toHaveLength(1);
+  });
+
+  it("OK ECH4 An alarm answer which comes too late never delays the purge of the history", async () => {
+    const f = fixture();
+    await answered(f.service.initialize());
+    // The first removal is only carried out a minute later.
+    const { clear } = nativeAlarms();
+    const remove = clear.getMockImplementation()!;
+    const stalled = deferred<undefined>();
+    f.service.record("connect", { ok: false, commandError: "unknown_error" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBeDefined();
+    clear.mockImplementationOnce(async (name: string) => {
+      await stalled.promise;
+      return remove(name);
+    });
+    expect(await answered(f.send({ type: "diagnostics_clear_history" }))).toMatchObject({
+      ok: true,
+    });
+    expect(clear).toHaveBeenCalled();
+    f.service.record("connect", { ok: false, commandError: "unknown_error" });
+    await vi.advanceTimersByTimeAsync(0);
+    const purge = f.alarms.get(DIAGNOSTIC_HISTORY_ALARM);
+    expect(purge).toBeDefined();
+    stalled.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(purge);
   });
 });

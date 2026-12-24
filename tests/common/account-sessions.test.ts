@@ -1136,6 +1136,42 @@ describe("the delay before a rotation is sent again", () => {
     expect(server.rotations).toHaveLength(2);
   });
 
+  it("OK N3 is counted once by the workers which follow a clock set back", async () => {
+    for (const [fault, seconds] of [
+      [new NetworkError("timeout"), 2],
+      // What the server asked for is waited for in full.
+      [new ApiError("rate_limited", 429, 600), 600],
+    ] as const) {
+      const f = setup();
+      f.server.faults.push(fault);
+      await f.sessions.credential(HANDLE);
+      f.clock.now -= 3 * HOUR;
+      const corrected = f.clock.now;
+
+      // The browser starts several workers during the delay.
+      for (const elapsed of [0, 0.5, 0.9]) {
+        f.clock.now = corrected + elapsed * seconds * 1_000;
+        await f.worker().credential(HANDLE);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(f.server.rotations).toHaveLength(1);
+      }
+      f.clock.now = corrected + seconds * 1_000;
+      expect(await f.worker().credential(HANDLE)).not.toBe(HANDLE);
+      expect(f.server.rotations).toHaveLength(2);
+    }
+  });
+
+  it.each([0, -5, "soon"])("ignores a stored duration which is none (%s)", async (duration) => {
+    const f = setup();
+    f.server.faults.push(new NetworkError("timeout"));
+    await f.sessions.credential(HANDLE);
+    (f.stored().sessions[0] as unknown as { retryDelay: unknown }).retryDelay = duration;
+    expect(await f.worker().credential(HANDLE)).toBe(HANDLE);
+    expect(f.server.rotations).toHaveLength(1);
+    f.clock.now += 2_000;
+    expect(await f.worker().credential(HANDLE)).not.toBe(HANDLE);
+  });
+
   it("is never longer than an hour, even when a stored value says so", async () => {
     const f = setup();
     f.server.faults.push(new NetworkError("timeout"));

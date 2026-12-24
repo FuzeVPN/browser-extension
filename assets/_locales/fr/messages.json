@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Changement d’emplacement…"
   },
+  "applyingChange": {
+    "message": "Modification en cours…"
+  },
   "statusProtected": {
     "message": "Protégé dans ce navigateur"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Cette opération n’est plus disponible. Réessayez."
   },
+  "commandInterrupted": {
+    "message": "Une autre modification a interrompu cette action. Recommencez."
+  },
+  "previousLocationKept": {
+    "message": "L’emplacement n’a pas été changé. L’ancien emplacement est conservé."
+  },
   "error_invalid_location": {
     "message": "Cet emplacement est indisponible. Choisissez-en un autre."
   },
@@ -296,6 +305,9 @@
   "recoveryHelp": {
     "message": "Réessayez pour reprendre la protection. Déconnecter permet de naviguer sans FuzeVPN."
   },
+  "sessionRefusedHelp": {
+    "message": "Reconnectez-vous à votre compte pour reprendre la protection. Déconnecter permet de naviguer sans FuzeVPN."
+  },
   "proxyConflictTitle": {
     "message": "Une autre extension gère déjà la connexion du navigateur"
   },
@@ -333,7 +345,7 @@
     "message": "Protection WebRTC"
   },
   "webRtcHelp": {
-    "message": "Aide à garder votre adresse IP privée pendant les appels Web. Certains appels peuvent échouer. Le désactiver peut révéler votre adresse IP réelle."
+    "message": "Aide à garder votre adresse IP privée pendant les appels Web. Certains appels peuvent échouer. Désactiver cette protection peut révéler votre adresse IP réelle."
   },
   "securityEffectiveState": {
     "message": "$1 · $2"
@@ -510,7 +522,7 @@
     "message": "Application des exceptions…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Modification interrompue. La garde provisoire reste en place."
+    "message": "Modification interrompue. Le blocage temporaire reste actif."
   },
   "siteExclusionsSaveError": {
     "message": "Impossible de terminer la modification. Vérifiez les réglages et réessayez."
@@ -567,7 +579,13 @@
     "message": "Quota indisponible"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Le serveur n’a pas confirmé la création de la nouvelle connexion. La reconnexion automatique est suspendue."
+    "message": "Le serveur n’a pas confirmé la nouvelle connexion. Choisissez Réessayer pour recommencer."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Le serveur n’a pas confirmé la nouvelle connexion. FuzeVPN fera automatiquement une nouvelle tentative."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Votre connexion actuelle protège encore ce navigateur. Le serveur n’a pas confirmé son renouvellement."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Les sites exclus enregistrés ont été réinitialisés car ils étaient illisibles. Ajoutez à nouveau les sites à exclure."
@@ -761,6 +779,9 @@
   "error_host_permissions_required": {
     "message": "Dans Firefox, ouvrez about:addons → FuzeVPN → Permissions et autorisez l’accès à tous les sites, puis réessayez."
   },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN a besoin d’accéder à tous les sites. Faites un clic droit sur son icône dans la barre du navigateur, autorisez l’accès à tous les sites, puis réessayez."
+  },
   "cancelAction": {
     "message": "Annuler"
   },
@@ -921,7 +942,7 @@
     "message": "Suppression locale et fichiers exportés"
   },
   "privacyNoticeDelete": {
-    "message": "Dans Diagnostics, effacez l’historique technique ou supprimez un rapport local. Effacer l’historique ne supprime pas les copies de rapports existantes. Annuler ou supprimer localement ne rappelle pas des données déjà reçues par le service, y compris un envoi arrivé avant son annulation. Les exports téléchargés sont des fichiers distincts à supprimer vous-même."
+    "message": "Dans Diagnostics, effacez l’historique technique ou supprimez un rapport local. Effacer l’historique ne supprime pas les copies de rapports existantes. Annuler ou supprimer localement ne retire pas les données déjà reçues par le service, y compris un envoi arrivé avant son annulation. Les exports téléchargés sont des fichiers distincts à supprimer vous-même."
   },
   "privacyNoticeServerTitle": {
     "message": "Conservation serveur et demandes"

@@ -33,7 +33,7 @@ import {
   type SecurityState,
   type SecurityStatus,
 } from "../../src/core/shared/security";
-import type { SecurityStorage } from "../../src/core/storage/security-storage";
+import type { SecurityStorage, StopOrder } from "../../src/core/storage/security-storage";
 import type { NetworkSafetyService } from "../../src/core/background/network-safety";
 import {
   EMPTY_PERSISTED_STATE,
@@ -590,6 +590,13 @@ export class FakeSecurityStorage implements SecurityStorage {
   async writeTemporaryGuard(armed: boolean): Promise<void> {
     this.temporaryGuard = armed;
   }
+  stopOrder: StopOrder | null = null;
+  async readStopOrder(): Promise<StopOrder | null> {
+    return this.stopOrder;
+  }
+  async writeStopOrder(order: StopOrder | null): Promise<void> {
+    this.stopOrder = order;
+  }
   async read(
     legacyAutoConnect: boolean,
     selectedLocationId: string | null,
@@ -622,6 +629,7 @@ export function createHarness(options?: {
   accountCache?: import("../../src/core/storage/account-cache-storage").AccountCacheStorage;
   /** The guard a browser keeps between two workers, when a test shares it. */
   safety?: FakeSafety;
+  preferences?: import("../../src/core/background/state-machine").ControllerDependencies["preferences"];
 }) {
   const api = new FakeApi();
   const storage = new FakeStorage();
@@ -651,6 +659,7 @@ export function createHarness(options?: {
     siteExclusionStorage: options?.siteExclusionStorage,
     cleanupStorage: options?.cleanupStorage,
     accountCache: options?.accountCache,
+    preferences: options?.preferences,
     now: () => now,
     // setNow advances both clocks in ordinary scenarios. Clock-correction tests
     // drive performance separately, so a change of civil time cannot advance it.

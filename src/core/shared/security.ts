@@ -6,6 +6,8 @@ export interface SecurityState {
   protectionRequested: boolean;
   reconnectAttempts: number;
   nextRetryAt: number | null;
+  /** How long that retry had to wait: bounds it if the clock was set back between workers. */
+  nextRetryAfterMs?: number;
   retrySuspended: boolean;
   proxyCreationUncertain: boolean;
   /**
@@ -39,8 +41,19 @@ export interface SecurityState {
    * succeeds does not end it: only one which lasted does, or a deliberate disconnection.
    */
   backoffLevel?: number;
+  /**
+   * How many retries a cause of LIMITED_RETRY_CAUSES has used. It ends like backoffLevel,
+   * and with an attempt which the user asks for.
+   */
+  limitedRetries?: number;
   /** Since when protection has been up without a failure. Absent while it is down. */
   connectedSince?: number;
+  /**
+   * The revision of a change of the exclusions which a stop withdrew and which storage
+   * refused to replace. A worker which still reads that change there, or an earlier one,
+   * does not complete it. It stays: every later change has a greater revision.
+   */
+  withdrawnExclusions?: number;
 }
 
 /** The failures after which the connection is tried again by itself. */
@@ -54,27 +67,64 @@ export const RETRY_CAUSES = [
   "rate_limited",
 ] as const;
 
-export type RetryCause = (typeof RETRY_CAUSES)[number];
+/**
+ * The failures which may be an accident: a browser call or a local store which refused
+ * or did not answer in time, an answer which makes no sense. Nothing tells them from a
+ * condition which lasts: they are tried again too, MAX_LIMITED_RETRIES times at most.
+ */
+export const LIMITED_RETRY_CAUSES = [
+  "storage_unavailable",
+  "unknown_error",
+  "invalid_response",
+  "not_found",
+  "device_proof_replayed",
+] as const;
+
+export const MAX_LIMITED_RETRIES = 5;
+
+export type RetryCause = (typeof RETRY_CAUSES)[number] | (typeof LIMITED_RETRY_CAUSES)[number];
+
+export function isLimitedRetryCause(value: unknown): boolean {
+  return LIMITED_RETRY_CAUSES.some((cause) => cause === value);
+}
 
 export function isRetryCause(value: unknown): value is RetryCause {
-  return RETRY_CAUSES.some((cause) => cause === value);
+  return RETRY_CAUSES.some((cause) => cause === value) || isLimitedRetryCause(value);
 }
 
 /**
- * Refusals of the account itself. Unlike a local condition, which every startup checks
- * again, they are still the reason of a suspended protection after a worker restart.
+ * What leaves protection suspended until the next attempt: only the user can resolve it,
+ * with the service or by granting a permission, or nothing tries it again by itself. It is
+ * still the reason after a worker restart. A setting which another extension holds is not
+ * one of them: every startup checks it again.
  */
 export const SUSPENSION_CAUSES = [
   "subscription_required",
   "email_verification_required",
   "device_limit",
   "device_revoked_limit",
+  "device_proof_invalid",
+  "device_exists",
+  "invalid_location",
+  "proxy_authentication_failed",
+  "unauthorized",
+  "api_token_expired",
+  "host_permissions_required",
+  "private_browsing_required",
+  "traffic_guard_failed",
+  "proxy_unavailable",
+  ...LIMITED_RETRY_CAUSES,
 ] as const;
 
 export type SuspensionCause = (typeof SUSPENSION_CAUSES)[number];
 
 export function isSuspensionCause(value: unknown): value is SuspensionCause {
   return SUSPENSION_CAUSES.some((cause) => cause === value);
+}
+
+/** What failed without a refusal which the user could resolve. */
+export function isLocalCause(cause: SuspensionCause): boolean {
+  return cause === "traffic_guard_failed" || isRetryCause(cause);
 }
 
 /** The state with its suspension cause set, or removed when there is none. */
@@ -109,7 +159,12 @@ export const DEFAULT_SECURITY_STATE: SecurityState = {
 export interface SecurityStatus {
   trafficBlocked: boolean;
   webRtcProtected: boolean;
+  /** Set when that policy is only the one of another extension, whatever this one asked for. */
+  webRtcHeldElsewhere?: true;
   filterActive: boolean;
   /** Verified scope of the guard; excluded destinations may remain reachable. */
   blockingScope?: "none" | "all" | "except_excluded" | "unverified";
+  /** Set when the browser did not answer in time: what is not found active may well be. */
+  filterUnread?: true;
+  webRtcUnread?: true;
 }
