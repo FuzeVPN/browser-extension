@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { extensionApi } from "@platform/bridge";
-import type { ProxySession } from "../api/types";
+import { localExpiry, localIssue, type ProxySession } from "../api/types";
 import {
   ALARM_EXPIRY,
   ALARM_REFRESH,
@@ -9,6 +9,7 @@ import {
   PROXY_EXPIRY_MARGIN_MS,
   REFRESH_RETRY_MS,
 } from "../shared/config";
+import { boundedCall } from "../shared/read-deadline";
 
 export interface AlarmService {
   scheduleSession(session: ProxySession, refreshAt?: number | null): Promise<void>;
@@ -19,6 +20,7 @@ export interface AlarmService {
   clearAll(): Promise<void>;
 }
 
+/** Every call is bounded: an alarm API which does not answer holds neither a stop nor a connection. */
 export class ExtensionAlarmService implements AlarmService {
   async scheduleSession(
     session: ProxySession,
@@ -26,11 +28,11 @@ export class ExtensionAlarmService implements AlarmService {
   ): Promise<void> {
     await Promise.all([
       refreshAt === null
-        ? extensionApi.alarms.clear(ALARM_REFRESH)
+        ? clearAlarm(ALARM_REFRESH)
         : createVerifiedAlarm(ALARM_REFRESH, refreshAt),
       // A session is refused this margin before the server ends it. The alarm which
       // replaces it is due then, not once that margin has passed without protection.
-      createVerifiedAlarm(ALARM_EXPIRY, Date.parse(session.expiresAt) - PROXY_EXPIRY_MARGIN_MS),
+      createVerifiedAlarm(ALARM_EXPIRY, localExpiry(session) - PROXY_EXPIRY_MARGIN_MS),
     ]);
   }
 
@@ -39,7 +41,7 @@ export class ExtensionAlarmService implements AlarmService {
   }
 
   async clearRefresh(): Promise<void> {
-    await extensionApi.alarms.clear(ALARM_REFRESH);
+    await clearAlarm(ALARM_REFRESH);
   }
 
   async scheduleReconnect(when: number): Promise<void> {
@@ -47,15 +49,11 @@ export class ExtensionAlarmService implements AlarmService {
   }
 
   async clearReconnect(): Promise<void> {
-    await extensionApi.alarms.clear(ALARM_RECONNECT);
+    await clearAlarm(ALARM_RECONNECT);
   }
 
   async clearAll(): Promise<void> {
-    await Promise.all([
-      extensionApi.alarms.clear(ALARM_REFRESH),
-      extensionApi.alarms.clear(ALARM_EXPIRY),
-      extensionApi.alarms.clear(ALARM_RECONNECT),
-    ]);
+    await Promise.all([ALARM_REFRESH, ALARM_EXPIRY, ALARM_RECONNECT].map(clearAlarm));
   }
 }
 
@@ -65,19 +63,24 @@ export class AlarmNotScheduledError extends Error {
   }
 }
 
+async function clearAlarm(name: string): Promise<void> {
+  await boundedCall(extensionApi.alarms.clear(name));
+}
+
 async function createVerifiedAlarm(name: string, when: number): Promise<void> {
   // Chrome 108–110 returns void from create(); get() already supports promises.
   // scheduledTime remains the requested deadline even when Chrome fires late.
-  await extensionApi.alarms.create(name, { when });
-  const alarm = await extensionApi.alarms.get(name);
+  const created = extensionApi.alarms.create(name, { when }) as Promise<void> | undefined;
+  if (created) await boundedCall(created);
+  const alarm = await boundedCall(extensionApi.alarms.get(name));
   if (alarm?.name !== name || alarm.scheduledTime !== when) {
     throw new AlarmNotScheduledError(name);
   }
 }
 
 export function computeRefreshAt(session: ProxySession, now: number): number {
-  const issued = Date.parse(session.issuedAt);
-  const expires = Date.parse(session.expiresAt);
-  const requested = issued + session.refreshAfterSeconds * 1_000;
-  return Math.max(now + 1_000, Math.min(requested, expires - REFRESH_RETRY_MS));
+  const delay = session.refreshAfterSeconds * 1_000;
+  // From now at the latest, whatever a session dated by another clock says.
+  const requested = Math.min(localIssue(session), now) + delay;
+  return Math.max(now + 1_000, Math.min(requested, localExpiry(session) - REFRESH_RETRY_MS));
 }

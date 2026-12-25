@@ -2,31 +2,19 @@
 
 // Built-popup UI checks with a synthetic runtime. No account, proxy or live website is used.
 // Routing and service-worker integration are checked separately by browser-site-exclusions-check.
-// Optional: CHROME_EXTENSION_DIR, PLAYWRIGHT_MODULE_PATH, CHROMIUM_EXECUTABLE,
+// Requires PLAYWRIGHT_MODULE_PATH. Optional: CHROME_EXTENSION_DIR, CHROMIUM_EXECUTABLE,
 // SITE_EXCLUSIONS_UI_OUTPUT (report/screenshot directory).
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
+import { nativeTool } from "../../../scripts/validation-common.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const require = createRequire(import.meta.url);
-let playwrightPath = process.env.PLAYWRIGHT_MODULE_PATH;
-if (!playwrightPath) {
-  try {
-    playwrightPath = require.resolve("playwright");
-  } catch {
-    playwrightPath = join(
-      homedir(),
-      ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-    );
-  }
-}
-const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const temporary = await mkdtemp(join(tmpdir(), "fuzevpn-exclusions-ui-"));
 const output = resolve(process.env.SITE_EXCLUSIONS_UI_OUTPUT ?? temporary);
 const extension = resolve(process.env.CHROME_EXTENSION_DIR ?? join(root, "dist/chrome"));

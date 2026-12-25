@@ -2,7 +2,13 @@
 
 import type { ProxySession } from "../../core/api/types";
 import { API_BASE_URL, STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../core/shared/config";
-import { withReadDeadline } from "../../core/shared/read-deadline";
+import {
+  boundedCall,
+  boundedRead,
+  nativeRead,
+  unlessSilent,
+  withReadDeadline,
+} from "../../core/shared/read-deadline";
 import {
   MAX_SITE_EXCLUSIONS,
   validateSiteExclusionPolicy,
@@ -67,7 +73,7 @@ export class PlatformProxyService implements ProxyService {
     assertExclusions(previous);
     assertExclusions(next);
     await this.assertControllable();
-    const current = await browser.proxy.settings.get({});
+    const current = await nativeRead(() => browser.proxy.settings.get({}));
     if (current.levelOfControl !== "controlled_by_this_extension") {
       if (current.levelOfControl === "controllable_by_this_extension") return;
       throw new ProxyControlError(current.levelOfControl);
@@ -102,10 +108,10 @@ export class PlatformProxyService implements ProxyService {
   }
 
   async assertControllable(): Promise<void> {
-    if (!(await browser.extension.isAllowedIncognitoAccess())) {
+    if (!(await nativeRead(() => browser.extension.isAllowedIncognitoAccess()))) {
       throw new ProxyControlError("private_browsing_required");
     }
-    if (!(await browser.permissions.contains({ origins: ["<all_urls>"] }))) {
+    if (!(await nativeRead(() => browser.permissions.contains({ origins: ["<all_urls>"] })))) {
       throw new ProxyControlError("host_permissions_required");
     }
     const level = await this.getControlLevel();
@@ -119,7 +125,9 @@ export class PlatformProxyService implements ProxyService {
     await this.assertControllable();
     // The endpoint being replaced may have been inherited from an earlier browser
     // session, whose history is gone: its late challenges are still ours to cancel.
-    await this.rememberOwnedEndpoint();
+    await (
+      await this.rememberOwnedEndpoint()
+    ).saved;
     // A request may receive its first 407 after this proxy is cleared. Keep only
     // its endpoint (never credentials) for canceling those late challenges.
     await this.rememberEndpoint(session);
@@ -135,7 +143,7 @@ export class PlatformProxyService implements ProxyService {
   async ensureBlockingConfiguration(): Promise<void> {
     await this.assertControllable();
     if (await this.isGuardedConfiguration()) return;
-    const current = await browser.proxy.settings.get({});
+    const current = await nativeRead(() => browser.proxy.settings.get({}));
     const configuration =
       current.levelOfControl === "controlled_by_this_extension" &&
       readProxyConfiguration(current.value);
@@ -162,7 +170,7 @@ export class PlatformProxyService implements ProxyService {
   }
 
   /** Records the endpoint this extension owns before it is replaced or cleared. */
-  private async rememberOwnedEndpoint(): Promise<void> {
+  private async rememberOwnedEndpoint(): Promise<{ saved: Promise<void> }> {
     const current = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
       wait(browser.proxy.settings.get({})),
     ).catch(() => null);
@@ -170,17 +178,19 @@ export class PlatformProxyService implements ProxyService {
     if (current?.levelOfControl === "controlled_by_this_extension" && configuration) {
       // Also covers a configuration created before endpoint tracking existed.
       // Failure to persist this cancel-only history must not prevent the change.
-      await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
-        wait(this.rememberEndpoint(configuration.endpoint)),
-      ).catch(() => undefined);
+      return {
+        saved: boundedRead(this.rememberEndpoint(configuration.endpoint)).catch(() => undefined),
+      };
     }
+    return { saved: Promise.resolve() };
   }
 
   async clear(): Promise<void> {
+    // Its durable copy does not delay the removal: this worker already remembers it.
     await this.rememberOwnedEndpoint();
     await browser.proxy.settings.clear({ scope: "regular" });
     if (
-      (await this.readSettings()).some(
+      (await unlessSilent(this.readSettings()))?.some(
         (result) => result.levelOfControl === "controlled_by_this_extension",
       )
     ) {
@@ -197,15 +207,16 @@ export class PlatformProxyService implements ProxyService {
   }
 
   async isConfiguredProxyChallenge(challenger: ProxyChallenger): Promise<boolean> {
-    return (await this.readSettings()).every(
-      (result) =>
-        result.levelOfControl === "controlled_by_this_extension" &&
-        matchesChallenger(result.value, challenger),
+    // The authentication handler holds no lock and sets its own, longer deadline.
+    const result: ProxySettingsResult = await browser.proxy.settings.get({});
+    return (
+      result.levelOfControl === "controlled_by_this_extension" &&
+      matchesChallenger(result.value, challenger)
     );
   }
 
   private async readSettings(): Promise<ProxySettingsResult[]> {
-    return [await browser.proxy.settings.get({})];
+    return [await nativeRead(() => browser.proxy.settings.get({}))];
   }
 
   private async verifyExclusions(
@@ -240,9 +251,12 @@ export class PlatformProxyService implements ProxyService {
     await this.withEndpointStorage(async () => {
       await this.loadEndpoints();
       // Memory-backed session storage survives background suspension, never a browser restart.
-      await browser.storage.session.set({
-        [PROXY_ENDPOINTS_KEY]: [...this.usedEndpoints.values()],
-      });
+      // Bounded, or one write which does not answer would refuse every later connection.
+      await boundedCall(
+        browser.storage.session.set({
+          [PROXY_ENDPOINTS_KEY]: [...this.usedEndpoints.values()],
+        }),
+      );
     });
   }
 

@@ -2,27 +2,21 @@
 
 // Built extension worker and popup against a synthetic account API which holds the
 // choice of the account for the ad blocker; no filtering is exercised.
-// Optional: CHROME_EXTENSION_DIR, PLAYWRIGHT_MODULE_PATH, CHROMIUM_EXECUTABLE,
+// Requires PLAYWRIGHT_MODULE_PATH. Optional: CHROME_EXTENSION_DIR, CHROMIUM_EXECUTABLE,
 // AD_BLOCKER_OUTPUT. No production connection or credentials are used.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
+import { createChromiumProfile, nativeTool } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 import { installSyntheticWebAuth, assertSyntheticTokenRequest } from "./synthetic-web-auth.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const playwright =
-  process.env.PLAYWRIGHT_MODULE_PATH ??
-  join(
-    homedir(),
-    ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-  );
-const { chromium } = await import(pathToFileURL(resolve(playwright)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const output = resolve(
   process.env.AD_BLOCKER_OUTPUT ?? (await mkdtemp(join(tmpdir(), "ad-blocker-"))),
 );

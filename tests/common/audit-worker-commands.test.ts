@@ -629,10 +629,17 @@ describe("worker command responses and fallback publication", () => {
     const f = await fixture();
     f.snapshot.protected = true;
     f.snapshot.locations = [];
+    f.snapshot.activeLocationId = "frankfurt-01";
     await expect(f.send({ type: "select_automatic_location" })).resolves.toMatchObject({
       ok: true,
     });
-    expect(f.business).toHaveBeenCalledExactlyOnceWith("connect", null, expect.any(Function));
+    // The mode is what is asked for: the location in place only stands for no preference.
+    expect(f.business).toHaveBeenCalledExactlyOnceWith(
+      "changeLocation",
+      "frankfurt-01",
+      expect.any(Function),
+      true,
+    );
   });
 
   it("preserves a capacity refusal through a catalog refresh response", async () => {
@@ -1037,7 +1044,7 @@ describe("worker command responses and fallback publication", () => {
           type: "main_frame",
         });
         await vi.waitFor(() => expect(f.getActiveSession).toHaveBeenCalled());
-        f.emitEvent(event, ...(event === "permissions.onRemoved" ? [{}] : []));
+        f.emitEvent(event, {});
         // What the controller holds once the event has reached it, not yet published.
         f.snapshot.trafficBlocked = blockedSince;
         reading.resolve();

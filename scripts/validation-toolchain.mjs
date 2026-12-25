@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { projectRoot, sha256 } from "./validation-common.mjs";
+import { nativeTool, projectRoot, sha256 } from "./validation-common.mjs";
 
 function versionAtLeast(actual, minimum) {
   const current = actual.split(".").map(Number);
@@ -31,21 +29,7 @@ export async function existingToolchain(environment) {
       "utf8",
     ),
   );
-  const require = createRequire(join(projectRoot, "package.json"));
-  const bundled = join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies");
-  let playwrightModule = process.env.PLAYWRIGHT_MODULE_PATH;
-  if (!playwrightModule) {
-    try {
-      playwrightModule = require.resolve("playwright");
-    } catch {
-      playwrightModule = join(bundled, "node/node_modules/playwright/index.mjs");
-    }
-  }
-  playwrightModule = resolve(playwrightModule);
-  if (!existsSync(playwrightModule))
-    throw new Error(
-      "Existing Playwright module missing. Set PLAYWRIGHT_MODULE_PATH; no dependency is installed automatically.",
-    );
+  const playwrightModule = nativeTool("PLAYWRIGHT_MODULE_PATH");
   // Resolve the already installed browser before applying the isolated LOCALAPPDATA.
   const { chromium } = await import(pathToFileURL(playwrightModule).href);
   const chromiumExecutable = resolve(
@@ -58,13 +42,7 @@ export async function existingToolchain(environment) {
     throw new Error(
       "Existing Chromium binary missing. Set CHROMIUM_EXECUTABLE; this runner never downloads a browser.",
     );
-  const pythonExecutable = resolve(
-    process.env.PYTHON_EXECUTABLE || join(bundled, "python/python.exe"),
-  );
-  if (!existsSync(pythonExecutable))
-    throw new Error(
-      "Existing Python binary missing. Set PYTHON_EXECUTABLE; this runner never installs Python.",
-    );
+  const pythonExecutable = nativeTool("PYTHON_EXECUTABLE");
   const python = spawnSync(
     pythonExecutable,
     [

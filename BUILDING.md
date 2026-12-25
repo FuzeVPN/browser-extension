@@ -1,4 +1,4 @@
-# Building and validating FuzeVPN 1.1.11
+# Building and validating FuzeVPN 1.1.13
 
 These instructions are the English reconstruction guide for the source archive. Run every command from the extracted repository root.
 
@@ -59,7 +59,7 @@ The separate `node scripts/verify-dist.mjs` command reconstructs executable outp
 
 ### Checks for a pull request
 
-Run these checks in a Git checkout with the intended files staged. The publication audit examines the public files, the index and Git history. The inventory check compares the list of source paths with the index. The dependency check needs an online npm registry and includes development dependencies even when npm is configured for production.
+Run these checks in a Git checkout with the intended files staged. The publication audit examines the public files, the index and Git history, including commit and annotated tag messages. The inventory check compares the list of source paths with the index. The dependency check needs an online npm registry and includes development dependencies even when npm is configured for production.
 
 ```text
 npm run audit:publication
@@ -87,7 +87,7 @@ node scripts/validate-browser.mjs chrome --preflight
 node scripts/validate-browser.mjs chrome web-auth-integration
 ```
 
-`PLAYWRIGHT_MODULE_PATH`, `CHROMIUM_EXECUTABLE`, `EDGE_EXECUTABLE`, `FIREFOX_EXECUTABLE`, `GECKODRIVER_EXECUTABLE` and `PYTHON_EXECUTABLE` select existing tools. Firefox qualification requires Windows, Firefox 160.0.1 and geckodriver 0.37.1 installed in advance. Firefox 140 remains the extension's minimum supported desktop version. See [docs/TESTING.md](docs/TESTING.md) for all prerequisites. Temporary profiles and caches are confined to this repository. Never supply a personal browser profile.
+`PLAYWRIGHT_MODULE_PATH`, `CHROMIUM_EXECUTABLE`, `EDGE_EXECUTABLE`, `FIREFOX_EXECUTABLE`, `GECKODRIVER_EXECUTABLE` and `PYTHON_EXECUTABLE` select existing tools. `PYTHON_EXECUTABLE` has no default, and `PLAYWRIGHT_MODULE_PATH` is required unless Playwright is installed in the project. A missing tool stops the run with the variable to set. Firefox qualification requires Windows, Firefox 160.0.1 and geckodriver 0.37.1 installed in advance. Firefox 140 remains the extension's minimum supported desktop version. See [docs/TESTING.md](docs/TESTING.md) for all prerequisites. Temporary profiles and caches are confined to this repository. Never supply a personal browser profile.
 
 Before launching each browser the runner reconstructs its distribution in memory and rejects any mismatch. `node scripts/validate-browser.mjs --verify-only` performs these checks on all targets without requiring the native toolchain. The standard CI workflow runs these checks and produces candidate packages.
 
@@ -120,11 +120,11 @@ npm run package
 Outputs under ignored `releases/`:
 
 ```text
-fuzevpn-chrome-v1.1.11.zip
-fuzevpn-edge-v1.1.11.zip
-fuzevpn-edge-v1.1.11-store.zip
-fuzevpn-firefox-v1.1.11.zip
-fuzevpn-extensions-v1.1.11-sources.zip
+fuzevpn-chrome-v1.1.13.zip
+fuzevpn-edge-v1.1.13.zip
+fuzevpn-edge-v1.1.13-store.zip
+fuzevpn-firefox-v1.1.13.zip
+fuzevpn-extensions-v1.1.13-sources.zip
 ```
 
 This command creates all five archives. The Edge store ZIP omits the manifest `key`

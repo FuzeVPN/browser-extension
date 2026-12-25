@@ -16,6 +16,10 @@ type RequestType = NonNullable<
 >[number];
 const EXTENSION_ID = "bca3eea0-32d4-497c-bd3b-4ae589202204";
 
+/** Whatever this extension asks for, the one which holds a setting goes on holding it. */
+const heldElsewhere = (setting: { levelOfControl: string }) =>
+  setting.levelOfControl === "controlled_by_other_extensions";
+
 class FakeFirefoxSafety {
   dynamic: Rule[] = [];
   session: Rule[] = [];
@@ -80,11 +84,12 @@ class FakeFirefoxSafety {
               return { ...this.prediction };
             },
             set: async ({ value }: { value: boolean }) => {
-              if (!this.ignorePredictionSet)
+              if (!this.ignorePredictionSet && !heldElsewhere(this.prediction))
                 this.prediction = { value, levelOfControl: "controlled_by_this_extension" };
             },
             clear: async () => {
-              if (!this.ignorePredictionClear) this.prediction = { ...this.underlyingPrediction };
+              if (!this.ignorePredictionClear && !heldElsewhere(this.prediction))
+                this.prediction = { ...this.underlyingPrediction };
             },
           },
           webRTCIPHandlingPolicy: {
@@ -94,12 +99,13 @@ class FakeFirefoxSafety {
             },
             set: async ({ value, scope }: { value: string; scope: string }) => {
               expect(scope).toBe("regular");
-              if (!this.ignorePrivacySet)
+              if (!this.ignorePrivacySet && !heldElsewhere(this.privacy))
                 this.privacy = { value, levelOfControl: "controlled_by_this_extension" };
             },
             clear: async ({ scope }: { scope: string }) => {
               expect(scope).toBe("regular");
-              if (!this.ignorePrivacyClear) this.privacy = { ...this.underlyingPrivacy };
+              if (!this.ignorePrivacyClear && !heldElsewhere(this.privacy))
+                this.privacy = { ...this.underlyingPrivacy };
             },
           },
         },
@@ -1063,6 +1069,29 @@ describe("persistent Firefox traffic guard", () => {
       );
       expect(fake.privacy.value).toBe("default");
       await expect(safety.inspect()).resolves.toMatchObject({ webRtcProtected: false });
+    },
+  );
+
+  it.each([
+    ["proxy_only", "controlled_by_other_extensions", true],
+    // Firefox leaves WebRTC direct under this one where the proxy does not apply.
+    ["disable_non_proxied_udp", "controlled_by_other_extensions", false],
+    ["proxy_only", "not_controllable", false],
+  ])(
+    "asks for its own WebRTC policy beside %s, %s: accepted %s",
+    async (value, levelOfControl, accepted) => {
+      fake.privacy = { value, levelOfControl };
+      const set = vi.spyOn(browser.privacy.network.webRTCIPHandlingPolicy, "set");
+      const refusal = new SafetyError("webrtc_control_unavailable");
+      for (const attempt of [() => safety.assertExclusionControl(), () => safety.setWebRtc(true)])
+        await (accepted
+          ? expect(attempt()).resolves.toBeUndefined()
+          : expect(attempt()).rejects.toEqual(refusal));
+      // It takes over once the other extension leaves.
+      expect(set).toHaveBeenCalledTimes(accepted ? 1 : 0);
+      await expect(safety.inspect()).resolves.toMatchObject({ webRtcProtected: accepted });
+      // A release which finds the policy of the other extension has not failed.
+      await safety.setWebRtc(false);
     },
   );
 

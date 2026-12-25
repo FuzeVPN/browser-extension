@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Zmena lokality…"
   },
+  "applyingChange": {
+    "message": "Zmena sa uplatňuje…"
+  },
   "statusProtected": {
     "message": "Chránené v tomto prehliadači"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Táto operácia už nie je dostupná. Skúste to znova."
   },
+  "commandInterrupted": {
+    "message": "Túto akciu prerušila iná zmena. Skúste to znova."
+  },
+  "previousLocationKept": {
+    "message": "Lokalita sa nezmenila. Zostáva predchádzajúca lokalita."
+  },
   "error_invalid_location": {
     "message": "Táto lokalita nie je dostupná. Vyberte inú."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Ochranu obnovíte tlačidlom „Skúsiť znova“. Tlačidlo „Odpojiť“ umožní prehliadať bez FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Ochranu obnovíte opätovným prihlásením do účtu. Tlačidlo „Odpojiť“ umožní prehliadať bez FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Pripojenie prehliadača už spravuje iné rozšírenie"
@@ -507,7 +519,7 @@
     "message": "Weby mimo VPN: $1"
   },
   "siteExclusionsPending": {
-    "message": "Používajú sa výnimky…"
+    "message": "Uplatňujú sa výnimky…"
   },
   "siteExclusionsInterrupted": {
     "message": "Zmena bola prerušená. Dočasná ochrana zostáva aktívna."
@@ -567,7 +579,13 @@
     "message": "Limit zariadení nie je dostupný"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Server nepotvrdil vytvorenie nového pripojenia. Automatické opätovné pripojenie je pozastavené."
+    "message": "Server nepotvrdil nové pripojenie. Pokus zopakujete tlačidlom „Skúsiť znova“."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Server nepotvrdil nové pripojenie. FuzeVPN to automaticky skúsi znova."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Vaše aktuálne pripojenie stále chráni tento prehliadač. Server nepotvrdil jeho obnovenie."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Uložené výnimky webov boli resetované, pretože ich nebolo možné načítať. Znova pridajte weby, ktoré chcete vylúčiť."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "V prehliadači Firefox otvorte about:addons → FuzeVPN → Povolenia, povoľte prístup ku všetkým webom a skúste to znova."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN potrebuje prístup ku všetkým webom. Kliknite pravým tlačidlom myši na jeho ikonu na paneli nástrojov prehliadača, povoľte prístup ku všetkým webom a skúste to znova."
   },
   "cancelAction": {
     "message": "Zrušiť"
@@ -978,6 +999,6 @@
     "message": "Ďalší pokus prebehne $1."
   },
   "diagnosticsTemporaryLabel": {
-    "message": "Dočasná"
+    "message": "Dočasné"
   }
 }

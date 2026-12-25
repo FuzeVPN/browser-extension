@@ -204,12 +204,14 @@ export async function firefoxProxyConflictCheck({
   record("Firefox: the other extension removed, the retry of the warning resumes the protection");
 
   assert.equal((await send({ type: "disconnect" })).ok, true);
-  for (const [key, value, error] of [
-    ["webRTCIPHandlingPolicy", "proxy_only", "webrtc_control_unavailable"],
-    ["networkPredictionEnabled", false, "traffic_guard_failed"],
-  ]) {
+  const readPrivacy = (key) =>
+    driver.executeAsyncScript(
+      "const done=arguments[arguments.length-1];browser.privacy.network[arguments[0]].get({}).then(result=>done(result));",
+      key,
+    );
+  const installPrivacyRival = async (key, value) => {
     const id = key.toLowerCase() + "@validation.invalid";
-    const directory = join(output, key);
+    const directory = join(output, `${key}-${String(value)}`);
     await mkdir(directory, { recursive: true });
     await writeFile(
       join(directory, "manifest.json"),
@@ -228,14 +230,18 @@ export async function firefoxProxyConflictCheck({
     );
     assert.equal(await driver.installAddon(directory, true), id);
     await waitFor(
-      () =>
-        driver.executeAsyncScript(
-          "const done=arguments[arguments.length-1];browser.privacy.network[arguments[0]].get({}).then(result=>done(result.levelOfControl));",
-          key,
-        ),
-      (level) => level === "controlled_by_other_extensions",
+      () => readPrivacy(key),
+      (held) => held.levelOfControl === "controlled_by_other_extensions" && held.value === value,
       `Firefox rival holds ${key}`,
     );
+    return id;
+  };
+  for (const [key, value, error] of [
+    // Firefox leaves WebRTC direct under this policy where the proxy does not apply.
+    ["webRTCIPHandlingPolicy", "disable_non_proxied_udp", "webrtc_control_unavailable"],
+    ["networkPredictionEnabled", true, "traffic_guard_failed"],
+  ]) {
+    const id = await installPrivacyRival(key, value);
     const before = (await snapshot()).siteExclusions;
     const change = await send({
       type: "update_site_exclusions",
@@ -257,5 +263,66 @@ export async function firefoxProxyConflictCheck({
     record(
       `Firefox: a rival holding ${key} prevents an exclusion change without blocking the browser`,
     );
+  }
+
+  // The state read right after a change may be older than its handling, and its revision tells
+  // nothing: each read moves it. What counts is the state which the controller publishes once
+  // Firefox has reported the change.
+  const publishedAfter = async (key, change) => {
+    await driver.executeScript(
+      `const setting=browser.privacy.network[arguments[0]]; let reported=false; window.publishedState=null;
+       const onChange=()=>{reported=true;};
+       const onMessage=(message)=>{
+         if(!reported || message?.type!=='state_changed') return;
+         setting.onChange.removeListener(onChange); browser.runtime.onMessage.removeListener(onMessage);
+         const {status,protected:shown,error}=message.snapshot; window.publishedState={status,protected:shown,error};
+       };
+       setting.onChange.addListener(onChange); browser.runtime.onMessage.addListener(onMessage);`,
+      key,
+    );
+    await change();
+    return waitFor(
+      () => driver.executeScript("return window.publishedState;"),
+      Boolean,
+      `State published after a change of ${key}`,
+      20000,
+    );
+  };
+  const kept = { status: "connected", protected: true, error: null };
+  const free = "controllable_by_this_extension";
+  for (const [key, value, what] of [
+    // An ad blocker installed after this extension keeps prediction off in its place.
+    ["networkPredictionEnabled", false, "keeps prediction off"],
+    ["webRTCIPHandlingPolicy", "proxy_only", "keeps the same WebRTC policy"],
+  ]) {
+    const underlying = await waitFor(
+      () => readPrivacy(key),
+      (setting) => setting.levelOfControl === free,
+      `No extension holds ${key} yet`,
+    );
+    let rival = await installPrivacyRival(key, value);
+    const beside = await send({ type: "connect", locationId: "local-audit" });
+    assert.equal(beside.ok, true, JSON.stringify(beside));
+    assert.equal(beside.snapshot.protected, true);
+    assert.deepEqual(await publishedAfter(key, () => driver.uninstallAddon(rival)), kept);
+    const own = await readPrivacy(key);
+    assert.deepEqual(own, { ...own, levelOfControl: "controlled_by_this_extension", value });
+    // Installed again during the connection, it takes the setting back.
+    assert.deepEqual(
+      await publishedAfter(key, async () => {
+        rival = await installPrivacyRival(key, value);
+      }),
+      kept,
+    );
+    assert.equal((await snapshot()).protected, true);
+    assert.equal((await send({ type: "disconnect" })).ok, true);
+    // The stop has also withdrawn the request which was waiting behind the other extension.
+    await driver.uninstallAddon(rival);
+    await waitFor(
+      () => readPrivacy(key),
+      (setting) => setting.levelOfControl === free && setting.value === underlying.value,
+      `No request of ours is left for ${key}`,
+    );
+    record(`Firefox: a rival which already ${what} leaves the connection available`);
   }
 }

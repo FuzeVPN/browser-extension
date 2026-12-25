@@ -132,6 +132,8 @@ export class DiagnosticConnection {
   available = false;
   private currentError: DiagnosticUiError | null = null;
   private errorGeneration = 0;
+  /** The error which reports an unconfirmed deletion of the history, by its generation. */
+  private clearErrorGeneration = -1;
   private readonly retiredWorkers = new Set<string>();
   private accountBoundary = 0;
   private actionGeneration = 0;
@@ -180,6 +182,13 @@ export class DiagnosticConnection {
       this.accountBoundary += 1;
       if (this.state) this.error = null;
     }
+    // The worker completed later the deletion which this error reported as failed.
+    if (
+      this.state?.historyClearPending &&
+      !next.historyClearPending &&
+      this.clearErrorGeneration === this.errorGeneration
+    )
+      this.error = null;
     this.state = structuredClone(next);
     this.available = true;
     this.changed();
@@ -318,6 +327,8 @@ export class DiagnosticConnection {
             response.ok || incompleteState
               ? null
               : ((response.error as DiagnosticUiError | undefined) ?? "unavailable");
+          if (request.type === "diagnostics_clear_history" && next.historyClearPending)
+            this.clearErrorGeneration = this.errorGeneration;
         } else if (!this.available && this.error === "unavailable") {
           this.currentError = null;
         }

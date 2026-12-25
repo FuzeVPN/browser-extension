@@ -2,6 +2,7 @@
 
 import { ApiError, NetworkError } from "../../src/core/api/client";
 import { AppController } from "../../src/core/background/state-machine";
+import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import { authenticatedState, createHarness, NOW, PROFILE } from "./helpers";
 
 function deferred<T>() {
@@ -128,6 +129,105 @@ describe("device operations across account and connection changes", () => {
       expect(h.storage.persisted.pendingDeviceCleanup).toBeUndefined();
       expect(next.getSnapshot()).toMatchObject({ ...removed, currentDeviceId, error: null });
       expect(h.api.enrollCalls).toBe(0);
+    },
+  );
+
+  it.each(["a deletion", "a reset"])(
+    "carries out %s of this device after a start-up which another extension refused",
+    async (command) => {
+      const h = createHarness({
+        persisted: authenticatedState(),
+        security: { ...DEFAULT_SECURITY_STATE, protectionRequested: true },
+      });
+      h.identity.deviceId = CURRENT.deviceId;
+      h.api.devices = { limit: 2, devices: [CURRENT] };
+      h.proxy.level = "controlled_by_other_extensions";
+      await h.controller.initialize();
+      expect(h.controller.getSnapshot().error).toBe("proxy_controlled_by_extension");
+      // The browser reports each setting which the stop gives back.
+      const clear = h.proxy.clear.bind(h.proxy);
+      vi.spyOn(h.proxy, "clear").mockImplementation(async () => {
+        await clear();
+        void h.controller.handlePrivacyChange().catch(() => undefined);
+      });
+      const result =
+        command === "a reset"
+          ? await h.controller.resetDeviceIdentity()
+          : await h.controller.deleteDevice(CURRENT.deviceId);
+      expect(result).toEqual({ ok: true });
+      expect(h.api.deletedDevices).toEqual(command === "a reset" ? [] : [CURRENT.deviceId]);
+      expect(h.identity.deviceId).toBeNull();
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: "disconnected",
+        protectionRequested: false,
+        trafficBlocked: false,
+        currentDeviceId: null,
+      });
+    },
+  );
+
+  it.each(["a deletion", "a reset"])(
+    "gives %s of this device up for a connection asked for meanwhile",
+    async (command) => {
+      const h = createHarness({
+        persisted: authenticatedState(),
+        security: { ...DEFAULT_SECURITY_STATE, protectionRequested: true },
+      });
+      h.identity.deviceId = CURRENT.deviceId;
+      h.api.devices = { limit: 2, devices: [CURRENT] };
+      h.proxy.level = "controlled_by_other_extensions";
+      await h.controller.initialize();
+      const released = deferred<undefined>();
+      const release = h.safety.release.bind(h.safety);
+      const releasing = vi.spyOn(h.safety, "release").mockImplementationOnce(async () => {
+        await released.promise;
+        await release();
+      });
+      const running =
+        command === "a reset"
+          ? h.controller.resetDeviceIdentity()
+          : h.controller.deleteDevice(CURRENT.deviceId);
+      await vi.waitFor(() => expect(releasing).toHaveBeenCalled());
+      h.proxy.level = "controllable_by_this_extension";
+      const connecting = h.controller.connect("frankfurt-01");
+      released.resolve(undefined);
+      expect(await running).toEqual({ ok: false, superseded: true });
+      expect(await connecting).toEqual({ ok: true });
+      expect(h.api.deletedDevices).toEqual([]);
+      expect(h.identity.deviceId).toBe(CURRENT.deviceId);
+      expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+    },
+  );
+
+  it.each(["a sign-out", "a refusal of the account"])(
+    "leaves %s received during its own stop to end, before a reset of this device",
+    async (received) => {
+      const h = await withListedDevice();
+      await h.controller.connect("frankfurt-01");
+      const released = deferred<undefined>();
+      const release = h.safety.release.bind(h.safety);
+      const releasing = vi.spyOn(h.safety, "release").mockImplementationOnce(async () => {
+        await released.promise;
+        await release();
+      });
+      const reset = h.controller.resetDeviceIdentity();
+      await vi.waitFor(() => expect(releasing).toHaveBeenCalled());
+      let other: Promise<unknown>;
+      if (received === "a sign-out") other = h.controller.logout();
+      else {
+        vi.spyOn(h.api, "getProfile").mockRejectedValue(new ApiError("unauthorized", 401));
+        other = h.controller.refreshAccount();
+      }
+      for (let turn = 0; turn < 20; turn++) await new Promise((done) => setTimeout(done));
+      released.resolve(undefined);
+
+      expect(await reset).toEqual({ ok: false, superseded: true });
+      await other;
+      await vi.waitFor(() =>
+        expect(h.controller.getSnapshot()).toMatchObject({ status: "logged_out", profile: null }),
+      );
+      expect(h.storage.persisted.auth).toBeNull();
+      expect(h.identity.deviceId).toBe(CURRENT.deviceId);
     },
   );
 

@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Helyszín módosítása…"
   },
+  "applyingChange": {
+    "message": "Módosítás alkalmazása…"
+  },
   "statusProtected": {
     "message": "Védett ebben a böngészőben"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Ez a művelet már nem érhető el. Próbálja újra."
   },
+  "commandInterrupted": {
+    "message": "Egy másik módosítás megszakította ezt a műveletet. Próbálja újra."
+  },
+  "previousLocationKept": {
+    "message": "A helyszín nem változott. Az előző helyszín megmarad."
+  },
   "error_invalid_location": {
     "message": "Ez a helyszín nem érhető el. Válasszon másikat."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "A védelem folytatásához próbálja újra. A kapcsolat bontásával FuzeVPN nélkül böngészhet."
+  },
+  "sessionRefusedHelp": {
+    "message": "A védelem folytatásához jelentkezzen be újra a fiókjába. A kapcsolat bontásával FuzeVPN nélkül böngészhet."
   },
   "proxyConflictTitle": {
     "message": "Egy másik bővítmény már kezeli a böngésző kapcsolatát"
@@ -567,7 +579,13 @@
     "message": "Az eszközkorlát nem érhető el"
   },
   "error_proxy_creation_uncertain": {
-    "message": "A szerver nem erősítette meg az új kapcsolat létrehozását. Az automatikus újracsatlakozás szünetel."
+    "message": "A szerver nem erősítette meg az új kapcsolatot. Új próbálkozáshoz válassza az Újrapróbálás lehetőséget."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "A szerver nem erősítette meg az új kapcsolatot. A FuzeVPN automatikusan újra próbálkozik."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "A jelenlegi kapcsolat továbbra is védi ezt a böngészőt. A szerver nem erősítette meg a kapcsolat megújítását."
   },
   "siteExclusionsPreferencesReset": {
     "message": "A mentett webhelykivételek alaphelyzetbe álltak, mert nem lehetett beolvasni őket. Adja hozzá újra a kizárni kívánt webhelyeket."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Firefoxban nyissa meg az about:addons → FuzeVPN → Engedélyek oldalt, engedélyezze a hozzáférést minden webhelyhez, majd próbálja újra."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "A FuzeVPN-nek hozzáférésre van szüksége minden webhelyhez. Kattintson jobb gombbal az ikonjára a böngésző eszköztárán, engedélyezze a hozzáférést minden webhelyhez, majd próbálja újra."
   },
   "cancelAction": {
     "message": "Mégse"

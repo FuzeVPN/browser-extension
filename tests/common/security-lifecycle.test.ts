@@ -353,7 +353,7 @@ describe("network protection lifecycle", () => {
     expect(harness.controller.getSnapshot()).toMatchObject({
       protected: false,
       trafficBlocked: true,
-      error: "traffic_guard_failed",
+      error: "storage_unavailable",
       nextRetryAt: null,
     });
     expect(harness.api.proofs).toHaveLength(0);

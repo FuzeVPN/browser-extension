@@ -6,14 +6,16 @@ import { spawnSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
-import { createRequire } from "node:module";
 import { connect } from "node:net";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
-import { assertInsideProject, createChromiumProfile } from "../../../scripts/validation-common.mjs";
+import {
+  assertInsideProject,
+  createChromiumProfile,
+  nativeTool,
+} from "../../../scripts/validation-common.mjs";
 import { localeDirectory } from "../../../scripts/supported-locales.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
@@ -26,17 +28,7 @@ const output = assertInsideProject(
 await mkdir(output, { recursive: true });
 const runRoot = await mkdtemp(join(output, "run-"));
 const profileRoot = createChromiumProfile();
-const runtime = join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies");
-const require = createRequire(import.meta.url);
-let playwrightPath = process.env.PLAYWRIGHT_MODULE_PATH;
-if (!playwrightPath) {
-  try {
-    playwrightPath = require.resolve("playwright");
-  } catch {
-    playwrightPath = join(runtime, "node/node_modules/playwright/index.mjs");
-  }
-}
-const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const report = {
   timestamp: new Date().toISOString(),
   target,
@@ -226,11 +218,10 @@ async function createTlsFixture() {
     "Path(sys.argv[1],'key.pem').write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))",
     "Path(sys.argv[1],'cert.pem').write_bytes(cert.public_bytes(serialization.Encoding.PEM))",
   ].join("\n");
-  const generated = spawnSync(
-    process.env.PYTHON_EXECUTABLE ?? join(runtime, "python/python.exe"),
-    ["-B", "-c", source, runRoot],
-    { encoding: "utf8", windowsHide: true },
-  );
+  const generated = spawnSync(nativeTool("PYTHON_EXECUTABLE"), ["-B", "-c", source, runRoot], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
   assert.equal(generated.status, 0, generated.stderr);
   const key = await readFile(join(runRoot, "key.pem"));
   const cert = await readFile(join(runRoot, "cert.pem"));

@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { LocationPreferences } from "../../src/core/background/location-preferences";
 import { decodeLocations, type Location } from "../../src/core/api/types";
+import { SECONDARY_CALL_TIMEOUT_MS } from "../../src/core/shared/config";
 import { isExtensionRequest } from "../../src/core/shared/messages";
 import type { NetworkObservation } from "../../src/core/shared/network";
 import { EMPTY_SNAPSHOT } from "../../src/core/shared/state";
@@ -287,6 +288,26 @@ describe("location preferences", () => {
     expect(f.write).not.toHaveBeenCalled();
     await f.preferences.setFavorite("de", true);
     expect(f.stored()).toEqual({ favoriteIds: ["fr", "de"], recentIds: ["nl"], automatic: true });
+  });
+
+  it("does not hold a selection behind a recent location which is never stored", async () => {
+    const f = setup();
+    vi.useFakeTimers();
+    try {
+      await f.preferences.initialize();
+      f.write.mockImplementationOnce(() => new Promise(() => undefined));
+      const recording = expect(f.preferences.recordConnected("nl")).rejects.toThrow();
+      const commit = vi.fn(async (save: (entries: Record<string, unknown>) => Promise<void>) =>
+        save({}),
+      );
+      const selecting = f.preferences.select(true, commit);
+      await vi.advanceTimersByTimeAsync(SECONDARY_CALL_TIMEOUT_MS);
+      await Promise.all([recording, selecting]);
+      expect(commit).toHaveBeenCalledOnce();
+      expect(f.stored()).toMatchObject({ automatic: true, recentIds: [] });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps five unique recent locations in most-recent order", async () => {

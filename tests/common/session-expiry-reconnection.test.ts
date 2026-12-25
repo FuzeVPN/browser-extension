@@ -11,6 +11,7 @@ import {
   EXPIRY_RECONNECT_DELAY_MS,
 } from "../../src/core/shared/config";
 import type { AppSnapshot } from "../../src/core/shared/state";
+import { appliesExclusions } from "../../src/ui/popup/recovery";
 import { authenticatedState, createHarness, proxySession } from "./helpers";
 
 /** A session the server issues at that time, valid for ten minutes. */
@@ -194,7 +195,8 @@ function readPopupState(snapshot: AppSnapshot) {
     communicationFailed: boolean;
     isBusy?: (status: AppSnapshot["status"]) => boolean;
     statusKey?: (state: AppSnapshot) => string;
-  } = { communicationFailed: false };
+    appliesExclusions: typeof appliesExclusions;
+  } = { communicationFailed: false, appliesExclusions };
   popupStatus ??= popupStatusScript();
   popupStatus.runInNewContext(view);
   if (!view.isBusy || !view.statusKey) throw new Error("Missing popup status functions");

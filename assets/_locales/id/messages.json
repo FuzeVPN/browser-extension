@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Mengubah lokasi…"
   },
+  "applyingChange": {
+    "message": "Menerapkan perubahan…"
+  },
   "statusProtected": {
     "message": "Peramban terlindungi"
   },
@@ -90,7 +93,7 @@
     "message": "Lokasi"
   },
   "change": {
-    "message": "Perubahan"
+    "message": "Ubah"
   },
   "noLocation": {
     "message": "Tidak ada lokasi yang tersedia"
@@ -102,7 +105,7 @@
     "message": "Putuskan sambungan"
   },
   "subscription": {
-    "message": "Berlangganan"
+    "message": "Langganan"
   },
   "refreshSubscription": {
     "message": "Segarkan langganan"
@@ -168,7 +171,7 @@
     "message": "Proksi peramban"
   },
   "profile_wireguard": {
-    "message": "Penjaga Kawat"
+    "message": "WireGuard"
   },
   "profile_openvpn": {
     "message": "OpenVPN"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Tindakan ini tidak lagi tersedia. Coba lagi."
   },
+  "commandInterrupted": {
+    "message": "Tindakan ini terhenti karena ada perubahan lain. Coba lagi."
+  },
+  "previousLocationKept": {
+    "message": "Lokasi tidak diubah. Lokasi sebelumnya dipertahankan."
+  },
   "error_invalid_location": {
     "message": "Lokasi ini tidak tersedia. Pilih yang lain."
   },
@@ -255,7 +264,7 @@
     "message": "Jaringan tidak tersedia. Periksa koneksi Internet Anda."
   },
   "error_request_timeout": {
-    "message": "Pelayanannya terlalu lama untuk direspon. Coba lagi."
+    "message": "Layanan terlalu lama merespons. Coba lagi."
   },
   "error_invalid_response": {
     "message": "Layanan ini memberikan respons yang tidak terduga."
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Coba lagi untuk melanjutkan perlindungan. Putuskan sambungan memungkinkan Anda menjelajah tanpa FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Masuk lagi ke akun Anda untuk melanjutkan perlindungan. Putuskan sambungan memungkinkan Anda menjelajah tanpa FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Ekstensi lain sudah mengelola koneksi peramban"
@@ -360,7 +372,7 @@
     "message": "Hanya untuk peramban ini: koneksi yang sudah ada serta sebagian komunikasi internal peramban atau ekstensi lain dapat berlanjut. Ekstensi atau kebijakan lain dapat mengganti proksi sebelum FuzeVPN merespons. Menonaktifkan ekstensi menghapus perlindungan. Tidak ada pemblokiran di seluruh sistem."
   },
   "error_traffic_guard_failed": {
-    "message": "Blok penjelajahan tidak dapat diverifikasi. Perlindungan tidak dijamin. Periksa izin ekstensi."
+    "message": "Pemblokiran penjelajahan tidak dapat diverifikasi. Perlindungan tidak dijamin. Periksa izin ekstensi."
   },
   "error_webrtc_control_unavailable": {
     "message": "Pembatasan WebRTC tidak dapat diterapkan. Periksa pengaturan Anda, ekstensi lain, atau kebijakan administrator."
@@ -477,7 +489,7 @@
     "message": "Domain dan subdomain"
   },
   "siteExclusionScopeExact": {
-    "message": "Hanya domain yang tepat"
+    "message": "Hanya domain ini"
   },
   "siteExclusionRemove": {
     "message": "Hapus $1"
@@ -495,7 +507,7 @@
     "message": "Perlindungan WebRTC tetap menjadi pengaturan global, termasuk untuk situs yang dikecualikan."
   },
   "siteExclusionsLocal": {
-    "message": "Hanya disimpan di browser ini dan disimpan setelah keluar dari akun Anda."
+    "message": "Hanya disimpan di browser ini dan tetap tersimpan setelah Anda keluar dari akun."
   },
   "siteExclusionsOn": {
     "message": "Pengecualian diaktifkan"
@@ -510,7 +522,7 @@
     "message": "Menerapkan pengecualian…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Perubahan terhenti. Penjagaan sementara tetap di tempatnya."
+    "message": "Perubahan terhenti. Pemblokiran sementara tetap aktif."
   },
   "siteExclusionsSaveError": {
     "message": "Tidak dapat menyelesaikan perubahan. Periksa pengaturan Anda dan coba lagi."
@@ -519,7 +531,7 @@
     "message": "Coba lagi"
   },
   "siteExclusionInvalid": {
-    "message": "Masukkan domain publik yang valid. IP, nama lokal, wildcard, sufiks publik, dan domain cadangan tidak diterima."
+    "message": "Masukkan domain publik yang valid. IP, nama lokal, wildcard, sufiks publik, dan domain yang dicadangkan tidak diterima."
   },
   "siteExclusionDuplicate": {
     "message": "Domain ini sudah ada dalam daftar."
@@ -567,7 +579,13 @@
     "message": "Batas perangkat tidak tersedia"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Server tidak mengonfirmasi pembuatan koneksi baru. Sambungan ulang otomatis dijeda."
+    "message": "Server tidak mengonfirmasi koneksi baru. Pilih Coba lagi untuk mencoba kembali."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Server tidak mengonfirmasi koneksi baru. FuzeVPN akan mencoba lagi secara otomatis."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Koneksi Anda saat ini masih melindungi browser ini. Server belum mengonfirmasi pembaruan koneksi."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Pengecualian situs tersimpan Anda disetel ulang setelah tidak dapat dibaca. Tambahkan kembali situs yang ingin Anda kecualikan."
@@ -588,7 +606,7 @@
     "message": "Putuskan koneksi VPN saat ini sebelum masuk ke akun lain."
   },
   "error_storage_unavailable": {
-    "message": "Pengaturan akun lokal tidak tersedia. Coba lagi ketika penyimpanan browser tersedia; akun simpanan Anda telah dipertahankan."
+    "message": "Pengaturan lokal akun tidak tersedia. Coba lagi ketika penyimpanan browser tersedia; akun Anda yang tersimpan tetap dipertahankan."
   },
   "diagnosticsAssistance": {
     "message": "Dukungan"
@@ -615,7 +633,7 @@
     "message": "Riwayat teknis tetap lokal: hingga 200 peristiwa per log selama 10 menit, meskipun pengiriman otomatis dinonaktifkan. Tidak berisi riwayat penjelajahan dan dihapus secara manual, saat peramban ditutup, atau saat akun berubah."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 acara teknis lokal"
+    "message": "Peristiwa teknis lokal ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Ekspor log koneksi"
@@ -696,7 +714,7 @@
     "message": "Tindakan diagnostik tidak dapat diselesaikan. VPN Anda tidak berubah."
   },
   "diagnosticsChecks": {
-    "message": "Cek"
+    "message": "Pemeriksaan"
   },
   "diagnosticsCheckFallback": {
     "message": "Pemeriksaan teknis: $1"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Di Firefox, buka about:addons → FuzeVPN → Izin dan izinkan akses ke semua situs, lalu coba lagi."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN memerlukan akses ke semua situs. Klik kanan ikonnya di bilah alat browser, izinkan akses ke semua situs, lalu coba lagi."
   },
   "cancelAction": {
     "message": "Batal"

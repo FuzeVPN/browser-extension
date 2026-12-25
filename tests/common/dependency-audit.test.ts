@@ -16,6 +16,14 @@ import {
 } from "../../scripts/audit-dependencies.mjs";
 
 const PICOMATCH = "GHSA-fc5q-39xc-vjpf";
+const PARSE5 = "GHSA-wp8c-jm64-5g84";
+const listedExceptions = (): unknown =>
+  JSON.parse(
+    readFileSync(
+      new URL("../../scripts/dependency-audit-exceptions.json", import.meta.url),
+      "utf8",
+    ),
+  );
 const advisory = (name: string, id: string, severity: string) => ({
   source: 1,
   name,
@@ -123,7 +131,10 @@ describe("the dependency gate of the workflow", () => {
         { npm_config_omit: "dev", npm_config_audit: "false" },
       ]) {
         const result = await run(settings);
-        expect(JSON.parse(result.stdout)).toMatchObject({ passed: true });
+        // The outcome is the last line, after one line per exception.
+        expect(JSON.parse(result.stdout.trim().split("\n").at(-1)!)).toMatchObject({
+          passed: true,
+        });
         expect(requests).toHaveLength(1);
         const packages = requests.pop();
         expect(packages).toHaveProperty("vite.0");
@@ -255,19 +266,47 @@ describe("the dependency gate of the workflow", () => {
       expect(() => auditProcessOutcome(result, [], "x")).toThrow();
   });
 
+  it.each([
+    [
+      "OK LIV4 accepts the parse5 advisory only while the validator's lockfile needs it",
+      "parse5",
+      [PARSE5],
+      /^(?:7\.|8\.0\.|8\.1\.0$)/,
+    ],
+    [
+      "accepts the domutils advisories only while the validator's lockfile needs them",
+      "domutils",
+      ["GHSA-42h4-gpjh-8xhf", "GHSA-67qx-9g9r-35qr"],
+      /^(?:[23]\.|4\.0\.)/,
+    ],
+  ])("%s", (_title, name, advisories, versions) => {
+    const { packages } = JSON.parse(
+      readFileSync(new URL("../../package-lock.json", import.meta.url), "utf8"),
+    ) as { packages: Record<string, { version: string; dev?: boolean }> };
+    const affected = Object.entries(packages)
+      .filter(([path]) => path.endsWith("node_modules/" + name))
+      .map(([, entry]) => entry)
+      .filter(({ version }) => versions.test(version));
+    expect(affected.every(({ dev }) => dev)).toBe(true);
+    const listed = readExceptions(listedExceptions());
+    for (const id of advisories) {
+      const outcome = auditOutcome(
+        affected.length ? report(advisory(name, id, "high")) : report(),
+        listed,
+        "2026-12-23",
+      );
+      expect(outcome.blocking).toEqual([]);
+      // Once the lockfile leaves the affected versions, the exception must go too.
+      expect(outcome.unused.map(({ advisory: unused }) => unused)).not.toContain(id);
+    }
+  });
+
   it("keeps listed exceptions readable, each for one advisory and three months at most", () => {
-    const listed = readExceptions(
-      JSON.parse(
-        readFileSync(
-          new URL("../../scripts/dependency-audit-exceptions.json", import.meta.url),
-          "utf8",
-        ),
-      ),
-    );
+    const listed = readExceptions(listedExceptions());
     expect(new Set(listed.map(({ advisory: id }) => id)).size).toBe(listed.length);
     for (const { until } of listed) {
-      // Written on 18 November 2026: an exception is looked at again within three months.
-      expect(Date.parse(until)).toBeLessThanOrEqual(Date.parse("2027-02-18"));
+      // Written on 23 December 2026: an exception is looked at again within three months.
+      expect(Date.parse(until)).toBeLessThanOrEqual(Date.parse("2027-03-23"));
     }
   });
 });

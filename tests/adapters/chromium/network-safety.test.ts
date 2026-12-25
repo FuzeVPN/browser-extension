@@ -15,6 +15,10 @@ type Rule = chrome.declarativeNetRequest.Rule;
 type RequestType = NonNullable<chrome.declarativeNetRequest.RuleCondition["resourceTypes"]>[number];
 const EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
 
+/** Whatever this extension asks for, the one which holds a setting goes on holding it. */
+const heldElsewhere = (setting: { levelOfControl: string }) =>
+  setting.levelOfControl === "controlled_by_other_extensions";
+
 class FakeChromeSafety {
   dynamic: Rule[] = [];
   session: Rule[] = [];
@@ -68,12 +72,13 @@ class FakeChromeSafety {
             },
             set: async ({ value, scope }: { value: string; scope: string }) => {
               expect(scope).toBe("regular");
-              if (!this.ignorePrivacySet)
+              if (!this.ignorePrivacySet && !heldElsewhere(this.privacy))
                 this.privacy = { value, levelOfControl: "controlled_by_this_extension" };
             },
             clear: async ({ scope }: { scope: string }) => {
               expect(scope).toBe("regular");
-              if (!this.ignorePrivacyClear) this.privacy = { ...this.underlyingPrivacy };
+              if (!this.ignorePrivacyClear && !heldElsewhere(this.privacy))
+                this.privacy = { ...this.underlyingPrivacy };
             },
           },
         },
@@ -918,6 +923,28 @@ describe("persistent Chrome traffic guard", () => {
       );
       expect(fake.privacy.value).toBe("default");
       await expect(safety.inspect()).resolves.toMatchObject({ webRtcProtected: false });
+    },
+  );
+
+  it.each([
+    ["disable_non_proxied_udp", "controlled_by_other_extensions", true],
+    ["default_public_interface_only", "controlled_by_other_extensions", false],
+    ["disable_non_proxied_udp", "not_controllable", false],
+  ])(
+    "asks for its own WebRTC policy beside %s, %s: accepted %s",
+    async (value, levelOfControl, accepted) => {
+      fake.privacy = { value, levelOfControl };
+      const set = vi.spyOn(chrome.privacy.network.webRTCIPHandlingPolicy, "set");
+      const refusal = new SafetyError("webrtc_control_unavailable");
+      for (const attempt of [() => safety.assertExclusionControl(), () => safety.setWebRtc(true)])
+        await (accepted
+          ? expect(attempt()).resolves.toBeUndefined()
+          : expect(attempt()).rejects.toEqual(refusal));
+      // It takes over once the other extension leaves.
+      expect(set).toHaveBeenCalledTimes(accepted ? 1 : 0);
+      await expect(safety.inspect()).resolves.toMatchObject({ webRtcProtected: accepted });
+      // A release which finds the policy of the other extension has not failed.
+      await safety.setWebRtc(false);
     },
   );
 

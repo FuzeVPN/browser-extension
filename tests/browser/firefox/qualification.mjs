@@ -10,7 +10,7 @@ import { assertInsideProject } from "../../../scripts/validation-common.mjs";
 const minimumChecks = {
   "web-auth-only": 18,
   "consent-only": 12,
-  "proxy-conflict-only": 8,
+  "proxy-conflict-only": 10,
   full: 72,
 };
 export const firefoxModes = Object.keys(minimumChecks);

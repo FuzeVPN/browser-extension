@@ -31,6 +31,23 @@ describe("Firefox browser identity and server vocabulary", () => {
       browserVersion: "156.0.2",
     });
   });
+  it("OK ECH5 falls back within 500 ms when the browser never gives its version", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("browser", {
+        runtime: { getBrowserInfo: () => new Promise(() => undefined) },
+      });
+      const detected = vi.fn();
+      void detectBrowserEnvironment({ userAgent: "Firefox/156.0.2" }).then(detected);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(detected).toHaveBeenCalledExactlyOnceWith({
+        browserName: "unknown",
+        browserVersion: "156.0.2",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("does not infer Chromium product names or retain arbitrary user agent data", async () => {
     vi.stubGlobal("browser", undefined);
     expect(

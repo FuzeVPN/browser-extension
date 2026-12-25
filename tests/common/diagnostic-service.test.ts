@@ -742,6 +742,204 @@ describe("diagnostic service manual consent and account boundaries", () => {
   });
 });
 
+describe("deleting an uploaded diagnostic before session cleanup", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function sentDraft(origin: "primary" | "recovery", count = 1, failCleanup = true) {
+    const f = fixture();
+    await f.service.initialize();
+    await f.settle();
+    const write = f.storage.session.set.getMockImplementation()!;
+    const refusePrimary = () => {
+      f.storage.session.set.mockImplementation(async (values) => {
+        if (DIAGNOSTIC_DRAFTS_KEY in values) throw new Error("primary unavailable");
+        await write(values);
+      });
+    };
+    if (origin === "recovery") refusePrimary();
+    const first = await f.send({ type: "diagnostics_run" });
+    if (!first.ok || !first.reportId) throw new Error("missing draft");
+    const reportId = first.reportId;
+    for (let i = 1; i < count; i++)
+      expect((await f.send({ type: "diagnostics_run" })).ok).toBe(true);
+    const others = f.service
+      .state()
+      .reports.map((item) => item.id)
+      .filter((id) => id !== reportId);
+    const restore = () => f.storage.session.set.mockImplementation(write);
+    if (failCleanup) refusePrimary();
+    else restore();
+    expect(
+      await f.send({ type: "diagnostics_send", reportId, consent: true, noticeVersion: 1 }),
+    ).toMatchObject({ ok: true });
+    if (failCleanup) {
+      expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 60_000);
+    }
+    await f.settle();
+    expect(f.service.state().reports).toContainEqual(
+      expect.objectContaining({ id: reportId, status: "received" }),
+    );
+    if (failCleanup) {
+      const stale =
+        origin === "primary"
+          ? f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts
+          : f.session[DIAGNOSTIC_RECOVERY_KEY];
+      expect(stale).toHaveProperty([0, "report", "report_id"], reportId);
+    }
+    const remove = { type: "diagnostics_delete", reportId };
+    return { ...f, reportId, remove, restore, others };
+  }
+
+  async function verifyRemoval(
+    f: Awaited<ReturnType<typeof sentDraft>>,
+    delay: number,
+    replacement?: string,
+  ) {
+    f.restore();
+    const result = await f.send(f.remove);
+    expect(result.ok).toBe(true);
+    expect(result.state.reports.some((item) => item.id === f.reportId)).toBe(false);
+    await f.settle();
+    f.setNow(NOW + delay);
+    for (let i = 0; i < 2; i++) {
+      const worker = f.restart();
+      await worker.initialize();
+      await f.settle(worker);
+      const ready = worker.state().reports;
+      expect(ready.map((item) => item.id).sort()).toEqual(
+        replacement ? [...f.others, replacement].sort() : f.others.slice().sort(),
+      );
+      expect(
+        await sendTo(worker, { type: "diagnostics_report", reportId: f.reportId }),
+      ).toMatchObject({ ok: false, error: "not_found" });
+      if (replacement) {
+        expect(
+          await sendTo(worker, { type: "diagnostics_report", reportId: replacement }),
+        ).toMatchObject({ ok: true, report: { report_id: replacement } });
+      }
+      expect(f.session[DIAGNOSTIC_RECOVERY_KEY] ?? null).toBeNull();
+      expect(f.fetcher).toHaveBeenCalledOnce();
+    }
+  }
+
+  it.each(["primary", "recovery"] as const)(
+    "OK DG5 deleting the receipt before retry clears the %s draft",
+    async (origin) => {
+      for (const delay of [1_000, 45_000]) await verifyRemoval(await sentDraft(origin), delay);
+    },
+  );
+
+  it.each(["primary", "recovery"] as const)(
+    "removes a %s receipt after normal cleanup",
+    async (origin) => verifyRemoval(await sentDraft(origin, 1, false), 1_000),
+  );
+
+  it("OK DG5 a failed cleanup keeps the receipt until an explicit retry", async () => {
+    const f = await sentDraft("primary");
+    expect(await f.send(f.remove)).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { reports: [{ id: f.reportId, status: "received", canSend: false }] },
+    });
+    expect(f.local[DIAGNOSTIC_DELIVERY_KEY]).toMatchObject({ reports: [{ id: f.reportId }] });
+    f.setAccount(accountB);
+    f.service.syncAccount();
+    await f.settle();
+    expect(f.service.state().reports).toEqual([]);
+    f.setAccount(accountA);
+    f.service.syncAccount();
+    await f.settle();
+    expect(f.service.state().reports).toMatchObject([{ id: f.reportId, status: "received" }]);
+    await verifyRemoval(f, 45_000);
+  });
+
+  it("OK DG5 a late cleanup cannot finish a timed out deletion", async () => {
+    const f = await sentDraft("primary");
+    f.restore();
+    const write = f.storage.session.set.getMockImplementation()!;
+    const release = deferred<undefined>();
+    f.storage.session.set.mockImplementationOnce(async (values) => {
+      await release.promise;
+      await write(values);
+    });
+    vi.useFakeTimers();
+    try {
+      const deletion = f.send(f.remove);
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(await deletion).toMatchObject({ ok: false, error: "storage_unavailable" });
+    } finally {
+      release.resolve(undefined);
+      vi.useRealTimers();
+    }
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toEqual([]);
+    expect(f.service.state().reports).toMatchObject([{ id: f.reportId, status: "received" }]);
+    await verifyRemoval(f, 1_000);
+  });
+
+  it("OK DG5 an earlier session write cannot confirm a later send", async () => {
+    const f = fixture();
+    await f.service.initialize();
+    const { reportId } = await f.send({ type: "diagnostics_run" });
+    if (!reportId) throw new Error("missing draft");
+    const write = f.storage.session.set.getMockImplementation()!;
+    const started = deferred<undefined>();
+    const release = deferred<undefined>();
+    let first = true;
+    f.storage.session.set.mockImplementation(async (values) => {
+      if (DIAGNOSTIC_DRAFTS_KEY in values) {
+        if (!first) throw new Error("primary unavailable");
+        first = false;
+        started.resolve(undefined);
+        await release.promise;
+      }
+      await write(values);
+    });
+    const alarm = f.service.historyAlarm();
+    await started.promise;
+    const sent = f.send({ type: "diagnostics_send", reportId, consent: true, noticeVersion: 1 });
+    await f.settle();
+    release.resolve(undefined);
+    expect(f.service.state().reports).toMatchObject([{ id: reportId, status: "received" }]);
+    await alarm;
+    expect(await sent).toMatchObject({ ok: true });
+    const remove = { type: "diagnostics_delete", reportId };
+    expect(await f.send(remove)).toMatchObject({ ok: false, error: "storage_unavailable" });
+    const restore = () => f.storage.session.set.mockImplementation(write);
+    await verifyRemoval({ ...f, reportId, remove, restore, others: [] }, 1_000);
+  });
+
+  it("OK DG5 keeps the receipt when local deletion fails after session cleanup", async () => {
+    const f = await sentDraft("primary");
+    f.restore();
+    f.storage.local.set.mockRejectedValueOnce(new Error("delivery unavailable"));
+    expect(await f.send(f.remove)).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { reports: [{ id: f.reportId, status: "received", canSend: false }] },
+    });
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toEqual([]);
+    await verifyRemoval(f, 1_000);
+  });
+
+  it("OK DG113 deleting a receipt at quota preserves its replacement across restarts", async () => {
+    for (const delay of [1_000, 45_000, 61_000]) {
+      const f = await sentDraft("primary", 20);
+      const replacement = await f.send({ type: "diagnostics_run" });
+      if (!replacement.ok || !replacement.reportId) throw new Error("missing replacement");
+      expect(f.session[DIAGNOSTIC_RECOVERY_KEY]).toMatchObject([
+        { report: { report_id: replacement.reportId } },
+      ]);
+      if (delay > 60_000) {
+        f.restore();
+        f.setNow(NOW + 60_000);
+        await f.service.historyAlarm();
+      }
+      await verifyRemoval(f, delay, replacement.reportId);
+    }
+  });
+});
+
 describe("the queue of reports", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -758,6 +956,59 @@ describe("the queue of reports", () => {
     await f.settle();
     return { ...sent, reportId: prepared.reportId };
   }
+
+  it("OK DG5 eviction waits for cleanup of the oldest receipt in the same worker", async () => {
+    const f = fixture();
+    f.setAccount(LASTING_ACCOUNT);
+    await f.service.initialize();
+    const first = await f.send({ type: "diagnostics_run" });
+    if (!first.ok || !first.reportId) throw new Error("missing draft");
+    const write = f.storage.session.set.getMockImplementation()!;
+    f.storage.session.set.mockImplementation(async (values) => {
+      if (DIAGNOSTIC_DRAFTS_KEY in values) throw new Error("primary unavailable");
+      await write(values);
+    });
+    expect(
+      await f.send({
+        type: "diagnostics_send",
+        reportId: first.reportId,
+        consent: true,
+        noticeVersion: 1,
+      }),
+    ).toMatchObject({ ok: true });
+    await f.settle();
+    for (let index = 1; index < 20; index++) {
+      if (index === 10) f.setNow(NOW + 3_600_001);
+      expect(await sendOne(f)).toMatchObject({ ok: true });
+    }
+    f.setNow(NOW + 2 * 3_600_001);
+    const blocked = await sendOne(f);
+    expect(blocked).toMatchObject({ ok: false, error: "storage_unavailable" });
+    expect(f.service.state().reports).toContainEqual(
+      expect.objectContaining({ id: first.reportId, status: "received" }),
+    );
+    expect(f.fetcher).toHaveBeenCalledTimes(20);
+    f.storage.session.set.mockImplementation(write);
+    expect(
+      await f.send({
+        type: "diagnostics_send",
+        reportId: blocked.reportId,
+        consent: true,
+        noticeVersion: 1,
+      }),
+    ).toMatchObject({ ok: true });
+    await f.settle();
+    const worker = f.restart();
+    await worker.initialize();
+    await f.settle(worker);
+    const kept = worker.state().reports;
+    expect(kept).toHaveLength(20);
+    expect(kept.map((item) => item.id)).not.toContain(first.reportId);
+    expect(kept).toContainEqual(
+      expect.objectContaining({ id: blocked.reportId, status: "received" }),
+    );
+    expect(f.fetcher).toHaveBeenCalledTimes(21);
+  });
 
   it("makes room for a new report by dropping the oldest one which is over", async () => {
     const f = fixture();
@@ -2255,6 +2506,20 @@ describe("DiagnosticService en usage depuis une page ou après redémarrage", ()
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 
+  it("OK DG6 a clock set back one second before a restart keeps the report", async () => {
+    const f = fixture();
+    const client = await currentClient(f.service);
+    const draft = await client.request({ type: "diagnostics_run" });
+    expectPrepared(draft);
+    await f.settle();
+    expect(f.session[DIAGNOSTIC_DRAFTS_KEY]?.drafts).toHaveLength(1);
+    f.setNow(NOW - 1_000);
+    const restored = f.restart();
+    expect(
+      await restored.handle({ type: "diagnostics_report", reportId: draft.reportId }),
+    ).toMatchObject({ ok: true, report: { report_id: draft.reportId } });
+  });
+
   it("OK DG6 un recul pendant la sonde laisse l’identifiant confirmé immédiatement consultable", async () => {
     const f = fixture();
     const client = await currentClient(f.service);
@@ -2822,5 +3087,157 @@ describe("Reprise, compteurs et notifications des historiques", () => {
     expect(f.changes.map((s) => s.connectionHistoryCount)).toEqual([1, 2]);
     expect(f.changes[1]!.revision).toBeGreaterThan(f.changes[0]!.revision);
     expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
+  });
+});
+
+describe("a deletion of the technical history which storage first refused", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["the planned retry", "alarm"],
+    ["another command", "command"],
+  ] as const)("OK E4 The deletion warning is lifted once %s has emptied storage", async (_, by) => {
+    const f = fixture();
+    let stored: unknown;
+    const journal = new ConnectionJournal({
+      storage: {
+        read: async () => stored,
+        write: async (events) => {
+          stored = structuredClone(events);
+        },
+      },
+      now: f.dependencies.now,
+    });
+    const service = new DiagnosticService({ ...f.dependencies, connectionHistory: journal });
+    await service.initialize();
+    service.capture("connect")({ ok: false, commandError: "network_error" });
+    await vi.waitFor(() => expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1));
+
+    const write = f.storage.session.set.getMockImplementation()!;
+    f.storage.session.set.mockImplementation(async (value) => {
+      if (DIAGNOSTIC_HISTORY_KEY in value) throw new Error("storage");
+      return write(value);
+    });
+    expect(await sendTo(service, { type: "diagnostics_clear_history" })).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { historyClearPending: true },
+    });
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
+
+    // The warning stays for as long as the history is still stored.
+    f.setNow(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)!);
+    f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+    await service.historyAlarm().catch(() => undefined);
+    expect(service.state().historyClearPending).toBe(true);
+
+    f.storage.session.set.mockImplementation(write);
+    f.changes.length = 0;
+    if (by === "command")
+      expect(await sendTo(service, { type: "diagnostics_clear_history" })).toMatchObject({
+        ok: true,
+      });
+    else {
+      f.setNow(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)!);
+      f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
+      await service.historyAlarm();
+    }
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toEqual([]);
+    expect(service.state().historyClearPending ?? false).toBe(false);
+    // The open pages are told, without having to ask.
+    expect(f.changes.at(-1)?.historyClearPending ?? false).toBe(false);
+    expect(f.changes.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a browser which never answers a diagnostic operation", () => {
+  beforeEach(() => vi.useFakeTimers({ now: NOW }));
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  type AlarmMock = ReturnType<typeof vi.fn<(name: string) => Promise<unknown>>>;
+  const never = () => new Promise<never>(() => undefined);
+  const nativeAlarms = () =>
+    (browser as unknown as { alarms: Record<"create" | "get" | "clear", AlarmMock> }).alarms;
+  /** What a page receives before it gives the worker up. */
+  async function answered<T>(reply: Promise<T>): Promise<T | "unanswered"> {
+    let value: T | "unanswered" = "unanswered";
+    void reply.then((result) => {
+      value = result;
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+    return value;
+  }
+
+  it.each(["create", "get"] as const)(
+    "OK ECH4 Reports are still prepared while alarms.%s never answers",
+    async (method) => {
+      const f = fixture();
+      nativeAlarms()[method].mockImplementation(never);
+      expect(await answered(f.send({ type: "diagnostics_run" }))).toMatchObject({ ok: true });
+      expect(nativeAlarms()[method]).toHaveBeenCalled();
+      expect(f.service.state().preparing).toBe(false);
+      expect(await answered(f.send({ type: "diagnostics_run" }))).toMatchObject({ ok: true });
+      expect(f.service.state().reports).toHaveLength(2);
+    },
+  );
+
+  it("OK ECH4 The diagnostics page still gets its state while alarms.clear never answers", async () => {
+    const f = fixture();
+    nativeAlarms().clear.mockImplementation(never);
+    expect(await answered(f.send({ type: "diagnostics_state" }))).toMatchObject({ ok: true });
+    expect(nativeAlarms().clear).toHaveBeenCalled();
+  });
+
+  it("OK ECH4 A report stays available for export while its storage never answers", async () => {
+    const f = fixture();
+    await answered(f.service.initialize());
+    f.storage.session.set.mockImplementation(never);
+    const answer = await answered(f.send({ type: "diagnostics_run" }));
+    expect(answer).toMatchObject({ ok: true, state: { reports: [{ temporary: true }] } });
+    expect(f.service.state().preparing).toBe(false);
+  });
+
+  it("OK ECH4 Incidents are still recorded after a data consent read which never answered", async () => {
+    const f = fixture();
+    expect(await answered(f.send({ type: "diagnostics_set_auto", enabled: true }))).toMatchObject({
+      ok: true,
+    });
+    f.dependencies.canSendDiagnostics.mockImplementationOnce(never);
+    f.service.record("connect", { ok: false, commandError: "unknown_error" });
+    await vi.advanceTimersByTimeAsync(15_000);
+    f.service.record("logout", { ok: false, commandError: "unknown_error" });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(f.service.state().historyCount).toBe(2);
+    expect(f.service.state().reports).toHaveLength(1);
+  });
+
+  it("OK ECH4 An alarm answer which comes too late never delays the purge of the history", async () => {
+    const f = fixture();
+    await answered(f.service.initialize());
+    // The first removal is only carried out a minute later.
+    const { clear } = nativeAlarms();
+    const remove = clear.getMockImplementation()!;
+    const stalled = deferred<undefined>();
+    f.service.record("connect", { ok: false, commandError: "unknown_error" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBeDefined();
+    clear.mockImplementationOnce(async (name: string) => {
+      await stalled.promise;
+      return remove(name);
+    });
+    expect(await answered(f.send({ type: "diagnostics_clear_history" }))).toMatchObject({
+      ok: true,
+    });
+    expect(clear).toHaveBeenCalled();
+    f.service.record("connect", { ok: false, commandError: "unknown_error" });
+    await vi.advanceTimersByTimeAsync(0);
+    const purge = f.alarms.get(DIAGNOSTIC_HISTORY_ALARM);
+    expect(purge).toBeDefined();
+    stalled.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(purge);
   });
 });

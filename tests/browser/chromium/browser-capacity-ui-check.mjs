@@ -4,24 +4,19 @@
 // No production connection, no real Chrome profile. Mock runtime and local dist assets only.
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir, mkdtemp } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { resolve, join, extname, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
+import { nativeTool } from "../../../scripts/validation-common.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 const root = resolve(import.meta.dirname, "../../..");
 const output = resolve(
   process.env.CAPACITY_UI_OUTPUT || (await mkdtemp(join(tmpdir(), "fuzevpn-capacity-ui-"))),
 );
 const extension = resolve(process.env.CHROME_EXTENSION_DIR || join(root, "dist/chrome"));
-const playwright =
-  process.env.PLAYWRIGHT_MODULE_PATH ||
-  join(
-    homedir(),
-    ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-  );
 const executablePath = process.env.CHROMIUM_EXECUTABLE;
-const { chromium } = await import(pathToFileURL(playwright).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const catalog = JSON.parse(await readFile(join(extension, "_locales/fr/messages.json"), "utf8"));
 const policy = { revision: 0, enabled: false, entries: [] };
 const connected = {

@@ -9,26 +9,15 @@ import { spawnSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
-import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
+import { createChromiumProfile, nativeTool } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const require = createRequire(import.meta.url);
-const runtime = join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies");
-let playwrightPath = process.env.PLAYWRIGHT_MODULE_PATH;
-if (!playwrightPath) {
-  try {
-    playwrightPath = require.resolve("playwright");
-  } catch {
-    playwrightPath = join(runtime, "node/node_modules/playwright/index.mjs");
-  }
-}
-const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const testRoot = await mkdtemp(join(tmpdir(), "fuzevpn-proxy-auth-"));
 const artifactRoot = resolve(
   process.env.PROXY_AUTH_OUTPUT ?? join(root, "security-audit/proxy-auth-fix"),
@@ -69,7 +58,7 @@ function waitForRequest(path) {
 }
 
 async function createLocalProxy() {
-  const python = process.env.PYTHON_EXECUTABLE ?? join(runtime, "python/python.exe");
+  const python = nativeTool("PYTHON_EXECUTABLE");
   const source = `from cryptography import x509
 from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives import hashes, serialization

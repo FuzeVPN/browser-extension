@@ -683,6 +683,8 @@ const pageFunctions = new Set([
   "resetSelection",
   "selectReport",
   "command",
+  "holdFocus",
+  "focusReplacements",
   "schedulePoll",
   "render",
   "date",
@@ -715,7 +717,7 @@ class PageOption {
 }
 
 class PageNode {
-  private readonly events = new Map<string, () => void>();
+  private readonly events = new Map<string, (event: { detail: number }) => void>();
   private readonly attributes = new Map<string, string>();
   checked = false;
   disabled = false;
@@ -733,7 +735,7 @@ class PageNode {
   setAttribute(name: string, value: string) {
     this.attributes.set(name, value);
   }
-  addEventListener(event: string, fn: () => void) {
+  addEventListener(event: string, fn: (event: { detail: number }) => void) {
     this.events.set(event, fn);
   }
   private dispatch(event: string) {
@@ -741,7 +743,8 @@ class PageNode {
     expect(this.hidden).toBe(false);
     const handler = this.events.get(event);
     if (!handler) throw new Error("missing_page_handler");
-    handler();
+    // Each click of these tests is a separate one.
+    handler({ detail: 1 });
   }
   click() {
     this.dispatch("click");
@@ -778,6 +781,7 @@ function openPage(f: Awaited<ReturnType<typeof fixture>>) {
   const download = vi.fn<(filename: string, href: string) => void>();
   const document = {
     visibilityState: "visible",
+    activeElement: null,
     documentElement: {},
     querySelectorAll: () => [],
     body: { append: vi.fn() },
@@ -1189,6 +1193,37 @@ describe("Assistance — export et quota", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("OK DG5 a deleted receipt cannot be exported when assistance reopens", async () => {
+    for (const refuseCleanup of [false, true]) {
+      const f = await fixture();
+      f.grantPrompt(true);
+      const { reportId } = await f.prepareDraft();
+      const p = openPage(f);
+      await f.settle();
+      expect(p.content?.report_id).toBe(reportId);
+      if (refuseCleanup) f.storage.session.set.mockRejectedValueOnce(new Error("cleanup"));
+      p.elements.consent.checked = true;
+      p.changed();
+      p.elements.send.click();
+      await f.settle();
+      await vi.waitFor(() => expect(p.state.reports[0]?.status).toBe("received"));
+      const index = f.send.mock.calls.length;
+      p.elements.delete.click();
+      expect(f.send.mock.calls[index]?.[0]).toEqual({ type: "diagnostics_delete", reportId });
+      expect(await sentRequest(f, index)).toMatchObject({ ok: true });
+      await f.settle();
+      expect(p.state.reports).toEqual([]);
+      expect(p.content).toBeNull();
+      await f.restart();
+      const reopened = openPage(f);
+      await f.settle();
+      expect(reopened.state.reports).toEqual([]);
+      expect(reopened.content).toBeNull();
+      expect(reopened.elements.export.disabled).toBe(true);
+      expect(f.fetcher).toHaveBeenCalledOnce();
+    }
   });
 
   it("OK AS3 une nouvelle demande d’export acceptée efface son erreur et préserve tout refus indépendant", async () => {

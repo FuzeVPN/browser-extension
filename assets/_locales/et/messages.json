@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Asukoha vahetamine…"
   },
+  "applyingChange": {
+    "message": "Muudatuse rakendamine…"
+  },
   "statusProtected": {
     "message": "Selles brauseris kaitstud"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "See toiming pole enam saadaval. Proovi uuesti."
   },
+  "commandInterrupted": {
+    "message": "Teine muudatus katkestas selle toimingu. Proovi uuesti."
+  },
+  "previousLocationKept": {
+    "message": "Asukohta ei muudetud. Eelmine asukoht jääb kehtima."
+  },
   "error_invalid_location": {
     "message": "See asukoht pole saadaval. Vali mõni teine."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Kaitse jätkamiseks proovi uuesti. Ühenduse katkestamisel saad sirvida ilma FuzeVPN-ita."
+  },
+  "sessionRefusedHelp": {
+    "message": "Kaitse jätkamiseks logi uuesti oma kontole sisse. Ühenduse katkestamisel saad sirvida ilma FuzeVPN-ita."
   },
   "proxyConflictTitle": {
     "message": "Brauseri ühendust haldab juba mõni teine laiendus"
@@ -567,7 +579,13 @@
     "message": "Seadmete limiit pole saadaval"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Server ei kinnitanud uue ühenduse loomist. Automaatne taasühendamine on peatatud."
+    "message": "Server ei kinnitanud uut ühendust. Uueks katseks vali „Proovi uuesti“."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Server ei kinnitanud uut ühendust. FuzeVPN proovib automaatselt uuesti."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Sinu praegune ühendus kaitseb seda brauserit endiselt. Server ei ole ühenduse uuendamist kinnitanud."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Salvestatud saidierandid lähtestati, sest neid ei õnnestunud lugeda. Lisa välistatavad saidid uuesti."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Ava Firefoxis about:addons → FuzeVPN → Õigused ja luba juurdepääs kõigile veebisaitidele, seejärel proovi uuesti."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN vajab juurdepääsu kõigile veebisaitidele. Paremklõpsa brauseri tööriistaribal selle ikoonil ja luba juurdepääs kõigile veebisaitidele, seejärel proovi uuesti."
   },
   "cancelAction": {
     "message": "Tühista"

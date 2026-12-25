@@ -2,7 +2,10 @@
 
 import { requiresAccountContext } from "../../src/core/shared/messages";
 import { MAX_SITE_EXCLUSIONS } from "../../src/core/shared/site-exclusions";
+import * as abandonedCommands from "../../src/ui/popup/abandoned-command";
+import { deviceIsHeld } from "../../src/ui/popup/device-display";
 import { formatCount, setContent, setText } from "../../src/ui/popup/dom";
+import * as recovery from "../../src/ui/popup/recovery";
 import { awaitPopupReply, PopupReplyTimeout } from "../../src/ui/popup/reply";
 
 /**
@@ -14,9 +17,16 @@ import { awaitPopupReply, PopupReplyTimeout } from "../../src/ui/popup/reply";
 export const popupDom = {
   initialAccountRefreshDue: false,
   initialReadPending: false,
-  logoutSuperseded: false,
-  connectSuperseded: false,
+  ...abandonedCommands,
+  ...recovery,
+  abandoned: null,
+  commandsSent: 0,
+  lastCommands: {},
   timedOutCommand: null,
+  firefoxPopup: false,
+  verificationWait: "none",
+  securityPreferencesWanted: null,
+  deviceIsHeld,
   awaitPopupReply,
   PopupReplyTimeout,
   requiresAccountContext,
@@ -31,6 +41,11 @@ export const popupDom = {
   // Suites with no settings panel omit its reset. The communication suite loads the
   // production declaration into the VM and exercises it with the real click handlers.
   resetAccountSettings() {},
+  // As above, for the suites which render no banner.
+  abandonedNotice: () => "",
+  // The stand-ins have no layout: the focus follows a control in the suites which have one.
+  keepFocus() {},
+  offerFocus() {},
   setDisabled(control: { disabled: boolean }, disabled: boolean): void {
     control.disabled = disabled;
   },

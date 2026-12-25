@@ -363,7 +363,7 @@ describe("Démarrage du popup et publications du vrai service sur un navigateur 
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
-  it("OK PU2 Le refus de connexion du nouveau service appelle un nouveau clic", async () => {
+  it("OK PU2 Le clic refusé par le nouveau service lui est renvoyé une fois et le connecte", async () => {
     const { displayedLocation } = await import("../../src/ui/popup/location-state");
     const kept = browserSession();
     const previous = await startWorker(kept);
@@ -404,15 +404,18 @@ describe("Démarrage du popup et publications du vrai service sur un navigateur 
     p.pending[0]!.resolve(result);
     await settle();
     expect(p.subject.snapshot!.accountContext).toBe(result.snapshot.accountContext);
-    expect(p.elements.protectButton!.disabled).toBe(false);
-    expect(p.elements.protectButton!.textContent).toBe("protectBrowser");
-    const feedback =
-      (p.elements.errorBanner!.visible && p.elements.errorMessage!.textContent.trim() !== "") ||
-      (p.elements.recoveryPanel!.visible && p.elements.recoveryStatus!.textContent.trim() !== "") ||
-      (p.elements.statusLabel!.textContent.trim() !== "" &&
-        p.elements.statusLabel!.textContent !== "statusDisconnected");
-    expect(feedback, "La demande de connexion refusée doit être signalée").toBe(true);
-    expect(p.sent()).toEqual(["connect"]);
+    expect(p.sent()).toEqual(["connect", "connect"]);
+    expect(p.pending[1]!.message).toEqual({
+      ...p.pending[0]!.message,
+      accountContext: result.snapshot.accountContext,
+    });
+    const again = await replacement.send<Reply>(p.pending[1]!.message);
+    p.pending[1]!.resolve(again);
+    await settle();
+    expect(again).toMatchObject({ ok: true, snapshot: { status: "connected", protected: true } });
+    expect(p.subject.snapshot).toMatchObject({ status: "connected", protected: true });
+    expect(p.elements.errorBanner!.visible).toBe(false);
+    expect(p.sent()).toEqual(["connect", "connect"]);
   });
   it.each(["favori", "langue"])(
     "OK PU1 La première vue attend le compte puis actualise ses données une fois (%s)",

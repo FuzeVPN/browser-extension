@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Ana canza wuri…"
   },
+  "applyingChange": {
+    "message": "Ana aiwatar da canjin…"
+  },
   "statusProtected": {
     "message": "Ana kariya a wannan burauza"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Wannan aiki ba ya samuwa kuma. Sake gwadawa."
   },
+  "commandInterrupted": {
+    "message": "Wani canji ya katse wannan aikin. Sake gwadawa."
+  },
+  "previousLocationKept": {
+    "message": "Ba a canza wurin ba. An riƙe wurin da ya gabata."
+  },
   "error_invalid_location": {
     "message": "Wannan wuri ba ya samuwa. Zaɓi wani."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Sake gwadawa don ci gaba da kariya. Cire haɗi yana ba ka damar bincike ba tare da FuzeVPN ba."
+  },
+  "sessionRefusedHelp": {
+    "message": "Sake shiga asusunka don ci gaba da kariya. Cire haɗi yana ba ka damar bincike ba tare da FuzeVPN ba."
   },
   "proxyConflictTitle": {
     "message": "Wani ƙari yana sarrafa haɗin burauza tuni"
@@ -567,7 +579,13 @@
     "message": "Ba a samu iyakar na'urori ba"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Sabar ba ta tabbatar da ƙirƙirar sabon haɗin ba. An dakatar da sake haɗawa ta atomatik."
+    "message": "Sabar ba ta tabbatar da sabon haɗin ba. Zaɓi “Sake gwadawa” don ƙara gwadawa."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Sabar ba ta tabbatar da sabon haɗin ba. FuzeVPN zai sake gwadawa ta atomatik."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Haɗinka na yanzu yana ci gaba da kare wannan burauza. Sabar ba ta tabbatar da sabunta haɗin ba."
   },
   "siteExclusionsPreferencesReset": {
     "message": "An sake saita shafukan da ka keɓe saboda ba a iya karanta su ba. Sake ƙara shafukan da kake so ka keɓe."
@@ -672,7 +690,7 @@
     "message": "Dole Firefox ya ba da izinin tattara bayanan fasaha don aika binciken matsala. Sake gwadawa kuma ka ba da wannan izini."
   },
   "diagnosticsSendHelp": {
-    "message": "Aikawa zaɓi ne. Da zarar an amince, za a iya sake gwadawa har zuwa awa 24 tare da ingantaccen zama na asusu ɗaya. Kana iya soke ƙarin ƙoƙari. Soke wa a makare ba ya tabbatar da cewa sabar ba ta riga ta karɓi rahoton ba."
+    "message": "Aikawa zaɓi ne. Da zarar an amince, za a iya sake gwadawa har zuwa awa 24 tare da ingantaccen zama na asusu ɗaya. Kana iya soke ƙarin ƙoƙari. Sokewa a makare ba ya tabbatar da cewa sabar ba ta riga ta karɓi rahoton ba."
   },
   "diagnosticsSend": {
     "message": "Aika rahoto"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "A Firefox, buɗe about:addons → FuzeVPN → Izini (Permissions) kuma ba da damar shiga duk gidajen yanar gizo, sannan ka sake gwadawa."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN yana buƙatar damar shiga duk gidajen yanar gizo. Danna dama a kan alamarsa a sandar kayan aikin burauza, ba da damar shiga duk gidajen yanar gizo, sannan ka sake gwadawa."
   },
   "cancelAction": {
     "message": "Soke"

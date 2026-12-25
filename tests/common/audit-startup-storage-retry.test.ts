@@ -807,6 +807,26 @@ it.each([
   },
 );
 
+it("OK DM5 sign-out completes when the session data unreadable at startup stops answering", async () => {
+  const { controller, storage } = connectedHarness();
+  const read = vi.spyOn(storage, "readTransient").mockRejectedValue(new Error("unreadable"));
+  vi.useFakeTimers();
+  try {
+    await Promise.all([controller.initialize(), vi.advanceTimersByTimeAsync(5_000)]);
+    const before = read.mock.calls.length;
+    read.mockReturnValue(new Promise<never>(() => {}));
+    const done = vi.fn();
+    void controller.logout().then(done, done);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(read.mock.calls.length).toBeGreaterThan(before);
+    expect(done).toHaveBeenCalledOnce();
+    expect(storage.persisted.auth).toBeNull();
+  } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }
+});
+
 it.each(["alarms", "transient", "proxy"])(
   "OK DM6 une panne temporaire de %s laisse le nettoyage sans compte reprendre au démarrage suivant",
   async (step) => {

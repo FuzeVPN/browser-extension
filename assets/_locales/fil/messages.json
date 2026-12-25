@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Binabago ang lokasyon…"
   },
+  "applyingChange": {
+    "message": "Inilalapat ang pagbabago…"
+  },
   "statusProtected": {
     "message": "Protektado ang browser"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Hindi na magagamit ang operasyong ito. Subukang muli."
   },
+  "commandInterrupted": {
+    "message": "Nagambala ng ibang pagbabago ang pagkilos na ito. Subukan muli."
+  },
+  "previousLocationKept": {
+    "message": "Hindi binago ang lokasyon. Pinanatili ang dating lokasyon."
+  },
   "error_invalid_location": {
     "message": "Hindi available ang lokasyong ito. Pumili ng isa pa."
   },
@@ -285,7 +294,7 @@
     "message": "FuzeVPN — Na-block ang pagba-browse"
   },
   "statusBlockedRetry": {
-    "message": "Naka-pause ang pagba-browse — muling kumonekta"
+    "message": "Naka-pause ang pagba-browse — muling kumokonekta"
   },
   "statusBlockedAction": {
     "message": "Naka-pause ang pagba-browse — tingnan ang koneksyon"
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Subukang muli upang ipagpatuloy ang proteksyon. Piliin ang “Idiskonekta” para makapag-browse nang walang FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Mag-sign in muli sa iyong account upang ipagpatuloy ang proteksyon. Piliin ang “Idiskonekta” para makapag-browse nang walang FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "May ibang extension na namamahala na sa koneksyon ng browser"
@@ -324,10 +336,10 @@
     "message": "Hindi mabasa o mabago ang setting na ito. Buksan muli ang mga setting para subukan ulit."
   },
   "killSwitch": {
-    "message": "Patayin ang switch"
+    "message": "Kill switch"
   },
   "killSwitchHelp": {
-    "message": "Bina-block ang mga bagong kahilingan sa web kung bumaba ang koneksyon sa VPN. Ang mga ibinukod na site ay nananatiling naa-access sa labas ng VPN."
+    "message": "Bina-block ang mga bagong kahilingan sa web kung maputol ang koneksyon sa VPN. Ang mga ibinukod na site ay nananatiling naa-access sa labas ng VPN."
   },
   "webRtcProtection": {
     "message": "Proteksyon ng WebRTC"
@@ -447,7 +459,7 @@
     "message": "Mga ibinukod na site"
   },
   "siteExclusionsHelp": {
-    "message": "Ginagamit ng mga site na ito ang iyong koneksyon nang walang FuzeVPN, kahit na bumaba ang VPN."
+    "message": "Ginagamit ng mga site na ito ang iyong koneksyon nang walang FuzeVPN, kahit na maputol ang VPN."
   },
   "siteExclusionsEnabled": {
     "message": "Paganahin ang mga pagbubukod"
@@ -492,10 +504,10 @@
     "message": "I-reload ang site pagkatapos ng pagbabago. Maaaring panatilihin ng mga kasalukuyang koneksyon ang kanilang nakaraang ruta."
   },
   "siteExclusionsWebRtc": {
-    "message": "Ang proteksyon ng WebRTC ay nananatiling isang pandaigdigang setting, kabilang ang para sa mga ibinukod na site."
+    "message": "Ang proteksyon ng WebRTC ay nananatiling pangkalahatang setting, kabilang ang para sa mga ibinukod na site."
   },
   "siteExclusionsLocal": {
-    "message": "Nai-save lamang sa browser na ito at itinago pagkatapos mag-sign out sa iyong account."
+    "message": "Nai-save lamang sa browser na ito at nananatili pagkatapos mag-sign out sa iyong account."
   },
   "siteExclusionsOn": {
     "message": "Pinagana ang mga pagbubukod"
@@ -510,7 +522,7 @@
     "message": "Naglalapat ng mga exception..."
   },
   "siteExclusionsInterrupted": {
-    "message": "Nagambala ang pagbabago. Ang pansamantalang bantay ay nananatili sa lugar."
+    "message": "Nagambala ang pagbabago. Nananatiling aktibo ang pansamantalang pagharang."
   },
   "siteExclusionsSaveError": {
     "message": "Hindi matapos ang pagbabago. Suriin ang iyong mga setting at subukang muli."
@@ -528,7 +540,7 @@
     "message": "Naabot na ang 100-site na limitasyon. Mag-alis ng site para magdagdag ng isa pa."
   },
   "statusProtectedExceptions": {
-    "message": "VPN active · Mga exception ($1)"
+    "message": "Aktibo ang VPN · Mga pagbubukod ($1)"
   },
   "statusBlockedExceptions": {
     "message": "Ang mga ibinukod na site lamang ang mananatiling naa-access"
@@ -567,7 +579,13 @@
     "message": "Hindi available ang limitasyon ng device"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Hindi kinumpirma ng server ang paglikha ng bagong koneksyon. Naka-pause ang awtomatikong muling pagkonekta."
+    "message": "Hindi kinumpirma ng server ang bagong koneksyon. Piliin ang “Subukan muli” para sumubok ulit."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Hindi kinumpirma ng server ang bagong koneksyon. Awtomatikong susubok muli ang FuzeVPN."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Pinoprotektahan pa rin ng kasalukuyan mong koneksyon ang browser na ito. Hindi pa nakukumpirma ng server ang pag-renew ng koneksyon."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Na-reset ang iyong mga naka-save na pagbubukod sa site pagkatapos na hindi mabasa ang mga ito. Idagdag muli ang mga site na gusto mong ibukod."
@@ -588,7 +606,7 @@
     "message": "Idiskonekta ang kasalukuyang koneksyon sa VPN bago mag-sign in sa isa pang account."
   },
   "error_storage_unavailable": {
-    "message": "Hindi available ang mga setting ng lokal na account. Subukang muli kapag available ang imbakan ng browser; ang iyong naka-save na account ay napanatili."
+    "message": "Hindi available ang mga lokal na setting ng account. Subukang muli kapag available ang imbakan ng browser; ang iyong naka-save na account ay napanatili."
   },
   "diagnosticsAssistance": {
     "message": "Suporta"
@@ -672,7 +690,7 @@
     "message": "Kailangang payagan ng Firefox ang pagkolekta ng teknikal na data upang magpadala ng mga diagnostic. Subukan muli at ibigay ang pahintulot na ito."
   },
   "diagnosticsSendHelp": {
-    "message": "Opsyonal ang pagpapadala. Kapag naaprubahan, maaari itong muling subukan nang hanggang 24 na oras na may wastong session para sa parehong account. Maaari mong kanselahin ang mga karagdagang pagsubok. Ang pagkansela ng huli ay hindi ginagarantiya na hindi pa natatanggap ng server ang ulat."
+    "message": "Opsyonal ang pagpapadala. Kapag naaprubahan, maaari itong muling subukan nang hanggang 24 na oras na may wastong session para sa parehong account. Maaari mong kanselahin ang mga karagdagang pagsubok. Kung huli na ang pagkansela, hindi ito garantiya na hindi pa natatanggap ng server ang ulat."
   },
   "diagnosticsSend": {
     "message": "Magpadala ng ulat"
@@ -696,7 +714,7 @@
     "message": "Hindi makumpleto ang diagnostic action. Ang iyong VPN ay hindi nagbabago."
   },
   "diagnosticsChecks": {
-    "message": "Mga tseke"
+    "message": "Mga pagsusuri"
   },
   "diagnosticsCheckFallback": {
     "message": "Teknikal na pagsusuri: $1"
@@ -723,7 +741,7 @@
     "message": "Nabigo"
   },
   "diagnosticsResult_skipped": {
-    "message": "Hindi ginanap"
+    "message": "Hindi isinagawa"
   },
   "diagnosticsResult_unknown": {
     "message": "Hindi alam"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Sa Firefox, buksan ang about:addons → FuzeVPN → Mga Pahintulot at payagan ang pag-access sa lahat ng website, pagkatapos ay subukang muli."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "Kailangan ng FuzeVPN ng access sa lahat ng website. I-right-click ang icon nito sa toolbar ng browser, payagan ang pag-access sa lahat ng website, pagkatapos ay subukang muli."
   },
   "cancelAction": {
     "message": "Kanselahin"
@@ -909,7 +930,7 @@
     "message": "Tatanggap at pag-uugnay sa account"
   },
   "privacyNoticeAccount": {
-    "message": "Ipinapadala ang mga ulat sa FuzeVPN sa api.fuzevpn.com/v1/diagnostics sa pamamagitan ng koneksiyong may pagpapatunay. Hindi dumaraan sa VPN proxy ang koneksiyong ito sa API: natatanggap ng FuzeVPN ang iyong direktang pampublikong IP kahit aktibo ang VPN. Naka-ugnay ang mga ulat sa account na naka-sign in at hindi anonymous. Hiwalay sa JSON ng ulat ang header ng pagpapatunay at IP. Kinukumpirma ng matagumpay na pagtanggap na tinanggap ito ng endpoint na iyon, hindi na nabasa na ng isang ahente ng suporta ang ulat."
+    "message": "Ipinapadala ang mga ulat sa FuzeVPN sa api.fuzevpn.com/v1/diagnostics sa pamamagitan ng koneksiyong may pagpapatunay. Hindi dumaraan sa VPN proxy ang koneksiyong ito sa API: natatanggap ng FuzeVPN ang iyong direktang pampublikong IP kahit aktibo ang VPN. Naka-ugnay ang mga ulat sa account na naka-sign in at hindi anonymous. Hiwalay sa JSON ng ulat ang header ng pagpapatunay at IP. Kinukumpirma ng matagumpay na pagtanggap na tinanggap ito ng endpoint na iyon, pero hindi nito ibig sabihin na nabasa na ng isang ahente ng suporta ang ulat."
   },
   "privacyNoticeChoiceTitle": {
     "message": "Opsyonal na pagpapadala at pagbawi ng pahintulot"

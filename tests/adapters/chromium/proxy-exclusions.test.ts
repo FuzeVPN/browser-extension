@@ -23,6 +23,7 @@ function fixture(initial = proxyConfig(proxySession(), previous)) {
   const storageSet = vi.fn(async () => undefined);
   vi.stubGlobal("chrome", {
     extension: { isAllowedIncognitoAccess: async () => false },
+    permissions: { contains: async () => true },
     proxy: { settings },
     storage: { session: { get: async () => ({}), set: storageSet } },
   });

@@ -2,35 +2,21 @@
 
 // Optional real-Chromium verification. Run after npm run build.
 // Uses an isolated temporary profile, synthetic credentials, and local test traffic only.
-// Set PLAYWRIGHT_MODULE_PATH / CHROMIUM_EXECUTABLE when Playwright is not on Node's path.
+// Requires PLAYWRIGHT_MODULE_PATH. Optional: CHROME_EXTENSION_DIR, CHROMIUM_EXECUTABLE.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
 import ts from "typescript";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
-import { assertInsideProject } from "../../../scripts/validation-common.mjs";
+import { assertInsideProject, nativeTool } from "../../../scripts/validation-common.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const require = createRequire(import.meta.url);
-const runtimeModules = join(
-  homedir(),
-  ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules",
-);
-let playwrightPath = process.env.PLAYWRIGHT_MODULE_PATH;
-if (!playwrightPath) {
-  try {
-    playwrightPath = require.resolve("playwright");
-  } catch {
-    playwrightPath = join(runtimeModules, "playwright/index.mjs");
-  }
-}
-const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const testRoot = await mkdtemp(join(tmpdir(), "fuzevpn-browser-security-"));
 // Edge's native DNR writer can reject deep profile paths before installing any rule.
 // Keep profiles short while retaining reports, fixture sources and captures in testRoot.
@@ -295,6 +281,7 @@ async function verifySafetyModule() {
   for (const file of [
     "platform/chromium/network-safety",
     "platform/chromium/proxy-controller",
+    "platform/contracts/extension-api",
     "platform/contracts/network-safety",
     "platform/contracts/proxy",
     "core/shared/config",
@@ -817,9 +804,21 @@ async function verifyBuiltApplication() {
     await new Promise((done) => setTimeout(done, 50));
     restored = await message(popup, { type: "get_snapshot" });
   }
-  assert.notEqual(restored.status, "connecting", JSON.stringify(restored));
+  // The retryable 503 must leave a verified alarm on the first terminal snapshot.
+  assert.equal(restored.status, "blocked");
+  assert.equal(restored.error, "proxy_unavailable");
+  assert.equal(restored.protectionRequested, true);
   assert.equal(restored.protected, false);
   assert.equal(restored.trafficBlocked, true, JSON.stringify(restored));
+  const retryAlarm = "fuzevpn-proxy-reconnect";
+  const readRetryAlarm = () =>
+    worker.evaluate(
+      async (name) => (await chrome.alarms.get(name))?.scheduledTime ?? null,
+      retryAlarm,
+    );
+  assert(Number.isSafeInteger(restored.nextRetryAt) && restored.nextRetryAt > Date.now());
+  const originalDeadline = await readRetryAlarm();
+  assert.equal(originalDeadline, restored.nextRetryAt, "Unexpected reconnect alarm after restart");
   await popup.locator("#retryButton").waitFor({ state: "visible", timeout: 5000 });
   assert(!(await popup.locator("#statusCard").isVisible()));
   assert(!(await popup.locator("#protectButton").isVisible()));
@@ -829,25 +828,22 @@ async function verifyBuiltApplication() {
     state: restored.status,
     error: restored.error,
     retryScheduled: restored.nextRetryAt !== null,
+    nextRetryAt: restored.nextRetryAt,
+    alarmScheduledTime: originalDeadline,
   });
   assert.equal(restored.languagePreference, SUPPORTED_LANGUAGES.at(-1));
   // The screenshots can outlast the automatic retry. Keep it outside this
   // measurement window in the test profile without excluding its API calls.
-  const retryAlarm = "fuzevpn-proxy-reconnect";
+  assert.equal(await readRetryAlarm(), originalDeadline, "Reconnect alarm changed during capture");
   const scheduled = await worker.evaluate(async (name) => {
-    const current = await chrome.alarms.get(name);
-    if (!current) return null;
     const when = Date.now() + 10 * 60_000;
     await chrome.alarms.create(name, { when });
-    return (await chrome.alarms.get(name))?.scheduledTime;
+    return when;
   }, retryAlarm);
-  assert.equal(typeof scheduled === "number", restored.nextRetryAt !== null);
+  assert.equal(await readRetryAlarm(), scheduled);
   await verifyLanguages(popup, worker, "blocked");
   assert.equal(
-    await worker.evaluate(
-      async (name) => (await chrome.alarms.get(name))?.scheduledTime ?? null,
-      retryAlarm,
-    ),
+    await readRetryAlarm(),
     scheduled,
     "Language change modified the pending reconnect alarm",
   );
@@ -858,10 +854,7 @@ async function verifyBuiltApplication() {
   ).snapshot;
   assert.equal(retried.protected, true, JSON.stringify(retried));
   assert.equal(retried.trafficBlocked, false);
-  assert.equal(
-    await worker.evaluate(async (name) => !!(await chrome.alarms.get(name)), retryAlarm),
-    false,
-  );
+  assert.equal(await readRetryAlarm(), null);
   record("Explicit retry restores connection only after verified configuration");
   apiMode = "unauthorized";
   const expired = await message(popup, { type: "refresh_account" }, "unauthorized");

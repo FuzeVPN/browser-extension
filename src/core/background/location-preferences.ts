@@ -3,6 +3,7 @@
 import type { Location } from "../api/types";
 import { isLocationId, type LocationPreferencesState } from "../shared/location-preferences";
 import type { NetworkObservation } from "../shared/network";
+import { boundedCall } from "../shared/read-deadline";
 import type { LocalCommit } from "../storage/storage";
 
 const MAX_FAVORITES = 100;
@@ -221,6 +222,8 @@ export class LocationPreferences {
   }
 
   recordConnected(locationId: string): Promise<void> {
+    // A change of location waits for this queue, and a stop for that change: a list kept
+    // for convenience does not hold them.
     return this.update((current) => {
       assertLocationId(locationId);
       return {
@@ -230,7 +233,7 @@ export class LocationPreferences {
           MAX_RECENT,
         ),
       };
-    });
+    }, boundedCall);
   }
 
   recordObservation(observation: NetworkObservation): void {
@@ -277,18 +280,21 @@ export class LocationPreferences {
 
   private update(
     transform: (current: StoredLocationPreferences) => StoredLocationPreferences,
+    wait: (write: Promise<void>) => Promise<void> = (write) => write,
   ): Promise<void> {
     const pending = this.changes.then(async () => {
       await this.initialize();
       const next = transform(this.state);
       if (samePreferences(next, this.state)) return;
       // Publish only after successful persistence; a rejected write leaves a retryable state.
-      await this.options.storage.write({
-        favoriteIds: [...next.favoriteIds],
-        recentIds: [...next.recentIds],
-        automatic: next.automatic,
-        ...(next.reset === undefined ? {} : { reset: next.reset }),
-      });
+      await wait(
+        this.options.storage.write({
+          favoriteIds: [...next.favoriteIds],
+          recentIds: [...next.recentIds],
+          automatic: next.automatic,
+          ...(next.reset === undefined ? {} : { reset: next.reset }),
+        }),
+      );
       this.state = next;
       this.options.onChanged();
     });

@@ -30,6 +30,7 @@ const functionNames = new Set([
   "sendExclusionsUpdate",
   "completeExclusionIntent",
   "renderSiteExclusions",
+  "exclusionTrouble",
   "errorMessage",
 ]);
 const declarations = ast.statements
@@ -44,7 +45,12 @@ const executable = ts.transpileModule(declarations.join("\n"), {
 const ENTRY: SiteExclusion = { domain: "example.com", includeSubdomains: true };
 const CLEAN: SiteExclusionsState = structuredClone(EMPTY_SITE_EXCLUSIONS);
 // A change which began and stopped: its journal is pending and its guard stays.
-const INTERRUPTED: SiteExclusionsState = { ...structuredClone(CLEAN), pending: true, error: true };
+const INTERRUPTED: SiteExclusionsState = {
+  ...structuredClone(CLEAN),
+  saved: { ...structuredClone(CLEAN.saved), revision: 1 },
+  pending: true,
+  error: true,
+};
 
 function snapshot(siteExclusions: SiteExclusionsState) {
   return {

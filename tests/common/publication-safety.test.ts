@@ -117,6 +117,32 @@ describe("public Git publication safety", () => {
     expect(JSON.stringify(result)).not.toContain(token);
   });
 
+  it("OK LIV2 rejects a token written in a commit message or an annotated tag", () => {
+    const f = fixture();
+    const token = "ghp_" + "A".repeat(36);
+    f.git("commit", "--allow-empty", "-m", "Public subject\n\nPublic body");
+    f.git("commit", "--allow-empty", "--allow-empty-message", "-m", "");
+    f.git("tag", "public-lightweight");
+    f.git("tag", "-a", "public-annotated", "-m", "Public tag");
+    expect(auditPublication(f.directory, { history: true })).toMatchObject({
+      passed: true,
+      commits: 2,
+    });
+
+    f.git("commit", "--allow-empty", "-m", `Subject\n\nBody with ${token}`);
+    const commit = f.git("rev-parse", "HEAD").toString().trim();
+    // The tag points to a public commit: only its own message is unsafe.
+    f.git("tag", "-a", "unsafe", "-m", `Release\n\n${token}`, "HEAD~1");
+    const tag = f.git("rev-parse", "refs/tags/unsafe").toString().trim();
+    const result = auditPublication(f.directory, { history: true });
+    expect(result.commits).toBe(3);
+    expect(result.findings).toEqual([
+      { scope: commit, file: "commit message", rule: "github_token" },
+      { scope: tag, file: "tag message", rule: "github_token" },
+    ]);
+    expect(JSON.stringify(result)).not.toContain(token);
+  });
+
   it("inspects history beyond 64 MiB and checks the final batch", () => {
     const f = fixture();
     // Distinct, highly compressible historical blobs keep the Git fixture small.

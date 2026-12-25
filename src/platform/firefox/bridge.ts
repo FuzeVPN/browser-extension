@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import type {
-  ExtensionApi,
-  PlatformEventHandlers,
-  ProxyErrorProvenance,
+import {
+  heldAt,
+  type ExtensionApi,
+  type PlatformEventHandlers,
+  type ProxyErrorProvenance,
 } from "../contracts/extension-api";
 import { requestUsesProxy } from "./proxy-controller";
 
@@ -26,10 +27,7 @@ export function configureTrustedStorage(): Promise<void> {
 }
 
 export async function inspectWebRtc(): Promise<boolean> {
-  const setting = await browser.privacy.network.webRTCIPHandlingPolicy.get({});
-  return (
-    setting.levelOfControl === "controlled_by_this_extension" && setting.value === "proxy_only"
-  );
+  return heldAt(await browser.privacy.network.webRTCIPHandlingPolicy.get({}), "proxy_only");
 }
 
 export function registerPlatformEvents(handlers: PlatformEventHandlers): void {
@@ -71,7 +69,9 @@ export function registerPlatformEvents(handlers: PlatformEventHandlers): void {
   lifecycle.onCompleted?.addListener((details) => requests.delete(details.requestId), {
     urls: ["<all_urls>"],
   });
-  browser.proxy.settings.onChange.addListener(() => handlers.proxyChanged());
+  browser.proxy.settings.onChange.addListener((details) =>
+    handlers.proxyChanged(details.levelOfControl),
+  );
   browser.proxy.onError.addListener(() => handlers.proxyError("proxy_configuration_error"));
   browser.webRequest.onErrorOccurred.addListener(
     (details) => {

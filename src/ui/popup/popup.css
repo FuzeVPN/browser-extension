@@ -522,6 +522,7 @@ h2 {
 }
 
 button:disabled,
+.location-option[aria-disabled="true"],
 .exclusion-remove[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.48;
@@ -927,7 +928,7 @@ a {
 .icon-button:hover:not(:disabled),
 .secondary:hover:not(:disabled),
 .refresh-subscription-button:hover:not(:disabled),
-.location-option:hover:not(:disabled),
+.location-option:hover:not([aria-disabled="true"]),
 .location-favorite:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--wash);
@@ -1148,7 +1149,8 @@ a {
 }
 
 /* One line for each failure which still stands. */
-#devicesError {
+p.error-banner,
+.error-banner p {
   white-space: pre-line;
 }
 
@@ -2007,6 +2009,9 @@ h3,
   cursor: pointer;
 }
 @media (forced-colors: active) {
+  /* The colors which tell what is chosen are replaced: a line tells it. */
+  .location-option.selected .option-title,
+  .automatic-location[aria-pressed="true"] .option-title,
   .location-filters button[aria-pressed="true"] {
     text-decoration: underline 2px;
     text-underline-offset: 3px;
@@ -2449,6 +2454,16 @@ h3,
 
 :root[data-theme="dark"] .logo {
   filter: invert(1);
+}
+
+/* The system then chooses the background, whatever theme the image was made for. */
+@media (forced-colors: active) {
+  .logo,
+  :root[data-theme="dark"] .logo {
+    filter: none;
+    background: #fff;
+    forced-color-adjust: none;
+  }
 }
 
 :root[data-theme="dark"] .error-banner {

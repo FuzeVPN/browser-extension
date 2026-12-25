@@ -1561,3 +1561,65 @@ describe("Continuité de la livraison des diagnostics", () => {
     expect(f.fetcher).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a report queued while the clock was three days ahead", () => {
+  const DAY = 24 * HOUR;
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** One refused upload of each report under the wrong date, then a worker started at the right time. */
+  async function corrected(automatic = 0) {
+    const f = fixture();
+    f.state.account!.expiresAt = NOW + 30 * DAY;
+    f.state.now = NOW + 3 * DAY;
+    if (automatic) {
+      await f.delivery.initialize();
+      f.delivery.syncAccount();
+      await f.delivery.setAuto(OWNER, true);
+    }
+    for (let number = 1; number <= Math.max(1, automatic); number++)
+      await f.delivery.enqueue(report(number, automatic > 0), OWNER);
+    await f.flush();
+    expect(f.fetcher).toHaveBeenCalledTimes(Math.max(1, automatic));
+    f.state.now = NOW;
+    const delivery = new DiagnosticDelivery(f.options);
+    await delivery.pump();
+    return { ...f, delivery };
+  }
+
+  it("OK TEMPS4 A report queued under a later date is deleted one day after the clock was corrected", async () => {
+    const f = await corrected();
+    f.state.now = NOW + DAY - 1;
+    expect(f.delivery.list(OWNER)).toHaveLength(1);
+    f.state.now = NOW + DAY + 1;
+    await f.delivery.pump();
+    expect(f.delivery.list(OWNER)).toEqual([]);
+    expect(persisted(f.state.stored).reports).toEqual([]);
+  });
+
+  it("OK TEMPS4 A report queued under a later date is retried within the hour of the correction", async () => {
+    const f = await corrected();
+    const planned = f.schedule.mock.calls.at(-1)![0]!;
+    expect(planned).toBeGreaterThan(NOW);
+    expect(planned).toBeLessThanOrEqual(NOW + HOUR);
+    f.state.now = planned;
+    await f.delivery.pump();
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("OK TEMPS4 Reports queued under a later date do not use up the hourly limit after the correction", async () => {
+    const f = await corrected(5);
+    f.state.now = NOW + 2 * HOUR;
+    await expect(f.delivery.enqueue(report(6, true), OWNER)).resolves.toBeUndefined();
+  });
+
+  it("OK TEMPS4 A report queued at the right time keeps its own day of retention", async () => {
+    const f = fixture();
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    const { expiresAt, nextAttemptAt } = persisted(f.state.stored).reports[0]!;
+    f.state.now = NOW + 1_000;
+    await new DiagnosticDelivery(f.options).pump();
+    expect(persisted(f.state.stored).reports[0]).toMatchObject({ expiresAt, nextAttemptAt });
+  });
+});

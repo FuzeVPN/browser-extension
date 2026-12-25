@@ -4,9 +4,9 @@
 // Usage: node <this-file> [--expect-broken]. CHROME_EXTENSION_DIR overrides dist.
 import assert from "node:assert/strict";
 import { cp, mkdir, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { nativeTool } from "../../../scripts/validation-common.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -107,13 +107,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 });
 `,
 );
-const playwrightPath =
-  process.env.PLAYWRIGHT_MODULE_PATH ??
-  join(
-    homedir(),
-    ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-  );
-const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const report = {
   timestamp: new Date().toISOString(),
   mode: expectBroken ? "reproduce" : "regression",
@@ -132,9 +126,7 @@ try {
   context = await chromium.launchPersistentContext(join(scratch, "profile"), {
     channel: "chromium",
     headless: true,
-    executablePath:
-      process.env.CHROMIUM_EXECUTABLE ??
-      join(homedir(), "AppData/Local/ms-playwright/chromium-1234/chrome-win64/chrome.exe"),
+    executablePath: process.env.CHROMIUM_EXECUTABLE,
     viewport: { width: 360, height: 600 },
     args: [
       `--disable-extensions-except=${extension}`,

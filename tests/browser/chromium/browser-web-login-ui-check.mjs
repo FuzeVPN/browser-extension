@@ -3,7 +3,7 @@
 // Built popup, synthetic worker state and local assets. No OAuth or production request.
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir, mkdtemp } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { resolve, join, extname, relative, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
@@ -12,6 +12,7 @@ import {
   inspectKeyboardFocus,
   inspectReducedMotion,
 } from "./browser-design-review.mjs";
+import { nativeTool } from "../../../scripts/validation-common.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
@@ -19,13 +20,7 @@ const output = resolve(
   process.env.WEB_LOGIN_UI_OUTPUT || (await mkdtemp(join(tmpdir(), "fuzevpn-web-login-ui-"))),
 );
 const extension = resolve(process.env.CHROME_EXTENSION_DIR || join(root, "dist/chrome"));
-const playwright =
-  process.env.PLAYWRIGHT_MODULE_PATH ||
-  join(
-    homedir(),
-    ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-  );
-const { chromium } = await import(pathToFileURL(playwright).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_EXECUTABLE,
   headless: true,

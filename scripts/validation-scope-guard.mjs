@@ -84,10 +84,24 @@ function landing(target, links = 0) {
   return landing(resolve(native.realpathSync(dirname(existing)), link, missing), links + 1);
 }
 
+// An asynchronous removal can take an entry, or the target of a link, between two
+// reads of `landing`. The path is then resolved again from the start: an error
+// thrown inside a callback of Node's own removal would leave that removal pending.
+function settledLanding(target) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return landing(target);
+    } catch (error) {
+      // Windows can report an entry being removed as EPERM.
+      if (attempt >= 10 || !["ENOENT", "EPERM"].includes(error?.code)) throw error;
+    }
+  }
+}
+
 // Why an operation on `target` is refused, or undefined when it stays in root.
 function refusal(target) {
   target = carrierPath(target);
-  const real = landing(target);
+  const real = settledLanding(target);
   if (outside(root, target) || (real !== undefined && outside(realRoot, real)))
     return "write outside ExtensionsV2";
   if (real === undefined) return `write to link cycle or chain over ${linkLimit} links`;

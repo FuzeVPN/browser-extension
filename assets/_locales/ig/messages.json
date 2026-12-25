@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Na-agbanwe ebe…"
   },
+  "applyingChange": {
+    "message": "Na-etinye mgbanwe ahụ…"
+  },
   "statusProtected": {
     "message": "Echekwara n'ihe nchọgharị a"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Ọrụ a adịghịzi. Nwaa ọzọ."
   },
+  "commandInterrupted": {
+    "message": "Mgbanwe ọzọ kwụsịrị omume a. Nwaa ọzọ."
+  },
+  "previousLocationKept": {
+    "message": "A gbanweghị ebe ahụ. Ebe nke gara aga ka dị."
+  },
   "error_invalid_location": {
     "message": "Ebe a adịghị. Họrọ ebe ọzọ."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Nwaa ọzọ iji maliteghachi nchekwa. Ịkwụsị njikọ na-enye gị ohere ịchọgharị na-enweghị FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Banye na akaụntụ gị ọzọ iji maliteghachi nchekwa. Ịkwụsị njikọ na-enye gị ohere ịchọgharị na-enweghị FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Ndọtị ọzọ na-ejikwa njikọ ihe nchọgharị ugbu a"
@@ -486,7 +498,7 @@
     "message": "Kedu ka mwepụ si arụ ọrụ?"
   },
   "siteExclusionsResources": {
-    "message": "Akụrụngwa si na ngalaba ndị ọzọ ka na-echekwa. Iwepụ otu peeji anaghị ewepụ ihe ndị ọzọ dị na ya na-akpaghị aka."
+    "message": "A ka na-echekwa akụrụngwa si na ngalaba ndị ọzọ. Iwepụ otu peeji anaghị ewepụ ihe ndị ọzọ dị na ya na-akpaghị aka."
   },
   "siteExclusionsReload": {
     "message": "Bugoghachi saịtị ahụ mgbe mgbanwe gasịrị. Njikọ dị adị nwere ike idobe ụzọ ha gara aga."
@@ -564,10 +576,16 @@
     "message": "Na-ebugo oke ngwaọrụ…"
   },
   "deviceQuotaUnknown": {
-    "message": "Oke ngwaọrụ adịghị"
+    "message": "Amaghị oke ngwaọrụ ugbu a"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Sava ahụ ekwenyeghị na e mepụtara njikọ ọhụrụ ahụ. Njikọghachi akpaaka kwụsịrị nwa oge."
+    "message": "Sava ahụ ekwenyebeghị na njikọ ọhụrụ ahụ adịla. Họrọ “Nwaa ọzọ” iji nwalee ya ọzọ."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Sava ahụ ekwenyebeghị na njikọ ọhụrụ ahụ adịla. FuzeVPN ga-anwa ọzọ n'onwe ya."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Njikọ gị ugbu a ka na-echekwa ihe nchọgharị a. Sava ahụ ekwenyebeghị na e melitela njikọ ahụ."
   },
   "siteExclusionsPreferencesReset": {
     "message": "A tọgharịrị mwepụ saịtị gị echekwara n'ihi na enweghị ike ịgụ ha. Tinyeghachi saịtị ị chọrọ iwepụ."
@@ -761,6 +779,9 @@
   "error_host_permissions_required": {
     "message": "Na Firefox, mepee about:addons → FuzeVPN → Ikike (Permissions) ma kwe ka ọ nweta saịtị weebụ niile, wee nwaa ọzọ."
   },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN chọrọ ohere ịnweta saịtị weebụ niile. Pịa aka nri n'akara ngosi ya dị n'ogwe ngwaọrụ ihe nchọgharị, kwe ka ọ nweta saịtị weebụ niile, wee nwaa ọzọ."
+  },
   "cancelAction": {
     "message": "Kagbuo"
   },
@@ -909,7 +930,7 @@
     "message": "Onye nnata na njikọ akaụntụ"
   },
   "privacyNoticeAccount": {
-    "message": "A na-eziga akụkọ na FuzeVPN na api.fuzevpn.com/v1/diagnostics site na njikọ enyochara njirimara ya. Njikọ API a na-agafe proxy VPN: FuzeVPN na-anata IP ọha gị kpọmkwem ọbụlagodi mgbe VPN na-arụ ọrụ. A na-ejikọ akụkọ na akaụntụ abanyere, ọ bụghị n'amaghị aha. Isi nkwenye njirimara na IP dị iche na JSON akụkọ ahụ. Nnata gara nke ọma na-egosi na ebe njedebe ahụ nabatara ya, ọ bụghị na onye ọrụ nkwado agụọla akụkọ ahụ."
+    "message": "A na-eziga akụkọ na FuzeVPN na api.fuzevpn.com/v1/diagnostics site na njikọ enyochara njirimara ya. Njikọ API a anaghị esi na proxy VPN agafe: FuzeVPN na-anata IP ọha gị kpọmkwem ọbụlagodi mgbe VPN na-arụ ọrụ. A na-ejikọ akụkọ na akaụntụ abanyere, ọ bụghị n'amaghị aha. Isi nkwenye njirimara na IP dị iche na JSON akụkọ ahụ. Nnata gara nke ọma na-egosi na ebe njedebe ahụ nabatara ya, ọ bụghị na onye ọrụ nkwado agụọla akụkọ ahụ."
   },
   "privacyNoticeChoiceTitle": {
     "message": "Iziga nhọrọ na ịwepụ nkwenye"

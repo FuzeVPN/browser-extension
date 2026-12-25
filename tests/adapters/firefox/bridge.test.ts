@@ -26,6 +26,7 @@ function fixture() {
     onChange: event<unknown>(),
   };
   const permissions = { onRemoved: event<unknown>(), onAdded: event<unknown>() };
+  const proxySettings = event<{ levelOfControl: string }>();
   const handlers: PlatformEventHandlers = {
     proxyChanged: vi.fn(),
     proxyError: vi.fn(),
@@ -35,7 +36,7 @@ function fixture() {
     privacyChanged: vi.fn(),
   };
   vi.stubGlobal("browser", {
-    proxy: { onError, settings: { onChange: event<unknown>() } },
+    proxy: { onError, settings: { onChange: proxySettings } },
     webRequest: { onErrorOccurred },
     permissions,
     privacy: { network: { webRTCIPHandlingPolicy: privacy, networkPredictionEnabled: privacy } },
@@ -48,8 +49,20 @@ function fixture() {
       proxyInfo: { type: "https", ...endpoint },
       ...change,
     });
-  return { handlers, fail, onError, privacy, permissions };
+  return { handlers, fail, onError, privacy, permissions, proxySettings };
 }
+
+describe("Firefox proxy setting changes", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("report who controls the proxy, as the event gives it", () => {
+    const f = fixture();
+    f.proxySettings.emit({ levelOfControl: "controlled_by_other_extensions" });
+    expect(f.handlers.proxyChanged).toHaveBeenCalledExactlyOnceWith(
+      "controlled_by_other_extensions",
+    );
+  });
+});
 
 describe("Firefox permission changes", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -174,7 +187,10 @@ describe("Firefox native proxy error bridge", () => {
   it.each([
     ["proxy_only", "controlled_by_this_extension", true],
     ["disable_non_proxied_udp", "controlled_by_this_extension", false],
-    ["proxy_only", "controlled_by_other_extensions", false],
+    ["proxy_only", "controlled_by_other_extensions", true],
+    ["disable_non_proxied_udp", "controlled_by_other_extensions", false],
+    ["proxy_only", "controllable_by_this_extension", false],
+    ["proxy_only", "not_controllable", false],
   ])(
     "verifies Firefox WebRTC policy %s controlled as %s",
     async (value, levelOfControl, expected) => {

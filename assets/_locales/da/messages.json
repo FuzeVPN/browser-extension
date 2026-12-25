@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Skifter placering…"
   },
+  "applyingChange": {
+    "message": "Anvender ændringen…"
+  },
   "statusProtected": {
     "message": "Beskyttet i denne browser"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Denne handling er ikke længere tilgængelig. Prøv igen."
   },
+  "commandInterrupted": {
+    "message": "En anden ændring afbrød denne handling. Prøv igen."
+  },
+  "previousLocationKept": {
+    "message": "Placeringen blev ikke ændret. Den tidligere placering er bevaret."
+  },
   "error_invalid_location": {
     "message": "Denne placering er ikke tilgængelig. Vælg en anden."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Prøv igen for at genoptage beskyttelsen. Afbryd lader dig browse uden FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Log ind på din konto igen for at genoptage beskyttelsen. Afbryd lader dig browse uden FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "En anden udvidelse styrer allerede browserens forbindelse"
@@ -567,7 +579,13 @@
     "message": "Enhedsgrænse ikke tilgængelig"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Serveren bekræftede ikke oprettelsen af den nye forbindelse. Automatisk genoprettelse af forbindelsen er sat på pause."
+    "message": "Serveren bekræftede ikke den nye forbindelse. Vælg Prøv igen for at gøre et nyt forsøg."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Serveren bekræftede ikke den nye forbindelse. FuzeVPN prøver automatisk igen."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Din aktuelle forbindelse beskytter stadig denne browser. Serveren har ikke bekræftet fornyelsen af forbindelsen."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Dine gemte undtagelser for websteder blev nulstillet, fordi de ikke kunne læses. Tilføj de websteder, du vil undtage, igen."
@@ -603,7 +621,7 @@
     "message": "Dine oplysninger"
   },
   "diagnosticsPrivacy": {
-    "message": "Rapportens JSON indeholder tekniske tilstande og fejlkoder uden adgangskoder, tokens, e-mailadresser, IP-adresser, besøgte webadresser eller undtagne domæner. Afsendelsen er godkendt og knytter rapporten til din konto. Se oplysningerne om privatliv for netværksdata."
+    "message": "Rapportens JSON indeholder tekniske tilstande og fejlkoder uden adgangskoder, tokens, e-mailadresser, IP-adresser, besøgte webadresser eller undtagne domæner. Afsendelsen autentificeres og knytter rapporten til din konto. Se oplysningerne om privatliv for netværksdata."
   },
   "diagnosticsAuto": {
     "message": "Send automatisk rapporter om vigtige fejl"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Åbn about:addons → FuzeVPN → Tilladelser i Firefox, og tillad adgang til alle websteder. Prøv derefter igen."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN skal have adgang til alle websteder. Højreklik på ikonet for FuzeVPN på browserens værktøjslinje, og tillad adgang til alle websteder. Prøv derefter igen."
   },
   "cancelAction": {
     "message": "Annuller"
@@ -921,7 +942,7 @@
     "message": "Lokal sletning og downloadede filer"
   },
   "privacyNoticeDelete": {
-    "message": "I Diagnosticering kan du rydde den tekniske historik eller slette en enkelt lokal rapport. Rydning af historikken sletter ikke eksisterende rapportkopier. Annullering eller lokal sletning kan ikke tilbagekalde data, som tjenesten allerede har modtaget, herunder en upload, der nåede frem før annulleringen. Downloadede eksporter er separate filer, som du selv skal slette."
+    "message": "I Diagnostik kan du rydde den tekniske historik eller slette en enkelt lokal rapport. Rydning af historikken sletter ikke eksisterende rapportkopier. Annullering eller lokal sletning kan ikke tilbagekalde data, som tjenesten allerede har modtaget, herunder en upload, der nåede frem før annulleringen. Downloadede eksporter er separate filer, som du selv skal slette."
   },
   "privacyNoticeServerTitle": {
     "message": "Serveropbevaring og anmodninger"
@@ -936,7 +957,7 @@
     "message": "Når du sender en diagnosticeringsrapport, sendes der ikke i sig selv en supportbesked fra udvidelsen. Brug FuzeVPNs kontaktkanal nedenfor til at forklare et problem eller anmode om sletning af en modtaget rapport. Hvis du vælger at dele en eksporteret fil via en anden kanal, skal du først kontrollere indholdet."
   },
   "privacyNoticeManage": {
-    "message": "Åbn Diagnosticering"
+    "message": "Åbn Diagnostik"
   },
   "privacyNoticeLinksTitle": {
     "message": "Tjenestens politik og kontakt"

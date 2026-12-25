@@ -9,7 +9,7 @@
     "message": "Muat semula FuzeVPN melalui pengurus sambungan pelayar untuk melengkapkan kemas kini dan menggunakan pengecualian tapak."
   },
   "extensionCommunicationError": {
-    "message": "Sambungan tidak bertindak balas. Tutup tetingkap ini, kemudian muat semula FuzeVPN melalui pengurus sambungan pelayar."
+    "message": "Sambungan pelayar tidak bertindak balas. Tutup tetingkap ini, kemudian muat semula FuzeVPN melalui pengurus sambungan pelayar."
   },
   "actionDisconnected": {
     "message": "FuzeVPN — Diputuskan sambungan"
@@ -57,7 +57,7 @@
     "message": "Buat akaun"
   },
   "settings": {
-    "message": "tetapan"
+    "message": "Tetapan"
   },
   "close": {
     "message": "tutup"
@@ -70,6 +70,9 @@
   },
   "statusChanging": {
     "message": "Menukar lokasi…"
+  },
+  "applyingChange": {
+    "message": "Melaksanakan perubahan…"
   },
   "statusProtected": {
     "message": "Pelayar dilindungi"
@@ -90,7 +93,7 @@
     "message": "Lokasi"
   },
   "change": {
-    "message": "Berubah"
+    "message": "Tukar"
   },
   "noLocation": {
     "message": "Tiada lokasi tersedia"
@@ -192,7 +195,7 @@
     "message": "Tetapkan semula peranti"
   },
   "confirmResetDevice": {
-    "message": "Tetapkan semula sambungan ini? Ia akan didaftarkan sebagai peranti baharu pada kali berikutnya anda menggunakannya."
+    "message": "Tetapkan semula sambungan pelayar ini? Ia akan didaftarkan sebagai peranti baharu pada kali berikutnya anda menggunakannya."
   },
   "signOutAccount": {
     "message": "Log keluar daripada akaun"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Tindakan ini tidak lagi tersedia. Cuba lagi."
   },
+  "commandInterrupted": {
+    "message": "Perubahan lain telah mengganggu tindakan ini. Cuba lagi."
+  },
+  "previousLocationKept": {
+    "message": "Lokasi tidak diubah. Lokasi sebelumnya dikekalkan."
+  },
   "error_invalid_location": {
     "message": "Lokasi ini tidak tersedia. Pilih satu lagi."
   },
@@ -264,7 +273,7 @@
     "message": "Kami tidak dapat mengesahkan keselamatan pelayan. Sambungan telah dihentikan."
   },
   "error_proxy_controlled_by_extension": {
-    "message": "Sambungan lain sedang mengawal proksi pelayar."
+    "message": "Sambungan pelayar lain sedang mengawal proksi pelayar."
   },
   "error_proxy_controlled_by_policy": {
     "message": "Dasar pentadbir menghalang FuzeVPN daripada menukar proksi."
@@ -296,6 +305,9 @@
   "recoveryHelp": {
     "message": "Cuba semula untuk menyambung semula perlindungan. Putuskan sambungan membolehkan anda menyemak imbas tanpa FuzeVPN."
   },
+  "sessionRefusedHelp": {
+    "message": "Log masuk semula ke akaun anda untuk menyambung semula perlindungan. Putuskan sambungan membolehkan anda menyemak imbas tanpa FuzeVPN."
+  },
   "proxyConflictTitle": {
     "message": "Sambungan pelayar lain sudah mengurus kesambungan pelayar ini"
   },
@@ -324,7 +336,7 @@
     "message": "Tetapan ini tidak dapat dibaca atau diubah. Buka semula tetapan untuk mencuba lagi."
   },
   "killSwitch": {
-    "message": "Matikan suis"
+    "message": "Suis pemutus sambungan"
   },
   "killSwitchHelp": {
     "message": "Menyekat permintaan web baharu jika sambungan VPN terputus. Tapak yang dikecualikan kekal boleh diakses di luar VPN."
@@ -351,19 +363,19 @@
     "message": "Sekatan WebRTC tidak aktif"
   },
   "localNetworkHelp": {
-    "message": "Alamat IP tempatan dan nama tempatan biasa disekat semasa perlindungan. Domain yang dikecualikan masih boleh memberikan akses kepada rangkaian tempatan. Tetapan IPv6 sistem tidak berubah."
+    "message": "Alamat IP setempat dan nama setempat yang lazim disekat semasa perlindungan. Domain yang dikecualikan masih boleh memberikan akses kepada rangkaian setempat. Tetapan IPv6 sistem tidak berubah."
   },
   "securityLimits": {
     "message": "Mengenai perlindungan ini"
   },
   "killSwitchLimits": {
-    "message": "Untuk pelayar ini sahaja: sambungan sedia ada serta sesetengah komunikasi dalaman pelayar atau sambungan lain mungkin diteruskan. Sambungan atau dasar lain mungkin menggantikan proksi sebelum FuzeVPN bertindak balas. Menyahaktifkan sambungan menamatkan perlindungan. Tiada sekatan pada seluruh sistem."
+    "message": "Untuk pelayar ini sahaja: sambungan sedia ada serta sesetengah komunikasi dalaman pelayar atau sambungan pelayar lain mungkin diteruskan. Sambungan pelayar atau dasar lain mungkin menggantikan proksi sebelum FuzeVPN bertindak balas. Menyahaktifkan sambungan pelayar menamatkan perlindungan. Tiada sekatan pada seluruh sistem."
   },
   "error_traffic_guard_failed": {
-    "message": "Blok penyemakan imbas tidak dapat disahkan. Perlindungan tidak dijamin. Semak kebenaran sambungan."
+    "message": "Penyekatan semak imbas tidak dapat disahkan. Perlindungan tidak dijamin. Semak kebenaran sambungan pelayar."
   },
   "error_webrtc_control_unavailable": {
-    "message": "Sekatan WebRTC tidak dapat digunakan. Semak tetapan anda, sambungan lain atau dasar pentadbir."
+    "message": "Sekatan WebRTC tidak dapat digunakan. Semak tetapan anda, sambungan pelayar lain atau dasar pentadbir."
   },
   "language": {
     "message": "Bahasa"
@@ -495,7 +507,7 @@
     "message": "Perlindungan WebRTC kekal sebagai tetapan global, termasuk untuk tapak yang dikecualikan."
   },
   "siteExclusionsLocal": {
-    "message": "Hanya disimpan dalam penyemak imbas ini dan disimpan selepas log keluar daripada akaun anda."
+    "message": "Hanya disimpan dalam penyemak imbas ini dan kekal disimpan selepas anda log keluar daripada akaun anda."
   },
   "siteExclusionsOn": {
     "message": "Pengecualian didayakan"
@@ -510,7 +522,7 @@
     "message": "Menggunakan pengecualian…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Perubahan terganggu. Pengawal sementara kekal di tempatnya."
+    "message": "Perubahan terganggu. Penyekatan sementara kekal aktif."
   },
   "siteExclusionsSaveError": {
     "message": "Tidak dapat menyelesaikan perubahan. Semak tetapan anda dan cuba lagi."
@@ -519,7 +531,7 @@
     "message": "Cuba semula"
   },
   "siteExclusionInvalid": {
-    "message": "Masukkan domain awam yang sah. IP, nama tempatan, kad bebas, akhiran awam dan domain terpelihara tidak diterima."
+    "message": "Masukkan domain awam yang sah. IP, nama setempat, kad bebas, akhiran awam dan domain terpelihara tidak diterima."
   },
   "siteExclusionDuplicate": {
     "message": "Domain ini sudah ada dalam senarai."
@@ -540,7 +552,7 @@
     "message": "Penyekatan tidak disahkan"
   },
   "logoutLocalComplete": {
-    "message": "Log keluar tempatan selesai."
+    "message": "Log keluar setempat selesai."
   },
   "logoutApiSession": {
     "message": "Sesi akaun semasa"
@@ -567,7 +579,13 @@
     "message": "Had peranti tidak tersedia"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Pelayan tidak mengesahkan penciptaan sambungan baharu. Penyambungan semula automatik dijeda."
+    "message": "Pelayan tidak mengesahkan sambungan baharu. Pilih “Cuba semula” untuk mencuba lagi."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Pelayan tidak mengesahkan sambungan baharu. FuzeVPN akan mencuba lagi secara automatik."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Sambungan semasa anda masih melindungi pelayar ini. Pelayan belum mengesahkan pembaharuan sambungan tersebut."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Pengecualian tapak anda yang disimpan telah ditetapkan semula selepas ia tidak dapat dibaca. Tambahkan tapak yang anda mahu kecualikan sekali lagi."
@@ -585,10 +603,10 @@
     "message": "E-mel pengesahan dihantar. Semak peti masuk dan folder spam anda."
   },
   "error_login_requires_disconnect": {
-    "message": "Putuskan sambungan sambungan VPN semasa sebelum melog masuk ke akaun lain."
+    "message": "Putuskan sambungan VPN semasa sebelum melog masuk ke akaun lain."
   },
   "error_storage_unavailable": {
-    "message": "Tetapan akaun setempat tidak tersedia. Cuba semula apabila storan penyemak imbas tersedia; akaun simpanan anda telah dipelihara."
+    "message": "Tetapan setempat akaun tidak tersedia. Cuba semula apabila storan penyemak imbas tersedia; akaun anda yang disimpan telah dikekalkan."
   },
   "diagnosticsAssistance": {
     "message": "Sokongan"
@@ -615,7 +633,7 @@
     "message": "Sejarah teknikal kekal setempat: sehingga 200 peristiwa bagi setiap log dalam tempoh 10 minit, walaupun penghantaran automatik dimatikan. Ia tidak mengandungi sejarah pelayaran dan dipadam secara manual, apabila pelayar ditutup atau apabila akaun ditukar."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 acara teknikal tempatan"
+    "message": "Peristiwa teknikal setempat ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Eksport log sambungan"
@@ -627,7 +645,7 @@
     "message": "Jalankan diagnostik"
   },
   "diagnosticsClearHistory": {
-    "message": "Kosongkan sejarah tempatan"
+    "message": "Kosongkan sejarah setempat"
   },
   "diagnosticsPreparing": {
     "message": "Menyediakan laporan…"
@@ -636,7 +654,7 @@
     "message": "Laporan"
   },
   "diagnosticsEmpty": {
-    "message": "Tiada laporan tempatan lagi."
+    "message": "Belum ada laporan setempat."
   },
   "diagnosticsChooseReport": {
     "message": "Pilih laporan"
@@ -657,10 +675,10 @@
     "message": "Lihat kandungan laporan (JSON)"
   },
   "diagnosticsExport": {
-    "message": "Laporan eksport"
+    "message": "Eksport laporan"
   },
   "diagnosticsDelete": {
-    "message": "Padamkan laporan tempatan"
+    "message": "Padamkan laporan setempat"
   },
   "diagnosticsRetention": {
     "message": "Laporan setempat luput selepas 24 jam. Pemadaman di sini tidak memadamkan laporan yang sudah diterima oleh perkhidmatan. Lihat notis untuk maklumat tentang penyimpanan pada pelayan dan permintaan pemadaman."
@@ -687,16 +705,16 @@
     "message": "Diagnostik tidak tersedia. Muat semula FuzeVPN melalui pengurus sambungan pelayar, kemudian buka semula halaman ini. Sambungan VPN anda tidak berubah."
   },
   "diagnosticsQueueFull": {
-    "message": "Barisan gilir menghantar penuh. Padamkan laporan setempat atau tunggu laporan yang belum selesai selesai."
+    "message": "Baris gilir penghantaran penuh. Padamkan laporan setempat atau tunggu sehingga laporan yang masih menunggu selesai."
   },
   "diagnosticsContentUnavailable": {
-    "message": "Kandungan laporan tidak tersedia. Eksport laporan tempatan jika tersedia dan hubungi sokongan."
+    "message": "Kandungan laporan tidak tersedia. Eksport laporan setempat jika tersedia dan hubungi sokongan."
   },
   "diagnosticsFailure": {
     "message": "Tindakan diagnostik tidak dapat diselesaikan. VPN anda tidak berubah."
   },
   "diagnosticsChecks": {
-    "message": "Cek"
+    "message": "Pemeriksaan"
   },
   "diagnosticsCheckFallback": {
     "message": "Pemeriksaan teknikal: $1"
@@ -708,7 +726,7 @@
     "message": "Proksi penyemak imbas"
   },
   "diagnosticsStorage": {
-    "message": "Storan tempatan"
+    "message": "Storan setempat"
   },
   "diagnosticsNetwork": {
     "message": "Sambungan rangkaian"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Dalam Firefox, buka about:addons → FuzeVPN → Kebenaran dan benarkan akses ke semua laman web, kemudian cuba lagi."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN memerlukan akses ke semua laman web. Klik kanan ikonnya pada bar alat pelayar, benarkan akses ke semua laman web, kemudian cuba lagi."
   },
   "cancelAction": {
     "message": "Batal"
@@ -846,7 +867,7 @@
     "message": "Butang ini menghentikan perlindungan pelayar supaya anda boleh log masuk dengan Google atau e-mel. Pelayaran anda tidak dilindungi semasa log masuk."
   },
   "webSignInStatus": {
-    "message": "Teruskan dalam tetingkap log masuk FuzeVPN. Sambungan dikemas kini secara automatik apabila selesai. Tutup tetingkap itu untuk membatalkan."
+    "message": "Teruskan dalam tetingkap log masuk FuzeVPN. Sambungan pelayar dikemas kini secara automatik apabila selesai. Tutup tetingkap itu untuk membatalkan."
   },
   "error_web_login_cancelled": {
     "message": "Log masuk dibatalkan. Cuba lagi."
@@ -858,7 +879,7 @@
     "message": "Log masuk melalui web tidak tersedia. Cuba lagi kemudian."
   },
   "error_web_login_invalid_callback": {
-    "message": "Log masuk tidak dapat disahkan. Mulakan semula daripada sambungan."
+    "message": "Log masuk tidak dapat disahkan. Mulakan semula daripada sambungan pelayar."
   },
   "error_web_login_denied": {
     "message": "Log masuk tidak dibenarkan. Cuba lagi."

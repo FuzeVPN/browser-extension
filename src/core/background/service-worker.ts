@@ -19,7 +19,7 @@ import {
   STARTUP_PREFLIGHT_TIMEOUT_MS,
   SITE_URLS,
 } from "../shared/config";
-import { boundedRead, withReadDeadline } from "../shared/read-deadline";
+import { boundedRead, diskRead, withReadDeadline } from "../shared/read-deadline";
 import { ExtensionStorageService } from "../storage/storage";
 import { ExtensionAccountSessionStorage } from "../storage/account-session-storage";
 import { AccountSessions, RenewingApi } from "./account-sessions";
@@ -92,6 +92,7 @@ let routeGuardMemo: { state: RouteGuardState; readAt: number } | null = null;
 let routeGuardRead: Promise<RouteGuardState> | null = null;
 const proxy = new PlatformProxyService();
 const safety = new PlatformNetworkSafetyService();
+const siteExclusionStorage = new ExtensionSiteExclusionStorage();
 const CONNECTION_JOURNAL_KEY = "fuzevpnConnectionJournal";
 const connectionJournal = new ConnectionJournal({
   storage: {
@@ -133,6 +134,14 @@ const accountSessions = new AccountSessions({
   storage: new ExtensionAccountSessionStorage(),
   now: () => Date.now(),
 });
+const accountStorage = new ExtensionStorageService({
+  // A renewable session is known before the account it belongs to is restored.
+  ready: () => accountSessions.initialize(),
+  // No token of an account which storage no longer holds stays stored.
+  stored: (auth) => {
+    accountSessions.follow(auth?.accessToken ?? null);
+  },
+});
 const controller = new AppController({
   webAuth: {
     authorize(signal, locale) {
@@ -141,26 +150,24 @@ const controller = new AppController({
     },
   },
   api: new RenewingApi(apiClient, accountSessions),
-  storage: new ExtensionStorageService({
-    // A renewable session is known before the account it belongs to is restored.
-    ready: () => accountSessions.initialize(),
-    // No token of an account which storage no longer holds stays stored.
-    stored: (auth) => {
-      accountSessions.follow(auth?.accessToken ?? null);
-    },
-  }),
+  storage: accountStorage,
   accountSessions,
   identity: new IndexedDbDeviceIdentityService(),
   proxy,
   alarms: new ExtensionAlarmService(),
   safety,
   securityStorage: new ExtensionSecurityStorage(),
-  siteExclusionStorage: new ExtensionSiteExclusionStorage(),
+  siteExclusionStorage,
   preferences: {
     matches: (userId) => preferenceOwner.matches(userId),
     invalidate: () => preferenceOwner.invalidate(),
     ready: (userId) => preferenceOwner.isSettled(userId),
-    adopt: (userId, state, reset) => preferenceOwner.adopt(userId, exclusionReset(state, reset)),
+    async adopt(userId, state, reset, transferring) {
+      await preferenceOwner.adopt(userId, { ...exclusionReset(state, reset), transferring });
+      // Not before: a reset still to be done knows the previous owner's list by its content.
+      if (preferenceOwner.isSettled(userId))
+        void siteExclusionStorage.saveReduction().catch(() => undefined);
+    },
     selectLocation: (automatic, commit) => locations.select(automatic, commit),
   },
   cleanupStorage: new ExtensionProxyCleanupStorage(),
@@ -181,7 +188,11 @@ const controller = new AppController({
     // A replacement session can have the same owner, including A → B → A.
     viewGeneration++;
     lastConnectionState = "";
-    if (diagnosticObserver.current) diagnosticObserver.current.syncAccount(true);
+    // Without an account before or after it, as when a sign-in fails, the operation
+    // replaced nothing: its failure belongs to the history which it found.
+    const replaced =
+      !connectionHistoryOwnerEstablished || controller.getSnapshot().profile !== null;
+    if (diagnosticObserver.current) diagnosticObserver.current.syncAccount(replaced);
     else connectionJournal.clear();
   },
   resolveAutomaticLocation: async (catalog, requestedMode) => {
@@ -294,6 +305,12 @@ function exclusionReset(
 ) {
   return {
     exclusionsMark: async () => siteExclusionsMark(settledSiteExclusions(state)),
+    async currentMark(mark: string) {
+      const stored = siteExclusionStorage.storedBeforeReduction;
+      return stored && (await siteExclusionsMark(stored)) === mark
+        ? siteExclusionsMark(settledSiteExclusions(state))
+        : mark;
+    },
     async resetExclusions(mark: string) {
       const saved = settledSiteExclusions(state);
       // Another content was saved by the account now signed in: it is not the previous
@@ -407,7 +424,8 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
   if (!isExtensionRequest(message)) return false;
   if (requiresAccountContext(message.type) && !isCurrentView(message)) {
     // Reject before a stale logout can clear the new owner's histories, or a stale
-    // location command can cancel an operation. Never replay a mutation on refresh.
+    // location command can cancel an operation. The popup alone knows whether the
+    // command still stands: nothing of it is started here.
     const reject = () =>
       sendResponse({
         ok: false,
@@ -415,8 +433,8 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
         snapshot: localizedSnapshot(),
       } satisfies ExtensionResponse);
     // A restart may first hear from an older popup. Resolve the new worker's
-    // selected location before returning the view for a fresh, explicit click.
-    void Promise.allSettled([controller.ready(), locations.initialize()]).then(reject);
+    // selected location before returning the view which the command is sent again from.
+    void restoreForPopup().then(reject, reject);
     return true;
   }
   if (message.type === "logout") diagnostics.syncAccount(true);
@@ -469,11 +487,11 @@ extensionApi.runtime.onInstalled.addListener(() => {
 });
 
 registerPlatformEvents({
-  proxyChanged() {
+  proxyChanged(level) {
     routingRevision++;
-    runBackgroundEvent("proxy.settings.onChange", async () =>
-      controller.handleProxyControlLost(await proxy.getControlLevel()),
-    );
+    // The controller reads the settings again. A read here which failed, or never answered,
+    // would leave it unaware of the loss, with traffic allowed on the route of another.
+    runBackgroundEvent("proxy.settings.onChange", () => controller.handleProxyControlLost(level));
   },
   proxyError(message, provenance) {
     const handling = provenance
@@ -680,11 +698,7 @@ async function handleMessage(
       break;
     case "get_snapshot":
       loadVpnAddresses();
-      await Promise.all([
-        controller.ready({ retryProfile: true }),
-        initializeLanguageForPublication(),
-        locations.initialize(),
-      ]);
+      await restoreForPopup({ retryProfile: true });
       network.remind();
       renewAccountSession();
       break;
@@ -748,7 +762,14 @@ async function handleMessage(
         return locations.withStagedMode(
           true,
           () => intent === locationIntent && isCurrentView(message),
-          () => controller.connect(null, recordConnection),
+          // Not a mere connection: the mode is saved even if the session ends meanwhile.
+          // The refreshed catalogue decides of the location, not the one given here.
+          () =>
+            controller.changeLocation(
+              snapshot.activeLocationId ?? snapshot.selectedLocationId ?? "",
+              recordConnection,
+              true,
+            ),
         );
       const recommended = locations.getState(snapshot.locations).recommendedLocationId;
       if (!recommended) {
@@ -838,6 +859,19 @@ function messageFailure(error: unknown): CommandResult {
       return { ok: false, commandError: error.message };
   }
   return failedCommand(error);
+}
+
+/**
+ * What the popup shows. The controller waits for the disk to open: read at the same time,
+ * the locations and the language would give up first, and the popup be answered without them.
+ */
+async function restoreForPopup(options?: { retryProfile: boolean }): Promise<void> {
+  // For the states which are published before that answer.
+  void diskRead(() => accountStorage.opened())
+    .then(() => Promise.all([initializeLanguageForPublication(), locations.initialize()]))
+    .catch(() => undefined);
+  await controller.ready(options);
+  await Promise.all([initializeLanguageForPublication(), locations.initialize()]);
 }
 
 async function initializeLanguageForPublication(): Promise<void> {

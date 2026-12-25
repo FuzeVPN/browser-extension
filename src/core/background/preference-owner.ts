@@ -37,10 +37,17 @@ export interface ExclusionReset {
    */
   exclusionsMark(): Promise<string>;
   /**
+   * The mark which a list marked earlier has now: a version which refuses some of its
+   * destinations reads it without them.
+   */
+  currentMark?(mark: string): Promise<string>;
+  /**
    * Site exclusions back to none, if their mark is still the given one. Rejects while a
    * change of theirs is not settled: cancelled, it restores what was there before it.
    */
   resetExclusions(mark: string): Promise<void>;
+  /** Runs before the preferences of another account are recorded for this one. */
+  transferring?(): Promise<void>;
 }
 
 /** A failed reset is tried again, but not by every publication it causes itself. */
@@ -139,6 +146,7 @@ export class PreferenceOwner {
               // and the owner changes at a later publication.
               pending: { exclusions: await exclusions.exclusionsMark(), locations: this.token() },
             };
+      if (record.pending) await exclusions.transferring?.();
       await this.options.storage.write(record);
     }
     if (record.pending?.locations !== undefined) {
@@ -147,7 +155,14 @@ export class PreferenceOwner {
       await this.options.storage.write(record);
     }
     if (record.pending?.exclusions !== undefined) {
-      await exclusions.resetExclusions(record.pending.exclusions);
+      const marked = record.pending.exclusions;
+      const mark = (await exclusions.currentMark?.(marked)) ?? marked;
+      if (mark !== marked) {
+        // Recorded before the list is written again: still that of the previous owner.
+        record = withPending(record, { ...record.pending, exclusions: mark });
+        await this.options.storage.write(record);
+      }
+      await exclusions.resetExclusions(mark);
       record = withPending(record, { ...record.pending, exclusions: undefined });
       await this.options.storage.write(record);
     }

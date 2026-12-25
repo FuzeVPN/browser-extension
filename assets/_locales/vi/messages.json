@@ -71,11 +71,14 @@
   "statusChanging": {
     "message": "Đang thay đổi vị trí…"
   },
+  "applyingChange": {
+    "message": "Đang áp dụng thay đổi…"
+  },
   "statusProtected": {
     "message": "Trình duyệt được bảo vệ"
   },
   "statusRefreshing": {
-    "message": "Gia hạn một cách an toàn…"
+    "message": "Đang gia hạn kết nối an toàn…"
   },
   "statusDisconnecting": {
     "message": "Đang ngắt kết nối…"
@@ -102,7 +105,7 @@
     "message": "Ngắt kết nối"
   },
   "subscription": {
-    "message": "Đăng ký"
+    "message": "Gói đăng ký"
   },
   "refreshSubscription": {
     "message": "Làm mới đăng ký"
@@ -239,11 +242,17 @@
   "error_not_found": {
     "message": "Thao tác này không còn khả dụng. Hãy thử lại."
   },
+  "commandInterrupted": {
+    "message": "Một thay đổi khác đã làm gián đoạn thao tác này. Hãy thử lại."
+  },
+  "previousLocationKept": {
+    "message": "Vị trí không thay đổi. Vị trí trước đó được giữ nguyên."
+  },
   "error_invalid_location": {
     "message": "Vị trí này không có sẵn. Chọn một cái khác."
   },
   "error_rate_limited": {
-    "message": "Quá nhiều nỗ lực. Hãy đợi một lát và thử lại."
+    "message": "Quá nhiều lần thử. Hãy đợi một lát và thử lại."
   },
   "error_proxy_unavailable": {
     "message": "Máy chủ này tạm thời không khả dụng. Hãy thử lại sau giây lát."
@@ -282,19 +291,22 @@
     "message": "Đã xảy ra lỗi không mong muốn. Hãy thử lại."
   },
   "actionBlocked": {
-    "message": "FuzeVPN — Bị chặn duyệt"
+    "message": "FuzeVPN — Duyệt web bị chặn"
   },
   "statusBlockedRetry": {
-    "message": "Đang tạm dừng duyệt - đang kết nối lại"
+    "message": "Đang tạm dừng duyệt web - đang kết nối lại"
   },
   "statusBlockedAction": {
-    "message": "Đang tạm dừng duyệt - kiểm tra kết nối"
+    "message": "Đang tạm dừng duyệt web - kiểm tra kết nối"
   },
   "statusProtectionUnavailable": {
-    "message": "Bảo vệ không khả dụng - duyệt không bị chặn"
+    "message": "Bảo vệ không khả dụng - duyệt web không bị chặn"
   },
   "recoveryHelp": {
     "message": "Hãy thử lại để tiếp tục bảo vệ. Ngắt kết nối cho phép bạn duyệt mà không cần FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Hãy đăng nhập lại vào tài khoản của bạn để tiếp tục bảo vệ. Ngắt kết nối cho phép bạn duyệt mà không cần FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Một tiện ích mở rộng khác đang quản lý kết nối của trình duyệt"
@@ -324,7 +336,7 @@
     "message": "Không thể đọc hoặc thay đổi cài đặt này. Hãy mở lại phần cài đặt để thử lại."
   },
   "killSwitch": {
-    "message": "Công tắc tiêu diệt"
+    "message": "Kill switch (ngắt khẩn cấp)"
   },
   "killSwitchHelp": {
     "message": "Chặn các yêu cầu web mới nếu kết nối VPN bị rớt. Các trang web bị loại trừ vẫn có thể truy cập được bên ngoài VPN."
@@ -360,7 +372,7 @@
     "message": "Chỉ dành cho trình duyệt này: các kết nối hiện có và một số liên lạc nội bộ của trình duyệt hoặc tiện ích mở rộng khác có thể tiếp tục. Một tiện ích mở rộng hoặc chính sách khác có thể thay thế proxy trước khi FuzeVPN phản hồi. Tắt tiện ích mở rộng sẽ ngừng bảo vệ. Không chặn trên toàn hệ thống."
   },
   "error_traffic_guard_failed": {
-    "message": "Khối duyệt không thể được xác minh. Bảo vệ không được đảm bảo. Kiểm tra quyền mở rộng."
+    "message": "Không thể xác minh việc chặn duyệt web. Bảo vệ không được đảm bảo. Hãy kiểm tra quyền của tiện ích mở rộng."
   },
   "error_webrtc_control_unavailable": {
     "message": "Không thể áp dụng hạn chế WebRTC. Kiểm tra cài đặt của bạn, các tiện ích mở rộng khác hoặc chính sách của quản trị viên."
@@ -399,10 +411,10 @@
     "message": "IP được kiểm tra bằng ipify hoặc dịch vụ dự phòng icanhazip qua kết nối hiện tại của bạn. Không gửi lịch sử duyệt web."
   },
   "automaticLocation": {
-    "message": "tự động"
+    "message": "Tự động"
   },
   "automaticLocationHelp": {
-    "message": "Thời gian phản hồi gần đây nhất hoặc vị trí cuối cùng của bạn."
+    "message": "Thời gian phản hồi gần đây tốt nhất hoặc vị trí cuối cùng của bạn."
   },
   "automaticLocationName": {
     "message": "Tự động · $1"
@@ -456,7 +468,7 @@
     "message": "Tên miền hoặc URL"
   },
   "siteExclusionPlaceholder": {
-    "message": "ví dụ.com"
+    "message": "example.com"
   },
   "siteExclusionPreview": {
     "message": "Tên miền đã chọn: $1"
@@ -510,7 +522,7 @@
     "message": "Đang áp dụng ngoại lệ…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Thay đổi bị gián đoạn. Việc bảo vệ tạm thời vẫn còn tại chỗ."
+    "message": "Thay đổi bị gián đoạn. Việc chặn tạm thời vẫn có hiệu lực."
   },
   "siteExclusionsSaveError": {
     "message": "Không thể hoàn tất thay đổi. Hãy kiểm tra cài đặt của bạn và thử lại."
@@ -519,7 +531,7 @@
     "message": "Thử lại"
   },
   "siteExclusionInvalid": {
-    "message": "Nhập miền công cộng hợp lệ. IP, tên địa phương, ký tự đại diện, hậu tố công khai và tên miền dành riêng không được chấp nhận."
+    "message": "Nhập miền công cộng hợp lệ. IP, tên cục bộ, ký tự đại diện, hậu tố công khai và tên miền dành riêng không được chấp nhận."
   },
   "siteExclusionDuplicate": {
     "message": "Tên miền này đã có trong danh sách."
@@ -534,7 +546,7 @@
     "message": "Chỉ các trang web bị loại trừ vẫn có thể truy cập được"
   },
   "securityBlockedExceptions": {
-    "message": "Duyệt bị chặn ngoại trừ các trang web bị loại trừ"
+    "message": "Duyệt web bị chặn, ngoại trừ các trang web bị loại trừ"
   },
   "securityBlockUnverified": {
     "message": "Chặn chưa được xác minh"
@@ -564,10 +576,16 @@
     "message": "Đang tải giới hạn thiết bị…"
   },
   "deviceQuotaUnknown": {
-    "message": "Không có giới hạn thiết bị"
+    "message": "Không xác định được giới hạn thiết bị"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Máy chủ không xác nhận việc tạo kết nối mới. Tự động kết nối lại bị tạm dừng."
+    "message": "Máy chủ chưa xác nhận kết nối mới. Chọn “Thử lại” để thử một lần nữa."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Máy chủ chưa xác nhận kết nối mới. FuzeVPN sẽ tự động thử lại."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Kết nối hiện tại của bạn vẫn đang bảo vệ trình duyệt này. Máy chủ chưa xác nhận việc gia hạn kết nối."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Các ngoại lệ của trang web đã lưu của bạn đã được đặt lại sau khi chúng không thể đọc được. Thêm lại các trang web bạn muốn loại trừ."
@@ -588,7 +606,7 @@
     "message": "Ngắt kết nối VPN hiện tại trước khi đăng nhập vào tài khoản khác."
   },
   "error_storage_unavailable": {
-    "message": "Cài đặt tài khoản cục bộ không có sẵn. Thử lại khi có sẵn bộ nhớ trình duyệt; tài khoản đã lưu của bạn đã được giữ nguyên."
+    "message": "Cài đặt cục bộ của tài khoản không có sẵn. Thử lại khi có sẵn bộ nhớ trình duyệt; tài khoản đã lưu của bạn đã được giữ nguyên."
   },
   "diagnosticsAssistance": {
     "message": "Hỗ trợ"
@@ -615,7 +633,7 @@
     "message": "Lịch sử kỹ thuật được giữ cục bộ: tối đa 200 sự kiện trong mỗi nhật ký trong 10 phút, ngay cả khi tắt gửi tự động. Không chứa lịch sử duyệt web và được xóa thủ công, khi đóng trình duyệt hoặc khi đổi tài khoản."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 sự kiện kỹ thuật địa phương"
+    "message": "Sự kiện kỹ thuật cục bộ ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "Xuất nhật ký kết nối"
@@ -627,7 +645,7 @@
     "message": "Chạy chẩn đoán"
   },
   "diagnosticsClearHistory": {
-    "message": "Xóa lịch sử địa phương"
+    "message": "Xóa lịch sử cục bộ"
   },
   "diagnosticsPreparing": {
     "message": "Đang chuẩn bị báo cáo…"
@@ -636,7 +654,7 @@
     "message": "Báo cáo"
   },
   "diagnosticsEmpty": {
-    "message": "Chưa có báo cáo địa phương."
+    "message": "Chưa có báo cáo cục bộ."
   },
   "diagnosticsChooseReport": {
     "message": "Chọn một báo cáo"
@@ -651,7 +669,7 @@
     "message": "Báo cáo lỗi"
   },
   "diagnosticsSummary": {
-    "message": "Được sưu tầm vào $1. FuzeVPN phiên bản $2."
+    "message": "Thu thập vào $1. FuzeVPN phiên bản $2."
   },
   "diagnosticsJson": {
     "message": "Xem nội dung báo cáo (JSON)"
@@ -660,7 +678,7 @@
     "message": "Xuất báo cáo"
   },
   "diagnosticsDelete": {
-    "message": "Xóa báo cáo địa phương"
+    "message": "Xóa báo cáo cục bộ"
   },
   "diagnosticsRetention": {
     "message": "Báo cáo cục bộ hết hạn sau 24 giờ. Việc xóa tại đây không xóa báo cáo mà dịch vụ đã nhận. Xem thông báo để biết về thời gian lưu giữ trên máy chủ và yêu cầu xóa."
@@ -696,7 +714,7 @@
     "message": "Hành động chẩn đoán không thể hoàn tất. VPN của bạn không thay đổi."
   },
   "diagnosticsChecks": {
-    "message": "Séc"
+    "message": "Các mục kiểm tra"
   },
   "diagnosticsCheckFallback": {
     "message": "Kiểm tra kỹ thuật: $1"
@@ -717,10 +735,10 @@
     "message": "Dọn dẹp phiên"
   },
   "diagnosticsResult_passed": {
-    "message": "Đã đậu"
+    "message": "Đạt"
   },
   "diagnosticsResult_failed": {
-    "message": "thất bại"
+    "message": "Thất bại"
   },
   "diagnosticsResult_skipped": {
     "message": "Không được thực hiện"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Trong Firefox, mở about:addons → FuzeVPN → Quyền và cho phép truy cập tất cả trang web, rồi thử lại."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN cần quyền truy cập tất cả trang web. Nhấp chuột phải vào biểu tượng của tiện ích trên thanh công cụ của trình duyệt, cho phép truy cập tất cả trang web, rồi thử lại."
   },
   "cancelAction": {
     "message": "Hủy"

@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Inabadilisha eneo…"
   },
+  "applyingChange": {
+    "message": "Inatekeleza mabadiliko…"
+  },
   "statusProtected": {
     "message": "Imelindwa katika kivinjari hiki"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Kitendo hiki hakipatikani tena. Jaribu tena."
   },
+  "commandInterrupted": {
+    "message": "Mabadiliko mengine yamekatiza kitendo hiki. Jaribu tena."
+  },
+  "previousLocationKept": {
+    "message": "Eneo halijabadilishwa. Eneo la awali linaendelea kutumika."
+  },
   "error_invalid_location": {
     "message": "Eneo hili halipatikani. Chagua jingine."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Chagua “Jaribu tena” ili kurejesha ulinzi. “Tenganisha” hukuruhusu kuvinjari bila FuzeVPN."
+  },
+  "sessionRefusedHelp": {
+    "message": "Ingia tena kwenye akaunti yako ili kurejesha ulinzi. “Tenganisha” hukuruhusu kuvinjari bila FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Kiendelezi kingine tayari kinasimamia muunganisho wa kivinjari"
@@ -567,7 +579,13 @@
     "message": "Kikomo cha vifaa hakipatikani"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Seva haikuthibitisha kuundwa kwa muunganisho mpya. Kuunganisha upya kiotomatiki kumesitishwa."
+    "message": "Seva haikuthibitisha muunganisho mpya. Chagua “Jaribu tena” ili kujaribu upya."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Seva haikuthibitisha muunganisho mpya. FuzeVPN itajaribu tena kiotomatiki."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Muunganisho wako wa sasa bado unalinda kivinjari hiki. Seva haijathibitisha kusasishwa kwake."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Vighairi vya tovuti ulivyohifadhi viliwekwa upya kwa sababu havikuweza kusomwa. Ongeza tena tovuti unazotaka kutenga."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Katika Firefox, fungua about:addons → FuzeVPN → Ruhusa na uruhusu ufikiaji wa tovuti zote, kisha ujaribu tena."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN inahitaji ufikiaji wa tovuti zote. Bofya kulia aikoni yake kwenye upau wa vidhibiti wa kivinjari, ruhusu ufikiaji wa tovuti zote, kisha ujaribu tena."
   },
   "cancelAction": {
     "message": "Ghairi"
@@ -957,7 +978,7 @@
     "message": "Badili utumie mandhari meusi"
   },
   "switchToLightTheme": {
-    "message": "Badili utumie mandhari mepesi"
+    "message": "Badili utumie mandhari yenye mwanga"
   },
   "subscriptionUnavailable": {
     "message": "Hali ya usajili haipatikani"

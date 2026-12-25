@@ -77,7 +77,7 @@
             ></p>
           </div>
           <div class="history-block">
-            <p id="historyCount" class="history-count"></p>
+            <p id="historyCount" class="history-count" tabindex="-1"></p>
             <p class="muted" data-i18n="diagnosticsHistoryHelp"></p>
             <button
               id="connectionLogButton"
@@ -124,10 +124,16 @@
             ></label>
             <select id="reportSelect" hidden disabled></select>
           </div>
-          <p id="emptyReports" class="empty-state" data-i18n="diagnosticsEmpty" hidden></p>
+          <p
+            id="emptyReports"
+            class="empty-state"
+            tabindex="-1"
+            data-i18n="diagnosticsEmpty"
+            hidden
+          ></p>
           <article id="reportView" hidden>
             <div class="report-overview">
-              <p id="reportStatus" class="status" role="status"></p>
+              <p id="reportStatus" class="status" role="status" tabindex="-1"></p>
               <p id="reportSummary" class="report-summary"></p>
             </div>
             <p id="reportFailure" class="error" role="alert" hidden></p>

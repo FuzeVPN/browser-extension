@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Cambiando de ubicación…"
   },
+  "applyingChange": {
+    "message": "Aplicando el cambio…"
+  },
   "statusProtected": {
     "message": "Protegido en este navegador"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Esta operación ya no está disponible. Vuelve a intentarlo."
   },
+  "commandInterrupted": {
+    "message": "Otro cambio interrumpió esta acción. Inténtalo de nuevo."
+  },
+  "previousLocationKept": {
+    "message": "No se cambió la ubicación. Se mantiene la ubicación anterior."
+  },
   "error_invalid_location": {
     "message": "Esta ubicación no está disponible. Elige otra."
   },
@@ -296,6 +305,9 @@
   "recoveryHelp": {
     "message": "Reintenta para reanudar la protección. Desconectar permite navegar sin FuzeVPN."
   },
+  "sessionRefusedHelp": {
+    "message": "Vuelve a iniciar sesión en tu cuenta para reanudar la protección. Desconectar permite navegar sin FuzeVPN."
+  },
   "proxyConflictTitle": {
     "message": "Otra extensión ya gestiona la conexión del navegador"
   },
@@ -333,7 +345,7 @@
     "message": "Protección WebRTC"
   },
   "webRtcHelp": {
-    "message": "Ayuda a mantener tu IP privada durante las llamadas web. Algunas llamadas pueden fallar. Desactivarlo puede revelar tu IP real."
+    "message": "Ayuda a mantener tu IP privada durante las llamadas web. Algunas llamadas pueden fallar. Desactivar esta protección puede revelar tu IP real."
   },
   "securityEffectiveState": {
     "message": "$1 · $2"
@@ -510,7 +522,7 @@
     "message": "Aplicando excepciones…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Cambio interrumpido. La protección temporal sigue activa."
+    "message": "Cambio interrumpido. El bloqueo temporal sigue activo."
   },
   "siteExclusionsSaveError": {
     "message": "No se pudo completar el cambio. Revisa los ajustes e inténtalo de nuevo."
@@ -567,7 +579,13 @@
     "message": "Límite de dispositivos no disponible"
   },
   "error_proxy_creation_uncertain": {
-    "message": "El servidor no confirmó la creación de la nueva conexión. La reconexión automática está en pausa."
+    "message": "El servidor no confirmó la nueva conexión. Elige Reintentar para probar de nuevo."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "El servidor no confirmó la nueva conexión. FuzeVPN lo intentará de nuevo automáticamente."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Tu conexión actual sigue protegiendo este navegador. El servidor no ha confirmado su renovación."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Tus exclusiones de sitios guardadas se restablecieron porque no se pudieron leer. Añade de nuevo los sitios que quieras excluir."
@@ -603,13 +621,13 @@
     "message": "Tus datos"
   },
   "diagnosticsPrivacy": {
-    "message": "El JSON del informe contiene estados técnicos y códigos de error, sin contraseñas, tokens, direcciones de correo electrónico, direcciones IP, URL visitadas ni dominios excluidos. El envío se autentica y vincula el informe a su cuenta. Consulte el aviso para conocer los datos de red."
+    "message": "El JSON del informe contiene estados técnicos y códigos de error, sin contraseñas, tokens, direcciones de correo electrónico, direcciones IP, URL visitadas ni dominios excluidos. El envío se autentica y vincula el informe a tu cuenta. Consulta el aviso para conocer los datos de red."
   },
   "diagnosticsAuto": {
     "message": "Enviar automáticamente informes de errores importantes"
   },
   "diagnosticsAutoHelp": {
-    "message": "Desactivado de forma predeterminada. Al activarlo, se envían informes técnicos sencillos para esta cuenta, sin historial de navegación. Desactívelo aquí para detener los envíos automáticos y eliminar los informes automáticos pendientes."
+    "message": "Desactivado de forma predeterminada. Al activarlo, se envían informes técnicos sencillos para esta cuenta, sin historial de navegación. Desactívalo aquí para detener los envíos automáticos y eliminar los informes automáticos pendientes."
   },
   "diagnosticsHistoryHelp": {
     "message": "El historial técnico permanece local: hasta 200 eventos por registro durante 10 minutos, incluso sin envío automático. No contiene el historial de navegación y se borra manualmente, al cerrar el navegador o al cambiar de cuenta."
@@ -663,7 +681,7 @@
     "message": "Eliminar informe local"
   },
   "diagnosticsRetention": {
-    "message": "Los informes locales caducan después de 24 horas. Eliminarlos aquí no elimina un informe ya recibido por el servicio. Consulte el aviso sobre la conservación en el servidor y las solicitudes de eliminación."
+    "message": "Los informes locales caducan después de 24 horas. Eliminarlos aquí no elimina un informe ya recibido por el servicio. Consulta el aviso sobre la conservación en el servidor y las solicitudes de eliminación."
   },
   "diagnosticsConsent": {
     "message": "Enviar este informe de diagnóstico a FuzeVPN"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "En Firefox, abre about:addons → FuzeVPN → Permisos y permite el acceso a todos los sitios. Después, inténtalo de nuevo."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN necesita acceso a todos los sitios. Haz clic derecho en su icono en la barra de herramientas del navegador y permite el acceso a todos los sitios. Después, inténtalo de nuevo."
   },
   "cancelAction": {
     "message": "Cancelar"
@@ -921,7 +942,7 @@
     "message": "Eliminación local y archivos descargados"
   },
   "privacyNoticeDelete": {
-    "message": "En Diagnósticos, borre el historial técnico o elimine un informe local individual. Borrar el historial no elimina las copias existentes de informes. Cancelar o eliminar localmente no permite recuperar datos ya recibidos por el servicio, incluidos los envíos que llegaron antes de cancelarse. Las exportaciones descargadas son archivos independientes que debe eliminar por su cuenta."
+    "message": "En Diagnósticos, borre el historial técnico o elimine un informe local individual. Borrar el historial no elimina las copias existentes de informes. Cancelar o eliminar localmente no permite retirar los datos ya recibidos por el servicio, incluidos los envíos que llegaron antes de cancelarse. Las exportaciones descargadas son archivos independientes que debe eliminar por su cuenta."
   },
   "privacyNoticeServerTitle": {
     "message": "Conservación en el servidor y solicitudes"

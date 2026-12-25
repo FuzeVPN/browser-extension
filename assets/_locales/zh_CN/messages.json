@@ -18,7 +18,7 @@
     "message": "FuzeVPN — 浏览器已受保护"
   },
   "actionReconnecting": {
-    "message": "FuzeVPN — 重新连接"
+    "message": "FuzeVPN — 正在重新连接"
   },
   "actionDisconnecting": {
     "message": "FuzeVPN — 正在断开连接..."
@@ -69,13 +69,16 @@
     "message": "正在连接…"
   },
   "statusChanging": {
-    "message": "改变位置…"
+    "message": "正在更改位置…"
+  },
+  "applyingChange": {
+    "message": "正在应用更改..."
   },
   "statusProtected": {
     "message": "浏览器已受保护"
   },
   "statusRefreshing": {
-    "message": "安全更新..."
+    "message": "正在安全地更新连接…"
   },
   "statusDisconnecting": {
     "message": "正在断开连接..."
@@ -111,16 +114,16 @@
     "message": "正在刷新订阅..."
   },
   "subscriptionActive": {
-    "message": "活跃"
+    "message": "有效"
   },
   "subscriptionInactive": {
-    "message": "不活跃"
+    "message": "无效"
   },
   "expiresOn": {
     "message": "到期日期 $1"
   },
   "noExpiry": {
-    "message": "无有效期"
+    "message": "无到期日期"
   },
   "browserOnlyNotice": {
     "message": "仅保护此浏览器，不保护其他浏览器或应用。"
@@ -156,7 +159,7 @@
     "message": "没有活动设备。"
   },
   "currentDevice": {
-    "message": "这个装置"
+    "message": "此设备"
   },
   "deviceKindBrowser": {
     "message": "浏览器扩展"
@@ -168,10 +171,10 @@
     "message": "浏览器代理"
   },
   "profile_wireguard": {
-    "message": "线卫"
+    "message": "WireGuard"
   },
   "profile_openvpn": {
-    "message": "开放VPN"
+    "message": "OpenVPN"
   },
   "none": {
     "message": "无"
@@ -189,7 +192,7 @@
     "message": "删除“$1”？其 VPN 连接将停止，其配置文件将被删除。"
   },
   "resetDevice": {
-    "message": "复位装置"
+    "message": "重置设备"
   },
   "confirmResetDevice": {
     "message": "重置此扩展程序？下次使用时，它将被注册为新设备。"
@@ -238,6 +241,12 @@
   },
   "error_not_found": {
     "message": "此操作已不可用。请重试。"
+  },
+  "commandInterrupted": {
+    "message": "另一项更改中断了此操作。请重试。"
+  },
+  "previousLocationKept": {
+    "message": "位置未更改。已保留之前的位置。"
   },
   "error_invalid_location": {
     "message": "该位置不可用。选择另一个。"
@@ -296,6 +305,9 @@
   "recoveryHelp": {
     "message": "重试恢复保护。断开连接让您无需 FuzeVPN 即可浏览。"
   },
+  "sessionRefusedHelp": {
+    "message": "重新登录您的账户以恢复保护。断开连接让您无需 FuzeVPN 即可浏览。"
+  },
   "proxyConflictTitle": {
     "message": "另一个扩展程序已在管理浏览器的连接"
   },
@@ -348,7 +360,7 @@
     "message": "WebRTC 限制已激活"
   },
   "securityWebRtcInactive": {
-    "message": "WebRTC 限制无效"
+    "message": "WebRTC 限制未生效"
   },
   "localNetworkHelp": {
     "message": "本地IP地址和常见本地名称在保护期间被阻止。排除的域仍然可以提供对本地网络的访问。系统 IPv6 设置不变。"
@@ -360,7 +372,7 @@
     "message": "仅限此浏览器：现有连接以及浏览器内部或其他扩展程序的部分通信可能会继续。其他扩展程序或策略可能在 FuzeVPN 响应前更改代理。停用扩展程序将解除保护，不会阻断整个系统的通信。"
   },
   "error_traffic_guard_failed": {
-    "message": "无法验证浏览块。无法保证保护。检查扩展权限。"
+    "message": "无法确认浏览是否已被阻止。无法保证保护。请检查扩展程序的权限。"
   },
   "error_webrtc_control_unavailable": {
     "message": "无法应用 WebRTC 限制。检查您的设置、其他扩展或管理员策略。"
@@ -447,7 +459,7 @@
     "message": "排除的网站"
   },
   "siteExclusionsHelp": {
-    "message": "这些网站无需 FuzeVPN 即可使用您的连接，即使 VPN 出现故障也是如此。"
+    "message": "这些网站不经过 FuzeVPN，直接使用您的网络连接，即使 VPN 断开也是如此。"
   },
   "siteExclusionsEnabled": {
     "message": "启用例外"
@@ -477,7 +489,7 @@
     "message": "域和子域"
   },
   "siteExclusionScopeExact": {
-    "message": "仅精确域"
+    "message": "仅此域名"
   },
   "siteExclusionRemove": {
     "message": "删除$1"
@@ -498,19 +510,19 @@
     "message": "仅保存在此浏览器中，并在退出帐户后保留。"
   },
   "siteExclusionsOn": {
-    "message": "启用例外"
+    "message": "例外已启用"
   },
   "siteExclusionsOff": {
-    "message": "禁用例外"
+    "message": "例外已停用"
   },
   "siteExclusionsSummary": {
-    "message": "$1 VPN 之外的站点"
+    "message": "VPN 之外的站点（$1）"
   },
   "siteExclusionsPending": {
-    "message": "应用例外..."
+    "message": "正在应用例外..."
   },
   "siteExclusionsInterrupted": {
-    "message": "变化中断。临时警卫仍留在原地。"
+    "message": "更改已中断。临时阻止仍然有效。"
   },
   "siteExclusionsSaveError": {
     "message": "无法完成更改。检查您的设置并重试。"
@@ -528,7 +540,7 @@
     "message": "已达到 100 个站点的限制。删除一个站点以添加另一个站点。"
   },
   "statusProtectedExceptions": {
-    "message": "VPN 活动 · $1 例外"
+    "message": "VPN 已启用 · 例外（$1）"
   },
   "statusBlockedExceptions": {
     "message": "仅排除的网站仍可访问"
@@ -537,10 +549,10 @@
     "message": "浏览被阻止，排除的网站除外"
   },
   "securityBlockUnverified": {
-    "message": "阻止未验证"
+    "message": "无法确认浏览是否已被阻止"
   },
   "logoutLocalComplete": {
-    "message": "本地注销完成。"
+    "message": "已在此设备上退出帐户。"
   },
   "logoutApiSession": {
     "message": "当前账户会话"
@@ -564,10 +576,16 @@
     "message": "加载设备限制..."
   },
   "deviceQuotaUnknown": {
-    "message": "设备限制不可用"
+    "message": "无法获取设备数量上限"
   },
   "error_proxy_creation_uncertain": {
-    "message": "服务器未确认新连接的创建。自动重新连接已暂停。"
+    "message": "服务器未确认新连接。请选择“重试”再试一次。"
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "服务器未确认新连接。FuzeVPN 将自动重试。"
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "您当前的连接仍在保护此浏览器。服务器尚未确认该连接已更新。"
   },
   "siteExclusionsPreferencesReset": {
     "message": "您保存的网站例外在无法读取后已被重置。再次添加您要排除的网站。"
@@ -615,7 +633,7 @@
     "message": "技术历史记录仅保存在本地：即使关闭自动发送，每个日志也会保留最近10分钟内最多200个事件。不包含浏览历史记录，可手动清除，也会在关闭浏览器或切换账户时清除。"
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 当地技术活动"
+    "message": "本地技术事件（$1）"
   },
   "diagnosticsConnectionLog": {
     "message": "导出连接日志"
@@ -636,7 +654,7 @@
     "message": "报告"
   },
   "diagnosticsEmpty": {
-    "message": "当地还没有报道。"
+    "message": "暂无本地报告。"
   },
   "diagnosticsChooseReport": {
     "message": "选择报告"
@@ -657,7 +675,7 @@
     "message": "查看报告内容（JSON）"
   },
   "diagnosticsExport": {
-    "message": "出口报告"
+    "message": "导出报告"
   },
   "diagnosticsDelete": {
     "message": "删除本地报告"
@@ -696,7 +714,7 @@
     "message": "诊断操作无法完成。您的 VPN 没有变化。"
   },
   "diagnosticsChecks": {
-    "message": "支票"
+    "message": "检查项目"
   },
   "diagnosticsCheckFallback": {
     "message": "技术检查：$1"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "在 Firefox 中打开 about:addons → FuzeVPN → 权限，允许访问所有网站，然后重试。"
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN 需要访问所有网站的权限。右键点击浏览器工具栏中的 FuzeVPN 图标，允许访问所有网站，然后重试。"
   },
   "cancelAction": {
     "message": "取消"

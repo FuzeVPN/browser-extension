@@ -42,6 +42,7 @@ function fixture(killSwitchEnabled: boolean) {
   });
   vi.stubGlobal("chrome", {
     extension: { isAllowedIncognitoAccess: async () => false },
+    permissions: { contains: async () => true },
     proxy: {
       settings: {
         get: async () => ({

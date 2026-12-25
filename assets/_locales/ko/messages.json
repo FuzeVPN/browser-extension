@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "위치 변경 중…"
   },
+  "applyingChange": {
+    "message": "변경 사항 적용 중…"
+  },
   "statusProtected": {
     "message": "브라우저 보호됨"
   },
@@ -117,7 +120,7 @@
     "message": "비활성"
   },
   "expiresOn": {
-    "message": "$1에 만료됨"
+    "message": "만료일: $1"
   },
   "noExpiry": {
     "message": "만료일 없음"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "이 작업은 더 이상 사용할 수 없습니다. 다시 시도하세요."
   },
+  "commandInterrupted": {
+    "message": "다른 변경으로 인해 이 작업이 중단되었습니다. 다시 시도하세요."
+  },
+  "previousLocationKept": {
+    "message": "위치가 변경되지 않았습니다. 이전 위치가 유지됩니다."
+  },
   "error_invalid_location": {
     "message": "이 위치는 사용할 수 없습니다. 다른 것을 선택하세요."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "보호를 재개해 보세요. 연결 끊기를 사용하면 FuzeVPN 없이 탐색할 수 있습니다."
+  },
+  "sessionRefusedHelp": {
+    "message": "보호를 재개하려면 계정에 다시 로그인하세요. 연결 끊기를 사용하면 FuzeVPN 없이 탐색할 수 있습니다."
   },
   "proxyConflictTitle": {
     "message": "다른 확장 프로그램이 이미 브라우저 연결을 관리하고 있습니다"
@@ -360,7 +372,7 @@
     "message": "이 브라우저만 해당합니다. 기존 연결과 브라우저 내부 또는 다른 확장 프로그램의 일부 통신은 계속될 수 있습니다. FuzeVPN이 반응하기 전에 다른 확장 프로그램이나 정책이 프록시를 변경할 수 있습니다. 확장 프로그램을 비활성화하면 보호가 해제됩니다. 시스템 전체의 통신을 차단하지는 않습니다."
   },
   "error_traffic_guard_failed": {
-    "message": "탐색 블록을 확인할 수 없습니다. 보호가 보장되지 않습니다. 확장 권한을 확인하세요."
+    "message": "탐색 차단을 확인할 수 없습니다. 보호가 보장되지 않습니다. 확장 프로그램 권한을 확인하세요."
   },
   "error_webrtc_control_unavailable": {
     "message": "WebRTC 제한을 적용할 수 없습니다. 설정, 기타 확장 프로그램 또는 관리자 정책을 확인하세요."
@@ -402,7 +414,7 @@
     "message": "자동"
   },
   "automaticLocationHelp": {
-    "message": "가장 최근 응답 시간 또는 마지막 위치."
+    "message": "최근 응답 시간이 가장 좋은 위치 또는 마지막 위치."
   },
   "automaticLocationName": {
     "message": "자동 · $1"
@@ -477,7 +489,7 @@
     "message": "도메인 및 하위 도메인"
   },
   "siteExclusionScopeExact": {
-    "message": "정확한 도메인만"
+    "message": "이 도메인만"
   },
   "siteExclusionRemove": {
     "message": "$1 제거"
@@ -504,13 +516,13 @@
     "message": "예외가 비활성화되었습니다."
   },
   "siteExclusionsSummary": {
-    "message": "$1 VPN 외부 사이트"
+    "message": "VPN 외부 사이트 ($1)"
   },
   "siteExclusionsPending": {
     "message": "예외 적용 중…"
   },
   "siteExclusionsInterrupted": {
-    "message": "변경이 중단되었습니다. 임시경비원은 그대로 유지됩니다."
+    "message": "변경이 중단되었습니다. 임시 차단이 계속 유지됩니다."
   },
   "siteExclusionsSaveError": {
     "message": "변경을 완료할 수 없습니다. 설정을 확인하고 다시 시도하세요."
@@ -549,13 +561,13 @@
     "message": "알려진 VPN 세션"
   },
   "logoutRevocationPending": {
-    "message": "취소 진행 중…"
+    "message": "무효화 진행 중…"
   },
   "logoutRevocationConfirmed": {
-    "message": "해지 확인됨"
+    "message": "무효화 확인됨"
   },
   "logoutRevocationUnconfirmed": {
-    "message": "철회가 확인되지 않았습니다."
+    "message": "무효화가 확인되지 않았습니다."
   },
   "logoutUnconfirmedHelp": {
     "message": "일부 원격 세션은 만료될 때까지 활성 상태로 유지될 수 있습니다."
@@ -564,10 +576,16 @@
     "message": "기기 한도 로드 중…"
   },
   "deviceQuotaUnknown": {
-    "message": "기기 한도를 사용할 수 없습니다."
+    "message": "기기 한도를 확인할 수 없습니다."
   },
   "error_proxy_creation_uncertain": {
-    "message": "서버가 새 연결 생성을 확인하지 않았습니다. 자동 재연결이 일시 중지되었습니다."
+    "message": "서버에서 새 연결이 확인되지 않았습니다. 다시 시도하려면 ‘재시도’ 버튼을 선택하세요."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "서버에서 새 연결이 확인되지 않았습니다. FuzeVPN이 자동으로 다시 시도합니다."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "현재 연결이 이 브라우저를 계속 보호하고 있습니다. 서버에서 연결 갱신이 아직 확인되지 않았습니다."
   },
   "siteExclusionsPreferencesReset": {
     "message": "저장된 사이트 예외를 읽을 수 없어 재설정되었습니다. 제외하려는 사이트를 다시 추가하세요."
@@ -588,7 +606,7 @@
     "message": "다른 계정에 로그인하기 전에 현재 VPN 연결을 끊으세요."
   },
   "error_storage_unavailable": {
-    "message": "로컬 계정 설정을 사용할 수 없습니다. 브라우저 저장 공간을 사용할 수 있을 때 다시 시도하세요. 저장된 계정은 보존되었습니다."
+    "message": "계정의 로컬 설정을 사용할 수 없습니다. 브라우저 저장 공간을 사용할 수 있을 때 다시 시도하세요. 저장된 계정은 보존되었습니다."
   },
   "diagnosticsAssistance": {
     "message": "지원"
@@ -615,7 +633,7 @@
     "message": "기술 기록은 로컬에 유지됩니다. 자동 전송이 꺼져 있어도 각 로그에 최근 10분간 최대 200개의 이벤트가 보관됩니다. 방문 기록은 포함되지 않으며 수동으로 지우거나 브라우저를 닫거나 계정을 변경하면 삭제됩니다."
   },
   "diagnosticsHistoryCount": {
-    "message": "$1 지역 기술 이벤트"
+    "message": "로컬 기술 이벤트 ($1)"
   },
   "diagnosticsConnectionLog": {
     "message": "연결 로그 내보내기"
@@ -627,7 +645,7 @@
     "message": "진단 실행"
   },
   "diagnosticsClearHistory": {
-    "message": "지역 기록 지우기"
+    "message": "로컬 기록 지우기"
   },
   "diagnosticsPreparing": {
     "message": "보고서 준비 중…"
@@ -636,7 +654,7 @@
     "message": "보고서"
   },
   "diagnosticsEmpty": {
-    "message": "아직 현지 보고가 없습니다."
+    "message": "아직 로컬 보고서가 없습니다."
   },
   "diagnosticsChooseReport": {
     "message": "보고서를 선택하세요"
@@ -651,7 +669,7 @@
     "message": "오류 보고"
   },
   "diagnosticsSummary": {
-    "message": "$1에서 수집되었습니다. FuzeVPN 버전 $2."
+    "message": "$1에 수집되었습니다. FuzeVPN 버전 $2."
   },
   "diagnosticsJson": {
     "message": "보고서 내용 보기(JSON)"
@@ -660,7 +678,7 @@
     "message": "보고서 내보내기"
   },
   "diagnosticsDelete": {
-    "message": "지역 보고서 삭제"
+    "message": "로컬 보고서 삭제"
   },
   "diagnosticsRetention": {
     "message": "로컬 보고서는 24시간 후 만료됩니다. 여기서 삭제해도 서비스가 이미 수신한 보고서는 삭제되지 않습니다. 서버 보관과 삭제 요청에 관한 내용은 안내를 확인하세요."
@@ -690,13 +708,13 @@
     "message": "전송 대기열이 가득 찼습니다. 로컬 보고서를 삭제하거나 보류 중인 보고서가 완료될 때까지 기다리세요."
   },
   "diagnosticsContentUnavailable": {
-    "message": "신고 내용을 확인할 수 없습니다. 사용 가능한 경우 로컬 보고서를 내보내고 지원팀에 문의하세요."
+    "message": "보고서 내용을 확인할 수 없습니다. 가능한 경우 로컬 보고서를 내보내고 지원팀에 문의하세요."
   },
   "diagnosticsFailure": {
     "message": "진단 작업을 완료할 수 없습니다. 귀하의 VPN은 변경되지 않았습니다."
   },
   "diagnosticsChecks": {
-    "message": "수표"
+    "message": "점검 항목"
   },
   "diagnosticsCheckFallback": {
     "message": "기술 점검: $1"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Firefox에서 about:addons → FuzeVPN → 권한을 열고 모든 웹사이트에 대한 접근을 허용한 다음 다시 시도하세요."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN에는 모든 사이트에 대한 접근 권한이 필요합니다. 브라우저 도구 모음에서 FuzeVPN 아이콘을 마우스 오른쪽 버튼으로 클릭하고 모든 사이트에 대한 접근을 허용한 다음 다시 시도하세요."
   },
   "cancelAction": {
     "message": "취소"

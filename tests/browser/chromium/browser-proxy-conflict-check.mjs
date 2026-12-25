@@ -2,27 +2,21 @@
 
 // Built extension beside a second extension which really takes, then gives back, the
 // proxy of the browser; all server data is synthetic.
-// Optional: CHROME_EXTENSION_DIR, PLAYWRIGHT_MODULE_PATH, CHROMIUM_EXECUTABLE,
+// Requires PLAYWRIGHT_MODULE_PATH. Optional: CHROME_EXTENSION_DIR, CHROMIUM_EXECUTABLE,
 // PROXY_CONFLICT_OUTPUT. No production connection or credentials are used.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
+import { createChromiumProfile, nativeTool } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { reportErrorEvents } from "./page-error-events.mjs";
 import { installSyntheticWebAuth, assertSyntheticTokenRequest } from "./synthetic-web-auth.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const playwright =
-  process.env.PLAYWRIGHT_MODULE_PATH ??
-  join(
-    homedir(),
-    ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-  );
-const { chromium } = await import(pathToFileURL(resolve(playwright)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const temporary = await mkdtemp(join(tmpdir(), "proxy-conflict-"));
 const output = resolve(process.env.PROXY_CONFLICT_OUTPUT ?? temporary);
 await mkdir(output, { recursive: true });
@@ -361,22 +355,27 @@ try {
 
   assert.equal((await command(page, { type: "disconnect" })).ok, true);
 
-  // The other extension now holds only WebRTC. No protection was requested, so a
-  // refused change must not leave the browser behind a transaction guard.
-  await rivalPage.evaluate(() =>
-    chrome.privacy.network.webRTCIPHandlingPolicy.set({
-      scope: "regular",
-      value: "disable_non_proxied_udp",
-    }),
-  );
-  await waitForRead(
-    () =>
-      page.evaluate(
-        async () => (await chrome.privacy.network.webRTCIPHandlingPolicy.get({})).levelOfControl,
-      ),
-    (level) => level === "controlled_by_other_extensions",
-    { message: "the rival holds WebRTC" },
-  );
+  const webRtc = () =>
+    page.evaluate(async () => {
+      const { levelOfControl, value } = await chrome.privacy.network.webRTCIPHandlingPolicy.get({});
+      return { levelOfControl, value };
+    });
+  const rivalTakesWebRtc = async (policy) => {
+    await rivalPage.evaluate(
+      (value) => chrome.privacy.network.webRTCIPHandlingPolicy.set({ scope: "regular", value }),
+      policy,
+    );
+    await waitForRead(
+      webRtc,
+      ({ levelOfControl, value }) =>
+        levelOfControl === "controlled_by_other_extensions" && value === policy,
+      { message: `the rival holds WebRTC at ${policy}` },
+    );
+  };
+
+  // The other extension now holds only WebRTC, less strictly. No protection was requested,
+  // so a refused change must not leave the browser behind a transaction guard.
+  await rivalTakesWebRtc("default_public_interface_only");
   const before = (await snapshot(page)).siteExclusions;
   const change = await command(page, {
     type: "update_site_exclusions",
@@ -391,6 +390,27 @@ try {
   assert.equal(await controlLevel(page), "controllable_by_this_extension");
   assert.deepEqual(await blockingRules(page), []);
   record("A rival holding WebRTC prevents an exclusion change without blocking the browser");
+
+  // The policy which protection asks for suits it, whichever extension keeps it.
+  const strict = "disable_non_proxied_udp";
+  await rivalTakesWebRtc(strict);
+  const beside = await command(page, { type: "connect", locationId: location.id });
+  assert.equal(beside.ok, true, JSON.stringify(beside));
+  assert.equal(beside.snapshot.protected, true);
+  assert.equal(beside.snapshot.webRtcProtected, true);
+  await rivalPage.evaluate(() =>
+    chrome.privacy.network.webRTCIPHandlingPolicy.clear({ scope: "regular" }),
+  );
+  await waitForRead(
+    webRtc,
+    ({ levelOfControl, value }) =>
+      levelOfControl === "controlled_by_this_extension" && value === strict,
+    { message: "our WebRTC request takes over" },
+  );
+  assert.equal((await snapshot(page)).protected, true);
+  assert.equal((await command(page, { type: "disconnect" })).ok, true);
+  assert.equal((await webRtc()).levelOfControl, "controllable_by_this_extension");
+  record("A rival which already keeps the same WebRTC policy leaves the connection available");
 
   assert.deepEqual(report.pageErrors, []);
   record("The conflict and its recovery finish without an error reported by the popup");

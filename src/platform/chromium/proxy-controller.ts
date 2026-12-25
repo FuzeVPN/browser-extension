@@ -2,7 +2,13 @@
 
 import type { ProxySession } from "../../core/api/types";
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../core/shared/config";
-import { withReadDeadline } from "../../core/shared/read-deadline";
+import {
+  boundedCall,
+  boundedRead,
+  nativeRead,
+  unlessSilent,
+  withReadDeadline,
+} from "../../core/shared/read-deadline";
 import {
   MAX_SITE_EXCLUSIONS,
   validateSiteExclusionPolicy,
@@ -72,8 +78,8 @@ export class PlatformProxyService implements ProxyService {
   async updateExistingExclusions(previous: SiteExclusion[], next: SiteExclusion[]): Promise<void> {
     assertExclusions(previous);
     assertExclusions(next);
-    await this.assertControllable();
-    const current = await chrome.proxy.settings.get({ incognito: false });
+    await this.assertProxyControl();
+    const current = await nativeRead(() => chrome.proxy.settings.get({ incognito: false }));
     if (current.levelOfControl !== "controlled_by_this_extension") {
       if (current.levelOfControl === "controllable_by_this_extension") return;
       throw new ProxyControlError(current.levelOfControl);
@@ -116,6 +122,16 @@ export class PlatformProxyService implements ProxyService {
   }
 
   async assertControllable(): Promise<void> {
+    // Without access to every site, the browser no longer asks this extension for the proxy
+    // credentials: each page would fail behind a connection which is said to protect it.
+    if (!(await nativeRead(() => chrome.permissions.contains({ origins: ["<all_urls>"] })))) {
+      throw new ProxyControlError("host_permissions_required");
+    }
+    await this.assertProxyControl();
+  }
+
+  /** All that the blocking route and its exclusions need: they answer no challenge. */
+  private async assertProxyControl(): Promise<void> {
     const level = await this.getControlLevel();
     if (level !== "controllable_by_this_extension" && level !== "controlled_by_this_extension") {
       throw new ProxyControlError(level);
@@ -126,7 +142,9 @@ export class PlatformProxyService implements ProxyService {
     await this.assertControllable();
     // The endpoint being replaced may have been inherited from an earlier browser
     // session, whose history is gone: its late challenges are still ours to cancel.
-    await this.rememberOwnedEndpoint();
+    await (
+      await this.rememberOwnedEndpoint()
+    ).saved;
     // A request may receive its first 407 after this proxy is cleared. Keep only
     // its endpoint (never credentials) for canceling those late challenges.
     await this.rememberEndpoint(session);
@@ -140,11 +158,11 @@ export class PlatformProxyService implements ProxyService {
   }
 
   async ensureBlockingConfiguration(): Promise<void> {
-    await this.assertControllable();
+    await this.assertProxyControl();
     // Refresh and failure handling may retain a real HTTPS proxy. Replacing it
     // would destroy a valid session fallback without strengthening confinement.
     if (await this.isGuardedConfiguration()) return;
-    const current = await chrome.proxy.settings.get({ incognito: false });
+    const current = await nativeRead(() => chrome.proxy.settings.get({ incognito: false }));
     // An exclusion recovery may change only the bypass policy. Rebuild that
     // policy without discarding an otherwise usable, already owned TLS node.
     const endpoint =
@@ -171,10 +189,11 @@ export class PlatformProxyService implements ProxyService {
   }
 
   async clear(): Promise<void> {
+    // Its durable copy does not delay the removal: this worker already remembers it.
     await this.rememberOwnedEndpoint();
     await chrome.proxy.settings.clear({ scope: "regular" });
     if (
-      (await this.readSettings()).some(
+      (await unlessSilent(this.readSettings()))?.some(
         (result) => result.levelOfControl === "controlled_by_this_extension",
       )
     ) {
@@ -183,7 +202,7 @@ export class PlatformProxyService implements ProxyService {
   }
 
   /** Records the endpoint this extension owns before it is replaced or cleared. */
-  private async rememberOwnedEndpoint(): Promise<void> {
+  private async rememberOwnedEndpoint(): Promise<{ saved: Promise<void> }> {
     const current = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
       wait(chrome.proxy.settings.get({ incognito: false })),
     ).catch(() => null);
@@ -195,10 +214,13 @@ export class PlatformProxyService implements ProxyService {
     ) {
       // Also covers a configuration created before endpoint tracking existed.
       // Failure to persist this cancel-only history must not prevent the change.
-      await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
-        wait(this.rememberEndpoint({ host: endpoint.host, port: endpoint.port ?? 443 })),
-      ).catch(() => undefined);
+      return {
+        saved: boundedRead(
+          this.rememberEndpoint({ host: endpoint.host, port: endpoint.port ?? 443 }),
+        ).catch(() => undefined),
+      };
     }
+    return { saved: Promise.resolve() };
   }
 
   async isActiveConfiguration(session: ProxySession): Promise<boolean> {
@@ -210,7 +232,8 @@ export class PlatformProxyService implements ProxyService {
   }
 
   async isConfiguredProxyChallenge(challenger: ProxyChallenger): Promise<boolean> {
-    return (await this.readSettings()).every(
+    // The authentication handler holds no lock and sets its own, longer deadline.
+    return (await this.nativeSettings(await protectedBrowserContexts())).every(
       (result) =>
         result.levelOfControl === "controlled_by_this_extension" &&
         matchesChallenger(result.value, challenger),
@@ -220,11 +243,14 @@ export class PlatformProxyService implements ProxyService {
   private async readSettings(): Promise<
     chrome.types.ChromeSettingGetResult<chrome.proxy.ProxyConfig>[]
   > {
-    return Promise.all(
-      (await protectedBrowserContexts()).map((incognito) =>
-        chrome.proxy.settings.get({ incognito }),
-      ),
-    );
+    const contexts = await nativeRead(protectedBrowserContexts);
+    return nativeRead(() => this.nativeSettings(contexts));
+  }
+
+  private nativeSettings(
+    contexts: boolean[],
+  ): Promise<chrome.types.ChromeSettingGetResult<chrome.proxy.ProxyConfig>[]> {
+    return Promise.all(contexts.map((incognito) => chrome.proxy.settings.get({ incognito })));
   }
 
   private async verifyExclusions(
@@ -259,9 +285,12 @@ export class PlatformProxyService implements ProxyService {
     await this.withEndpointStorage(async () => {
       await this.loadEndpoints();
       // Session storage survives worker suspension and is cleared with Chrome.
-      await chrome.storage.session.set({
-        [PROXY_ENDPOINTS_KEY]: [...this.usedEndpoints.values()],
-      });
+      // Bounded, or one write which does not answer would refuse every later connection.
+      await boundedCall(
+        chrome.storage.session.set({
+          [PROXY_ENDPOINTS_KEY]: [...this.usedEndpoints.values()],
+        }),
+      );
     });
   }
 

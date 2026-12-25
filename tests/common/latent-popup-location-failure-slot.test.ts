@@ -134,6 +134,7 @@ const functionNames = new Set([
   "locationDisclosure",
   "locationLabel",
   "renderLocations",
+  "abandonedNotice",
   "errorMessage",
   "canDisconnect",
   "request",
@@ -1035,4 +1036,82 @@ describe("Acceptation des retours du sélecteur de lieu", () => {
     expect(p.subject.snapshot.activeLocationId).toBe(BERLIN.id);
     expect(p.shownFailure()).toBeNull();
   }, 30000);
+});
+
+it("OK F2 the end of a refresh leaves in place the location which is being pressed", async () => {
+  const { elements, answer, published, dialog, pending } = setup();
+  elements.changeLocationButton!.click();
+  const [country] = elements.locationList!.children;
+  expect(country).toBeDefined();
+  published({ locationsStatus: "loading" });
+  expect(elements.locationLoadStatus!.textContent).toBe("<refreshingLocations>");
+  // The answer comes between the press and the release of the pointer.
+  await answer(
+    "refresh_locations",
+    { ok: false, commandError: "network_error" },
+    {
+      locationsStatus: "error",
+    },
+  );
+  expect(elements.locationLoadStatus!.textContent).toBe("<locationsRefreshError>");
+  expect(elements.locationList!.children[0]).toBe(country);
+  // What the rows show still replaces them.
+  published({ locationsStatus: "ready", locations: [BERLIN] });
+  expect(elements.locationList!.children[0]).not.toBe(country);
+  expect(dialog.open).toBe(true);
+  expect(pending).toEqual([]);
+});
+
+it("keeps the locations focusable, and without effect, while a change is under way", async () => {
+  const { elements, answer, published, asked, openDialog } = setup();
+  await openDialog();
+  elements.locationSearch!.value = "e";
+  elements.locationSearch!.dispatch("input");
+  const berlin = () =>
+    elements
+      .locationList!.children.flatMap(({ children }) => children)
+      .find(({ dataset }) => dataset.focusKey === BERLIN.id)!;
+  berlin().click();
+  published({ status: "connecting" });
+  expect(berlin().attrs["aria-disabled"]).toBe("true");
+  expect(berlin().disabled).toBe(false);
+  berlin().click();
+  expect(asked().filter((type) => type === "change_location")).toHaveLength(1);
+  await answer(
+    "change_location",
+    { ok: false, commandError: "server_full" },
+    {
+      status: "connected",
+      error: "server_full",
+    },
+  );
+  expect(berlin().attrs["aria-disabled"]).toBe("false");
+});
+
+it("says in the open dialog that a location change was given up", async () => {
+  const { subject, answer, published, dialog, openDialog, shownFailure } = setup();
+  await openDialog();
+  subject.selectLocation(BERLIN.id);
+  await answer("change_location", { ok: false, superseded: true });
+  expect(dialog.open).toBe(true);
+  expect(shownFailure()).toBe("<previousLocationKept>");
+  published({ selectedLocationId: BERLIN.id, activeLocationId: BERLIN.id });
+  expect(shownFailure()).toBeNull();
+});
+
+it("does not invite to add a favorite when the saved ones could not be read", async () => {
+  const { elements, published, openDialog } = setup();
+  await openDialog();
+  const preferences = { ...EMPTY_SNAPSHOT.locationPreferences };
+  for (const [filter, invitation] of [
+    [elements.favoriteLocationsFilter!, "<noFavoriteLocations>"],
+    [elements.recentLocationsFilter!, "<noRecentLocations>"],
+  ] as const) {
+    filter.click();
+    published({ locationPreferences: { ...preferences, unavailable: true } });
+    expect(elements.locationEmpty!.visible).toBe(true);
+    expect(elements.locationEmpty!.textContent).toBe("<error_storage_unavailable>");
+    published({ locationPreferences: preferences });
+    expect(elements.locationEmpty!.textContent).toBe(invitation);
+  }
 });

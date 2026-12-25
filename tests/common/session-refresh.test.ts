@@ -6,6 +6,7 @@ import {
   ALARM_RECONNECT,
   ALARM_REFRESH,
   PROXY_EXPIRY_MARGIN_MS,
+  SECONDARY_CALL_TIMEOUT_MS,
 } from "../../src/core/shared/config";
 
 /** When a session stops being used: the margin before the server ends it. */
@@ -160,5 +161,26 @@ describe("verified Chrome alarm scheduling", () => {
     vi.mocked(Date.now).mockReturnValue(expiresAt + 60_000);
     await service.scheduleSession(session, null);
     expect(create).toHaveBeenCalledExactlyOnceWith(ALARM_EXPIRY, { when: refusedAt(session) });
+  });
+
+  it("gives up an alarm which the browser never answers about", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const silent = () => new Promise<never>(() => undefined);
+      const calls: [string, () => void, () => Promise<void>][] = [
+        ["removal", () => clear.mockImplementationOnce(silent), () => service.clearAll()],
+        ["creation", () => create.mockImplementationOnce(silent), () => service.scheduleRetry(NOW)],
+        ["check", () => get.mockImplementationOnce(silent), () => service.scheduleReconnect(NOW)],
+      ];
+      for (const [name, silence, call] of calls) {
+        silence();
+        const refusal = expect(call(), name).rejects.toThrow("native_read_timeout");
+        await vi.advanceTimersByTimeAsync(SECONDARY_CALL_TIMEOUT_MS);
+        await refusal;
+        await call();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

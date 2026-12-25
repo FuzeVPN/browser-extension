@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "አካባቢን በመቀየር ላይ…"
   },
+  "applyingChange": {
+    "message": "ለውጡን በመተግበር ላይ…"
+  },
   "statusProtected": {
     "message": "በዚህ አሳሽ ውስጥ ተጠብቋል"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "ይህ ክዋኔ ከእንግዲህ አይገኝም። እንደገና ይሞክሩ።"
   },
+  "commandInterrupted": {
+    "message": "ሌላ ለውጥ ይህን እርምጃ አቋርጦታል። እንደገና ይሞክሩ።"
+  },
+  "previousLocationKept": {
+    "message": "አካባቢው አልተቀየረም። የቀድሞው አካባቢ እንዳለ ይቆያል።"
+  },
   "error_invalid_location": {
     "message": "ይህ አካባቢ አይገኝም። ሌላ ይምረጡ።"
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "ጥበቃን ለመቀጠል እንደገና ይሞክሩ። ግንኙነት ማቋረጥ ያለ FuzeVPN እንዲያስሱ ያስችልዎታል።"
+  },
+  "sessionRefusedHelp": {
+    "message": "ጥበቃን ለመቀጠል እንደገና ወደ መለያዎ ይግቡ። ግንኙነት ማቋረጥ ያለ FuzeVPN እንዲያስሱ ያስችልዎታል።"
   },
   "proxyConflictTitle": {
     "message": "ሌላ ቅጥያ የአሳሹን ግንኙነት አስቀድሞ እያስተዳደረ ነው"
@@ -567,7 +579,13 @@
     "message": "የመሣሪያ ገደብ አይገኝም"
   },
   "error_proxy_creation_uncertain": {
-    "message": "አገልጋዩ የአዲሱን ግንኙነት መፈጠር አላረጋገጠም። ራስ-ሰር ዳግም ግንኙነት ባለበት ቆሟል።"
+    "message": "አገልጋዩ አዲሱን ግንኙነት አላረጋገጠም። ሌላ ሙከራ ለማድረግ «እንደገና ሞክር»ን ይምረጡ።"
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "አገልጋዩ አዲሱን ግንኙነት አላረጋገጠም። FuzeVPN በራስ-ሰር እንደገና ይሞክራል።"
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "የአሁኑ ግንኙነትዎ ይህን አሳሽ አሁንም እየጠበቀ ነው። አገልጋዩ የግንኙነቱን እድሳት አላረጋገጠም።"
   },
   "siteExclusionsPreferencesReset": {
     "message": "የተቀመጡ የጣቢያ ልዩ ሁኔታዎችዎ ሊነበቡ ስላልቻሉ ዳግም ተጀምረዋል። ማግለል የሚፈልጓቸውን ጣቢያዎች እንደገና ያክሉ።"
@@ -759,7 +777,10 @@
     "message": "Firefox በተለመዱ መስኮቶች ውስጥም ቢሆን VPNን ለማዋቀር ይህን ፈቃድ ይፈልጋል። about:addons → FuzeVPN ይክፈቱ፣ በግል መስኮቶች ውስጥ እንዲሠራ ይፍቀዱለት፣ ከዚያ እንደገና ይሞክሩ።"
   },
   "error_host_permissions_required": {
-    "message": "በFirefox ውስጥ about:addons → FuzeVPN → ፈቃዶች ይክፈቱ እና ለሁሉም ድር ጣቢያዎች መዳረሻ ይፍቀዱ፣ ከዚያ እንደገና ይሞክሩ።"
+    "message": "በFirefox ውስጥ about:addons → FuzeVPN → ፈቃዶች (Permissions) ይክፈቱ እና ለሁሉም ድር ጣቢያዎች መዳረሻ ይፍቀዱ፣ ከዚያ እንደገና ይሞክሩ።"
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN የሁሉም ድር ጣቢያዎች መዳረሻ ያስፈልገዋል። በአሳሹ የመሣሪያ አሞሌ ውስጥ አዶውን በቀኝ ጠቅ ያድርጉ፣ ለሁሉም ድር ጣቢያዎች መዳረሻ ይፍቀዱ፣ ከዚያ እንደገና ይሞክሩ።"
   },
   "cancelAction": {
     "message": "ይቅር"

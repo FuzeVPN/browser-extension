@@ -147,7 +147,7 @@ describe("disconnect cleanup after unread legacy storage", () => {
     await h.controller.initialize();
     expect(await h.controller.disconnect()).toEqual({
       ok: false,
-      commandError: "traffic_guard_failed",
+      commandError: "storage_unavailable",
     });
     expect(clear).not.toHaveBeenCalled();
     expect(h.storage.transient).toEqual(h.transient);
@@ -175,6 +175,20 @@ describe("disconnect cleanup after unread legacy storage", () => {
     expect(restarted.controller.getSnapshot().logoutOutcome?.proxySessions).toBe("confirmed");
   });
 
+  it("says that a stop failed, not that it goes on, when the proxy is not released either", async () => {
+    const h = legacyHarness();
+    vi.spyOn(h.storage, "readTransient").mockRejectedValue(new Error("temporary read failure"));
+    vi.spyOn(h.securityStorage, "write").mockRejectedValue(new Error("local_unavailable"));
+    vi.spyOn(h.proxy, "clear").mockRejectedValue(new Error("proxy_unavailable"));
+    await h.controller.initialize();
+
+    expect((await h.controller.disconnect()).ok).toBe(false);
+
+    expect(h.controller.getSnapshot()).toMatchObject({ status: "blocked", trafficBlocked: true });
+    expect(h.controller.getSnapshot().error).not.toBeNull();
+    expect(h.storage.transient).toEqual(h.transient);
+  });
+
   it("never confirms cleanup after logout cannot persist uncertainty for unread legacy credentials", async () => {
     const h = legacyHarness();
     vi.spyOn(h.storage, "readTransient").mockRejectedValue(new Error("temporary read failure"));
@@ -187,7 +201,7 @@ describe("disconnect cleanup after unread legacy storage", () => {
     await h.controller.initialize();
     expect(await h.controller.logout()).toEqual({
       ok: false,
-      commandError: "traffic_guard_failed",
+      commandError: "storage_unavailable",
     });
     expect(clear).not.toHaveBeenCalled();
     expect(h.storage.transient).toEqual(h.transient);

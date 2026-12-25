@@ -48,6 +48,8 @@ interface SessionRecord {
   classicUntil: number | null;
   /** No rotation is sent before this time, which a later worker respects too. */
   retryAt: number | null;
+  /** The delay which `retryAt` was set from: a corrected system clock never waits longer. */
+  retryDelay?: number | null;
   /**
    * How many rotations failed in a row. Kept with the session: the delays go on growing
    * for the workers which follow, each of which would otherwise start from the shortest.
@@ -143,15 +145,24 @@ export class AccountSessions {
       (stored) => {
         const decoded = decodeStored(stored);
         this.revision = decoded.revision;
+        let bounded = false;
         for (const record of decoded.sessions) {
           this.records.set(record.handle, record);
           const runtime = this.state(record.handle);
           // Nothing tells what became of a request which a previous worker stored.
           if (record.pending) runtime.doubt = true;
           runtime.failures = record.failures;
-          const wait = (record.retryAt ?? 0) - this.now();
-          if (wait > 0) runtime.retryAt = this.monotonic() + Math.min(wait, MAX_RETRY_DELAY_MS);
+          const now = this.now();
+          const longest = Math.min(record.retryDelay ?? MAX_RETRY_DELAY_MS, MAX_RETRY_DELAY_MS);
+          if (record.retryAt !== null && record.retryAt - now > longest) {
+            // Set by a clock which has moved back since: counted once, not by every worker.
+            record.retryAt = now + longest;
+            bounded = true;
+          }
+          const wait = (record.retryAt ?? 0) - now;
+          if (wait > 0) runtime.retryAt = this.monotonic() + wait;
         }
+        if (bounded) void this.persist().catch(() => undefined);
       },
       (error: unknown) => {
         this.initialization = null;
@@ -530,6 +541,7 @@ export class AccountSessions {
     const delay = Math.min(Math.max(requested, 1_000), MAX_RETRY_DELAY_MS);
     runtime.retryAt = this.monotonic() + delay;
     record.retryAt = this.now() + delay;
+    record.retryDelay = delay;
   }
 
   /**
@@ -740,6 +752,7 @@ export class AccountSessions {
         pending: record.pending ? { ...record.pending } : null,
         classicUntil: record.classicUntil,
         retryAt: record.retryAt,
+        ...(record.retryAt !== null && record.retryDelay ? { retryDelay: record.retryDelay } : {}),
         ...(record.failures > 0 ? { failures: record.failures } : {}),
         unknownSince: record.unknownSince,
         refused: record.refused,
@@ -973,6 +986,7 @@ function decodeRecord(entry: unknown): SessionRecord | null {
     pending,
     classicUntil: timestamp(entry.classicUntil),
     retryAt: timestamp(entry.retryAt),
+    retryDelay: Math.max(0, timestamp(entry.retryDelay) ?? 0) || null,
     failures:
       typeof entry.failures === "number" &&
       Number.isSafeInteger(entry.failures) &&

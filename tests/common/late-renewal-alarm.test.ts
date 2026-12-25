@@ -181,3 +181,97 @@ describe("a renewal alarm delivered for the session it was set for", () => {
     expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
   });
 });
+
+describe("a renewal alarm delivered while another renewal is running", () => {
+  /** A session due for renewal, which a first request renews up to the given step. */
+  async function renewing(step: "creation" | "installation") {
+    const h = createHarness({ persisted: authenticatedState() });
+    h.identity.deviceId = "browser-device-1";
+    const schedule = h.alarms.scheduleSession.bind(h.alarms);
+    vi.spyOn(h.alarms, "scheduleSession").mockImplementation(async (session, at) => {
+      await schedule(session, at);
+      // The browser alarm of a new session is set for its own renewal time.
+      if (at === undefined)
+        h.alarms.retryAt = Date.parse(session.issuedAt) + session.refreshAfterSeconds * 1_000;
+    });
+    await h.controller.initialize();
+    expect(await h.controller.connect("frankfurt-01")).toEqual({ ok: true });
+    const due = NOW + 8.5 * MINUTE;
+    h.setNow(due);
+    h.api.sessions = [sessionIssuedAt(due, "renewed")];
+
+    let reached!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => (reached = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    if (step === "creation") {
+      const create = h.api.createProxySession.bind(h.api);
+      vi.spyOn(h.api, "createProxySession").mockImplementationOnce(async (...args) => {
+        reached();
+        await held;
+        return create(...args);
+      });
+    } else {
+      const write = h.storage.writeTransient.bind(h.storage);
+      vi.spyOn(h.storage, "writeTransient").mockImplementationOnce(async (state) => {
+        reached();
+        await held;
+        await write(state);
+      });
+    }
+    const renewal = h.controller.retryConnection();
+    await entered;
+    return { h, due, renewal, release };
+  }
+
+  async function settle() {
+    for (let turn = 0; turn < 20; turn++) await new Promise<void>((done) => setImmediate(done));
+  }
+
+  it("OK CONC6 leaves the installed session the renewal which was set for it", async () => {
+    const { h, due, renewal, release } = await renewing("installation");
+    const late = h.controller.handleAlarm(ALARM_REFRESH);
+    await settle();
+    release();
+    await Promise.all([renewal, late]);
+
+    expect(h.api.proofs).toHaveLength(2);
+    expect(h.proxy.active?.id).toBe("renewed");
+    expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+    expect(h.alarms.session?.id).toBe("renewed");
+    expect(h.alarms.retryAt).toBe(due + 8.5 * MINUTE);
+  });
+
+  it("leaves it that renewal when the alarm comes before the server answers", async () => {
+    const { h, due, renewal, release } = await renewing("creation");
+    const late = h.controller.handleAlarm(ALARM_REFRESH);
+    await settle();
+    release();
+    await Promise.all([renewal, late]);
+
+    expect(h.api.proofs).toHaveLength(2);
+    expect(h.proxy.active?.id).toBe("renewed");
+    expect(h.alarms.retryAt).toBe(due + 8.5 * MINUTE);
+  });
+
+  it("renews nothing more once the other renewal has ended", async () => {
+    const { h, due, renewal, release } = await renewing("creation");
+    let resume!: () => void;
+    const held = new Promise<void>((resolve) => (resume = resolve));
+    const read = h.storage.readTransient.bind(h.storage);
+    vi.spyOn(h.storage, "readTransient").mockImplementationOnce(async () => {
+      await held;
+      return read();
+    });
+    const late = h.controller.handleAlarm(ALARM_REFRESH);
+    await settle();
+    release();
+    await renewal;
+    resume();
+    await late;
+
+    expect(h.api.proofs).toHaveLength(2);
+    expect(h.proxy.active?.id).toBe("renewed");
+    expect(h.alarms.retryAt).toBe(due + 8.5 * MINUTE);
+  });
+});

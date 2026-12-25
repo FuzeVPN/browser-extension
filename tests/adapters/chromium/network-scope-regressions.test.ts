@@ -34,6 +34,7 @@ function fixture(incognitoAllowed = true) {
   const permission = vi.fn(async () => incognitoAllowed);
   vi.stubGlobal("chrome", {
     extension: { isAllowedIncognitoAccess: permission },
+    permissions: { contains: async () => true },
     runtime: { id: "abcdefghijklmnopabcdefghijklmnop" },
     proxy: {
       settings: {

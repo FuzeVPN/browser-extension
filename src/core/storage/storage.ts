@@ -11,7 +11,7 @@ import type {
 } from "../api/types";
 import { normalizeSubscription } from "../shared/subscription";
 import { isLocationId } from "../shared/location-preferences";
-import { boundedRead, type WaitForRead } from "../shared/read-deadline";
+import { boundedCall, boundedRead, type WaitForRead } from "../shared/read-deadline";
 
 const LOCAL_KEY = "fuzevpnState";
 const SESSION_KEY = "fuzevpnProxySession";
@@ -63,6 +63,8 @@ export type LocalCommit = (entries: Record<string, unknown>) => Promise<void>;
 
 export interface StorageService {
   configureTrustedContexts(): Promise<void>;
+  /** Resolves once the disk has answered this worker. It tells no observer what it read. */
+  opened?(): Promise<void>;
   readPersisted(wait?: WaitForRead, notify?: boolean): Promise<PersistedState>;
   writePersisted(state: PersistedState, commit?: LocalCommit): Promise<void>;
   clearPersisted(): Promise<void>;
@@ -79,15 +81,25 @@ export interface AccountStorageObserver {
 }
 
 export class ExtensionStorageService implements StorageService {
+  /** Whether the disk has answered this worker: nothing then waits for it to open. */
+  private answered = false;
+
   constructor(private readonly observer: AccountStorageObserver = {}) {}
 
   configureTrustedContexts(): Promise<void> {
     return configureTrustedStorage();
   }
 
+  async opened(): Promise<void> {
+    if (this.answered) return;
+    await extensionApi.storage.local.get(LOCAL_KEY);
+    this.answered = true;
+  }
+
   async readPersisted(wait: WaitForRead = boundedRead, notify = true): Promise<PersistedState> {
     if (this.observer.ready) await wait(this.observer.ready());
     const result = await wait(extensionApi.storage.local.get(LOCAL_KEY));
+    this.answered = true;
     const state = sanitizePersisted(result[LOCAL_KEY]);
     if (notify) this.observer.stored?.(state.auth);
     return state;
@@ -110,12 +122,16 @@ export class ExtensionStorageService implements StorageService {
     return sanitizeTransient(result[SESSION_KEY]);
   }
 
+  /**
+   * Bounded, like its removal: a stop waits for what holds the state meanwhile. A session
+   * whose record is late is given up like one whose record is refused.
+   */
   async writeTransient(state: TransientState): Promise<void> {
-    await extensionApi.storage.session.set({ [SESSION_KEY]: state });
+    await boundedCall(extensionApi.storage.session.set({ [SESSION_KEY]: state }));
   }
 
   async clearTransient(): Promise<void> {
-    await extensionApi.storage.session.remove(SESSION_KEY);
+    await boundedCall(extensionApi.storage.session.remove(SESSION_KEY));
   }
 }
 
@@ -281,6 +297,11 @@ function isProxySession(value: unknown): value is ProxySession {
     Date.parse(value.expiresAt) > Date.parse(value.issuedAt) &&
     typeof value.refreshAfterSeconds === "number" &&
     Number.isSafeInteger(value.refreshAfterSeconds) &&
-    value.refreshAfterSeconds > 0
+    value.refreshAfterSeconds > 0 &&
+    // Absent from a session stored by an earlier version.
+    (value.clockLagMs === undefined ||
+      (typeof value.clockLagMs === "number" &&
+        Number.isSafeInteger(value.clockLagMs) &&
+        value.clockLagMs > 0))
   );
 }

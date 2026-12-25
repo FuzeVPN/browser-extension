@@ -58,6 +58,33 @@ export interface ProxySession {
   issuedAt: string;
   expiresAt: string;
   refreshAfterSeconds: number;
+  /** How far the clock of this device is behind these dates. Absent when it is not. */
+  clockLagMs?: number;
+}
+
+/**
+ * The server dates a session by its own clock. On a device whose clock is behind, those
+ * dates come too late: the session would end before its renewal, and be used after its
+ * end. It is issued after it was asked for, so that time stands for the date of issue.
+ */
+export function withClockLag(
+  session: ProxySession,
+  requestedAt: number,
+  receivedAt: number,
+): ProxySession {
+  const issuedAt = Date.parse(session.issuedAt);
+  if (!(issuedAt > receivedAt)) return session;
+  return { ...session, clockLagMs: issuedAt - Math.min(requestedAt, receivedAt) };
+}
+
+/** When the session was issued, on the clock of this device. */
+export function localIssue(session: Pick<ProxySession, "issuedAt" | "clockLagMs">): number {
+  return Date.parse(session.issuedAt) - (session.clockLagMs ?? 0);
+}
+
+/** When the session ends, on the clock of this device. */
+export function localExpiry(session: Pick<ProxySession, "expiresAt" | "clockLagMs">): number {
+  return Date.parse(session.expiresAt) - (session.clockLagMs ?? 0);
 }
 
 export interface BrowserDeviceEnrollment {

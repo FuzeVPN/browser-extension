@@ -7,7 +7,6 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { createServer } from "node:https";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
@@ -17,6 +16,7 @@ import {
   assertInsideProject,
   fileHashes,
   inventorySha256,
+  nativeTool,
   projectRoot,
   runDirectory,
   writeJson,
@@ -30,10 +30,7 @@ await mkdir(output, { recursive: true });
 const nativeRuntime = assertInsideProject(join(projectRoot, "node_modules/.cache/validation"));
 await mkdir(nativeRuntime, { recursive: true });
 const temporary = await mkdtemp(join(nativeRuntime, "wa-"));
-const runtime = join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies");
-const playwright =
-  process.env.PLAYWRIGHT_MODULE_PATH ?? join(runtime, "node/node_modules/playwright/index.mjs");
-const { chromium } = await import(pathToFileURL(resolve(playwright)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const extension = assertInsideProject(
   resolve(process.env.CHROME_EXTENSION_DIR ?? join(projectRoot, "dist/chrome")),
 );
@@ -84,7 +81,7 @@ function redact(value) {
 }
 
 async function localTls() {
-  const python = process.env.PYTHON_EXECUTABLE ?? join(runtime, "python/python.exe");
+  const python = nativeTool("PYTHON_EXECUTABLE");
   const generated = spawnSync(
     python,
     [

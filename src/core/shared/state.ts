@@ -114,10 +114,14 @@ export interface AppSnapshot extends LanguageState {
   activeLocation?: Location | null;
   autoConnect: boolean;
   error: AppErrorCode | null;
+  /** The unanswered creation was for another location, not for the renewal of this one. */
+  previousLocationKept?: boolean;
   retryAfterSeconds: number | null;
   /** Distinguish two verification refusals with the same advertised duration. */
   verificationCooldownId?: number;
   securityPreferences: { killSwitchEnabled: boolean; webRtcProtectionEnabled: boolean };
+  /** The saved choices could not be read: those above are the safe defaults applied meanwhile. */
+  securityPreferencesUnread?: boolean;
   protectionRequested: boolean;
   trafficBlocked: boolean;
   webRtcProtected: boolean;
@@ -151,6 +155,7 @@ export const EMPTY_SNAPSHOT: AppSnapshot = {
   activeLocation: null,
   autoConnect: false,
   error: null,
+  previousLocationKept: false,
   retryAfterSeconds: null,
   securityPreferences: { killSwitchEnabled: true, webRtcProtectionEnabled: true },
   protectionRequested: false,

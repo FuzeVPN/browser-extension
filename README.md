@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.11**.
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.13**.
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -17,6 +17,21 @@ Authentication opens the FuzeVPN client at **https://app.fuzevpn.com/extension/c
 Chrome and Edge use the same compiled files except `manifest.json`. Their public manifest keys are distinct. Firefox retains its native background, proxy, authentication and Mozilla consent integration.
 
 See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
+
+## What changed in 1.1.13
+
+- **Protection status.** If the browser withdraws site access, or another extension takes the proxy or WebRTC setting, the popup names the cause. FuzeVPN reconnects by itself once site access returns. The popup no longer shows "Protected" while browsing is cut off.
+- **Kill switch.** With the kill switch off, a connection which fails or ends gives ordinary browsing back. Disconnect also completes when the browser refuses to save an excluded site.
+- **Recovery.** A short network loss, sleep, a corrected clock or slow storage no longer holds the connection back for minutes. While the browser or the computer starts, the extension waits for a slow disk instead of refusing the first connection or blocking every page for half a minute. Repeated attempts are limited, and a wait set by the server still applies.
+- **Choices.** A location, a setting or a disconnect chosen while another change is in progress is kept. A refused change says so.
+- **Diagnostics.** A double click deletes only one report. A report queued under a wrong date is deleted one day after the clock is corrected.
+- **Accessibility and languages.** The keyboard focus stays on a usable control in the diagnostics page. Screen readers hear a wait when it starts and when it ends. Unclear messages were rewritten in all seventy languages.
+
+If the computer clock becomes wrong by several hours, the service can refuse to renew the session. FuzeVPN then stops the protection and asks you to check the date and time.
+
+## What changed in 1.1.12
+
+- **Diagnostic deletion.** A deleted report stays deleted after a restart, even if the first attempt to clear its draft failed. If the browser still cannot save the change, the receipt remains visible so you can retry. A saved replacement keeps its slot when the draft store is full.
 
 ## What changed in 1.1.11
 

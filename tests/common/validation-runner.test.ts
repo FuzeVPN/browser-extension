@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -109,7 +110,7 @@ import {
   assertFirefoxReport, firefoxSuiteEnvironment, verifyFirefoxQualification,
 } from "./tests/browser/firefox/qualification.mjs";
 const evidence = join(import.meta.dirname, "evidence");
-const counts = { "web-auth-only": 18, "consent-only": 12, "proxy-conflict-only": 8, full: 72 };
+const counts = { "web-auth-only": 18, "consent-only": 12, "proxy-conflict-only": 10, full: 72 };
 const ids = ["open-page", "waking-request", "cached-location:/v1/locations",
   "cached-location:/v1/me", "cached-location:/v1/billing/subscription",
   "disconnected-browsing", "missing-selection", "location-retry"];
@@ -285,6 +286,124 @@ assert.throws(() => verifyFirefoxQualification(evidence,"stale"),/mismatched/);
     },
     20_000,
   );
+
+  it("OK LIV6 native suites take their tools from documented variables, never from a personal folder", () => {
+    const suites = ["scripts", "tests/browser/chromium", "tests/browser/firefox"].flatMap(
+      (directory) =>
+        readdirSync(join(root, directory))
+          .filter((name) => name.endsWith(".mjs"))
+          .map((name) => `${directory}/${name}`),
+    );
+    expect(suites).toContain("tests/browser/firefox/toolchain.mjs");
+    expect(
+      suites.filter((file) =>
+        /homedir\(|env\.(?:HOME|USERPROFILE)\b/.test(readFileSync(join(root, file), "utf8")),
+      ),
+    ).toEqual([]);
+
+    const fixture = createFixture();
+    const probe = join(fixture, "tool.mjs");
+    writeFileSync(
+      probe,
+      `import { nativeTool } from "./scripts/validation-common.mjs";
+process.stdout.write(nativeTool(process.argv[2]));
+`,
+    );
+    const locate = (variable: string, value?: string) =>
+      spawnSync(process.execPath, [probe, variable], {
+        cwd: fixture,
+        env: { ...process.env, [variable]: value },
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 15_000,
+      });
+    const documentation = readFileSync(join(root, "BUILDING.md"), "utf8");
+    for (const variable of ["PLAYWRIGHT_MODULE_PATH", "PYTHON_EXECUTABLE"]) {
+      expect(documentation).toContain(variable);
+      expect(locate(variable, probe).stdout).toBe(probe);
+      expect(locate(variable, join(fixture, "absent")).stderr).toContain(
+        `${variable} points to a missing file: ${join(fixture, "absent")}`,
+      );
+    }
+    for (const value of [undefined, ""])
+      expect(locate("PYTHON_EXECUTABLE", value).stderr).toContain(
+        "PYTHON_EXECUTABLE is not set. Point it to an existing tool, as described in BUILDING.md",
+      );
+  });
+
+  it("gives the suites a Playwright installed in the project as they import it", () => {
+    const fixture = createFixture();
+    // As in the published package, only the ESM entry exports chromium by name.
+    const files = {
+      "node_modules/playwright/package.json":
+        '{"exports":{".":{"import":"./index.mjs","require":"./index.js"}}}',
+      "node_modules/playwright/index.mjs": 'export const chromium = "PROJECT_CHROMIUM";',
+      "node_modules/playwright/index.js":
+        'const playwright = { chromium: "PROJECT_CHROMIUM" }; module.exports = playwright;',
+      "suite.mjs": `import { pathToFileURL } from "node:url";
+import { nativeTool } from "./scripts/validation-common.mjs";
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
+process.stdout.write(String(chromium));
+`,
+    };
+    mkdirSync(join(fixture, "node_modules/playwright"));
+    for (const [file, content] of Object.entries(files))
+      writeFileSync(join(fixture, file), content);
+    const result = spawnSync(process.execPath, ["suite.mjs"], {
+      cwd: fixture,
+      env: { ...process.env, PLAYWRIGHT_MODULE_PATH: undefined },
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 15_000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe("PROJECT_CHROMIUM");
+  });
+
+  it("OK LIV3 refuses writes outside the project from the tests of every Vitest project", () => {
+    const fixture = createFixture(true);
+    copyFileSync(join(root, "vitest.config.ts"), join(fixture, "vitest.config.ts"));
+    const outside = fixture + "-outside.txt";
+    const probes = {
+      "tests/common/scope.test.ts": "OK UT1 passes its assertion",
+      "tests/adapters/chromium/scope.test.ts": "writes from the Chromium project",
+    };
+    for (const [file, title] of Object.entries(probes)) {
+      mkdirSync(dirname(join(fixture, file)), { recursive: true });
+      writeFileSync(
+        join(fixture, file),
+        `import fs, { writeFileSync } from "node:fs";
+import promises from "node:fs/promises";
+const outside = ${JSON.stringify(outside)};
+it(${JSON.stringify(title)}, async () => {
+  expect(() => writeFileSync(outside, "x")).toThrow(/Blocked write outside/);
+  expect(() => fs.appendFileSync(outside, "x")).toThrow(/Blocked write outside/);
+  await expect((async () => promises.writeFile(outside, "x"))()).rejects.toThrow(/Blocked write outside/);
+  writeFileSync("inside.txt", "x");
+});
+`,
+      );
+    }
+    try {
+      const result = spawnSync(process.execPath, [join(fixture, "scripts/validate-tests.mjs")], {
+        cwd: fixture,
+        env: {
+          ...process.env,
+          EXTENSIONS_VALIDATION_OUTPUT: "evidence",
+          CHROME_VALIDATION_ROOT: fixture,
+          NODE_DISABLE_COMPILE_CACHE: "1",
+        },
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 15_000,
+      });
+      expect(existsSync(outside)).toBe(false);
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(readReport(fixture, "run.json")).toMatchObject({ success: true, total: 2, passed: 2 });
+    } finally {
+      rmSync(outside, { force: true });
+    }
+  }, 20_000);
 });
 
 function readReport(fixture: string, filename: string): unknown {

@@ -23,7 +23,7 @@ const MAX_REPORTS = 20;
 const MAX_STORAGE_BYTES = 1024 * 1024;
 const TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 16 * 1024;
-const NATIVE_TIMEOUT_MS = 3_000;
+export const NATIVE_TIMEOUT_MS = 3_000;
 const SCHEDULE_RETRY_MS = 60_000;
 const DELAYS = [0, 60_000, 5 * 60_000, 30 * 60_000, 2 * HOUR];
 /** How many refused tokens an account remembers, the latest last. */
@@ -50,6 +50,8 @@ export type DiagnosticFetch = (
 interface DeliveryOptions {
   read(): Promise<unknown>;
   write(value: unknown): Promise<void>;
+  /** Retire any session copy before losing a manual report's durable record. */
+  beforeDiscard?(ownerId: string, id: string): Promise<void>;
   getAccount(): DiagnosticAccount | null;
   now(): number;
   random?(): number;
@@ -131,6 +133,8 @@ export class DiagnosticDelivery {
   private initialization: Promise<void> | null = null;
   private initialized = false;
   private changes: Promise<void> = Promise.resolve();
+  /** A write which did not answer in time and may still take effect. */
+  private unanswered: Promise<void> | null = null;
   private scheduling: Promise<void> = Promise.resolve();
   private desiredAlarm: { when: number | null; preserveEarlier: boolean } | null = null;
   private scheduleRetry: ReturnType<typeof setTimeout> | undefined;
@@ -170,6 +174,7 @@ export class DiagnosticDelivery {
       const pending = (async () => {
         let stored: unknown;
         try {
+          this.requireAnsweredWrite();
           stored = await withReadDeadline(NATIVE_TIMEOUT_MS, (wait) => wait(this.options.read()));
           this.state = decodeStored(stored);
           for (const account of this.state.accounts) {
@@ -328,7 +333,15 @@ export class DiagnosticDelivery {
       while (next.reports.length >= MAX_REPORTS) {
         const over = next.reports.findIndex((entry) => OVER.has(entry.status));
         if (over < 0) throw new DiagnosticDeliveryError("queue_full");
-        next.reports.splice(over, 1);
+        await this.discard(next, over);
+        // Session cleanup may have waited for a prior write.
+        await this.requireNativeConsent();
+        assertContext();
+        this.requireOwner(ownerId);
+        if (this.cancelled.has(key(ownerId, prepared.report_id)))
+          throw new DiagnosticDeliveryError("not_found");
+        if (automatic && this.withdrawals.has(ownerId))
+          throw new DiagnosticDeliveryError("consent_required");
       }
       const now = this.options.now();
       next.reports.push({
@@ -445,14 +458,25 @@ export class DiagnosticDelivery {
     await this.reschedule();
   }
 
+  private async discard(next: StoredDelivery, index: number): Promise<void> {
+    const entry = next.reports[index];
+    if (!entry) throw new DiagnosticDeliveryError("not_found");
+    if (this.options.beforeDiscard && !isAutomatic(entry))
+      await this.options.beforeDiscard(entry.ownerId, entry.id);
+    next.reports.splice(index, 1);
+  }
+
   async remove(id: string, ownerId: string, deletingDraft = false): Promise<void> {
     const target = key(ownerId, id);
     const held = this.cancelled.has(target);
     this.invalidate(target);
     try {
       await this.initialize();
-      await this.change((next) => {
-        next.reports = next.reports.filter((entry) => entry.id !== id || entry.ownerId !== ownerId);
+      await this.change(async (next) => {
+        const index = next.reports.findIndex(
+          (entry) => entry.id === id && entry.ownerId === ownerId,
+        );
+        if (index >= 0) await this.discard(next, index);
       });
       // The service guards concurrent sends for a draft until session storage
       // confirms its removal. A failed deletion must allow fresh consent.
@@ -845,12 +869,24 @@ export class DiagnosticDelivery {
     assertContext?: () => void,
   ): Promise<void> {
     const operation = this.changes.then(async () => {
+      this.requireAnsweredWrite();
       const next = structuredClone(this.state);
       const now = this.options.now();
+      const recent = (at: number) => at > now - HOUR && at <= now;
+      for (const entry of next.reports) {
+        // A decision which is still to be stored recognizes its report by this date.
+        if (entry.queuedAt <= now || this.decisionFor(entry)) continue;
+        // The clock was set back since: the day of retention starts now, and the next
+        // attempt keeps its distance.
+        if (entry.nextAttemptAt !== null)
+          entry.nextAttemptAt = Math.max(now, entry.nextAttemptAt - (entry.queuedAt - now));
+        entry.queuedAt = now;
+        entry.expiresAt = now + TTL;
+      }
       next.reports = next.reports.filter((entry) => entry.expiresAt > now);
       for (const account of next.accounts) {
-        account.attempts = account.attempts.filter((at) => at > now - HOUR);
-        account.automaticReports = account.automaticReports.filter((at) => at > now - HOUR);
+        account.attempts = account.attempts.filter(recent);
+        account.automaticReports = account.automaticReports.filter(recent);
       }
       await update(next);
       // Old versions recorded even owners who never enabled or sent anything.
@@ -869,16 +905,38 @@ export class DiagnosticDelivery {
       // cannot commit after its originating worker/account context was replaced.
       assertContext?.();
       if (JSON.stringify(next) === JSON.stringify(this.state)) return;
-      try {
-        await this.options.write(next);
-      } catch {
-        throw new DiagnosticDeliveryError("storage_unavailable");
-      }
-      this.state = next;
-      this.notify();
+      await this.persist(next);
     });
     this.changes = operation.catch(() => undefined);
     return operation;
+  }
+
+  /**
+   * Bound the wait, never the write. A later one could be replaced by this one, so none is
+   * made before it answers; what it stores in the end is then the state of the queue.
+   */
+  private async persist(next: StoredDelivery): Promise<void> {
+    let late = false;
+    const write = this.options.write(next).then(() => {
+      this.state = next;
+      this.notify();
+      if (late) this.kick();
+    });
+    this.unanswered = write;
+    const answered = (): void => {
+      this.unanswered = null;
+    };
+    void write.then(answered, answered);
+    try {
+      await withReadDeadline(NATIVE_TIMEOUT_MS, (wait) => wait(write));
+    } catch {
+      late = true;
+      throw new DiagnosticDeliveryError("storage_unavailable");
+    }
+  }
+
+  private requireAnsweredWrite(): void {
+    if (this.unanswered) throw new DiagnosticDeliveryError("storage_unavailable");
   }
 
   private reschedule(storageFailed = false): Promise<void> {

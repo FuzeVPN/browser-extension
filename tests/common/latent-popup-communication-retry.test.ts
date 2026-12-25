@@ -261,7 +261,7 @@ describe("a signed-out popup whose first snapshot request failed", () => {
       { type: "logout", accountContext: "second-view" },
     ]);
   });
-  it("keeps settings open and requires another logout click after a worker change", async () => {
+  it("keeps settings open when a worker change refuses the logout click twice", async () => {
     const { subject, elements, pending, sent } = setup();
     const view = {
       ...signedIn(1),
@@ -280,17 +280,22 @@ describe("a signed-out popup whose first snapshot request failed", () => {
     };
     pending[1]!.resolve({ ok: false, superseded: true, snapshot: next });
     await settle();
-    expect(sent()).toEqual(["refresh_ad_blocking", "logout", "refresh_ad_blocking"]);
-    pending[2]!.resolve({
-      ok: true,
-      snapshot: { ...next, snapshotVersion: { workerId: "worker-b", revision: 2 } },
-    });
+    expect(sent()).toEqual(["refresh_ad_blocking", "logout", "refresh_ad_blocking", "logout"]);
+    expect(pending[3]!.message).toEqual({ type: "logout", accountContext: "second-view" });
+    expect(elements.settingsError!.visible).toBe(false);
+    const last = {
+      ...view,
+      accountContext: "third-view",
+      snapshotVersion: { workerId: "worker-c", revision: 1 },
+    };
+    pending[3]!.resolve({ ok: false, superseded: true, snapshot: last });
     await settle();
+    expect(sent().filter((type) => type === "logout")).toHaveLength(2);
     expect(elements.settingsPanel!.open).toBe(true);
     expect(elements.settingsError!.visible).toBe(true);
     expect(elements.settingsError!.textContent).toBe("error_not_found");
     elements.logoutButton!.click();
-    expect(pending[3]!.message).toEqual({ type: "logout", accountContext: "second-view" });
+    expect(pending.at(-1)!.message).toEqual({ type: "logout", accountContext: "third-view" });
     expect(elements.settingsError!.visible).toBe(false);
   });
 
@@ -1041,10 +1046,10 @@ async function logoutBeforeWorkerChange() {
     accountContext: "worker-a:1",
     adBlocking: { enabled: false, available: true },
   };
-  const next = (revision: number) => ({
+  const next = (revision: number, workerId = "worker-b") => ({
     ...previous,
-    accountContext: "worker-b:1",
-    snapshotVersion: { workerId: "worker-b", revision },
+    accountContext: `${workerId}:1`,
+    snapshotVersion: { workerId, revision },
   });
   subject.render(previous, true);
   elements.settingsButton!.click();
@@ -1061,8 +1066,13 @@ it("OK PU2 Le refus de fermeture reste visible dans les deux ordres de publicati
     if (publicationFirst) subject.render(next(1), true);
     pending[1]!.resolve({ ok: false, superseded: true, snapshot: next(2) });
     await settle();
-    expect(sent()).toEqual(["refresh_ad_blocking", "logout", "refresh_ad_blocking"]);
-    pending[2]!.resolve({ ok: true, snapshot: next(3) });
+    // The click is sent once more to the new worker, whose view shows the same account.
+    expect(sent()).toEqual(["refresh_ad_blocking", "logout", "refresh_ad_blocking", "logout"]);
+    expect(pending[3]!.message).toEqual({ type: "logout", accountContext: "worker-b:1" });
+    pending[3]!.resolve({ ok: false, superseded: true, snapshot: next(1, "worker-c") });
+    await settle();
+    expect(sent().filter((type) => type === "logout")).toHaveLength(2);
+    pending.at(-1)!.resolve({ ok: true, snapshot: next(2, "worker-c") });
     await settle();
     expect(subject.snapshot!.profile).toEqual(previous.profile);
     expect(elements.settingsPanel!.open).toBe(true);

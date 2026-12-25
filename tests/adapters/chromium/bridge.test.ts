@@ -5,7 +5,9 @@ import {
   extensionApi,
   hasExtensionApi,
   inspectWebRtc,
+  registerPlatformEvents,
 } from "../../../src/platform/chromium/bridge";
+import { SECONDARY_CALL_TIMEOUT_MS } from "../../../src/core/shared/config";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -35,20 +37,78 @@ describe("Chromium platform boundary", () => {
     expect(session).toHaveBeenCalledTimes(2);
   });
 
+  it("does not hold a start-up for a storage policy which is never confirmed", async () => {
+    vi.useFakeTimers();
+    try {
+      const confirmed = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("chrome", {
+        storage: {
+          local: { setAccessLevel: () => new Promise(() => undefined) },
+          session: { setAccessLevel: confirmed },
+        },
+      });
+      const refusal = expect(configureTrustedStorage()).rejects.toThrow("native_read_timeout");
+      await vi.advanceTimersByTimeAsync(SECONDARY_CALL_TIMEOUT_MS);
+      await refusal;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("requires both the restrictive WebRTC policy and current ownership", async () => {
-    const get = vi.fn().mockResolvedValue({
-      value: "disable_non_proxied_udp",
-      levelOfControl: "controlled_by_other_extensions",
-    });
+    const get = vi.fn();
     vi.stubGlobal("chrome", {
       extension: { isAllowedIncognitoAccess: async () => false },
       privacy: { network: { webRTCIPHandlingPolicy: { get } } },
     });
-    expect(await inspectWebRtc()).toBe(false);
-    get.mockResolvedValue({
-      value: "disable_non_proxied_udp",
-      levelOfControl: "controlled_by_this_extension",
+    // Another extension which keeps exactly this policy owns it as well.
+    for (const [value, levelOfControl, expected] of [
+      ["disable_non_proxied_udp", "controlled_by_this_extension", true],
+      ["disable_non_proxied_udp", "controlled_by_other_extensions", true],
+      ["default_public_interface_only", "controlled_by_other_extensions", false],
+      ["disable_non_proxied_udp", "controllable_by_this_extension", false],
+      ["disable_non_proxied_udp", "not_controllable", false],
+    ]) {
+      get.mockResolvedValue({ value, levelOfControl });
+      expect([value, levelOfControl, await inspectWebRtc()]).toEqual([
+        value,
+        levelOfControl,
+        expected,
+      ]);
+    }
+  });
+
+  it("reports who controls the proxy, and each change of the permissions", () => {
+    const listeners: Record<string, (details: unknown) => void> = {};
+    const event = (name: string) => ({
+      addListener: (listener: (details: unknown) => void) => (listeners[name] = listener),
     });
-    expect(await inspectWebRtc()).toBe(true);
+    vi.stubGlobal("chrome", {
+      proxy: { settings: { onChange: event("proxy") }, onProxyError: event("error") },
+      permissions: { onRemoved: event("removed"), onAdded: event("added") },
+      privacy: {
+        network: {
+          webRTCIPHandlingPolicy: { onChange: event("webRtc") },
+          networkPredictionEnabled: { onChange: event("prediction") },
+        },
+      },
+    });
+    const proxyChanged = vi.fn();
+    const permissionsChanged = vi.fn();
+    registerPlatformEvents({
+      proxyChanged,
+      permissionsChanged,
+      proxyError: vi.fn(),
+      privacyChanged: vi.fn(),
+      diagnosticsConsentAdded: vi.fn(),
+      diagnosticsConsentRemoved: vi.fn(),
+    });
+
+    listeners.proxy!({ levelOfControl: "controlled_by_other_extensions" });
+    expect(proxyChanged).toHaveBeenCalledExactlyOnceWith("controlled_by_other_extensions");
+    listeners.removed!({ origins: ["<all_urls>"] });
+    expect(permissionsChanged).toHaveBeenCalledOnce();
+    listeners.added!({ origins: ["<all_urls>"] });
+    expect(permissionsChanged).toHaveBeenCalledTimes(2);
   });
 });

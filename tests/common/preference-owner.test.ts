@@ -38,11 +38,13 @@ async function setup(recorded?: unknown) {
   const resetExclusions = vi.fn<(mark: string) => Promise<void>>(async (mark) => {
     if ((await settled()) === mark) exclusions.content = "";
   });
+  const currentMark = vi.fn<(mark: string) => Promise<string>>(async (mark) => mark);
   const options = {
     storage: { read, write },
     digest: preferenceOwnerDigest,
     resetLocations,
     exclusionsMark,
+    currentMark,
     resetExclusions,
     token: () => `00000000-0000-4000-8000-${String(++tokens).padStart(12, "0")}`,
     now: () => now,
@@ -61,6 +63,7 @@ async function setup(recorded?: unknown) {
     write,
     resetLocations,
     resetExclusions,
+    currentMark,
     exclusions,
     locations,
     stored: () => stored,
@@ -97,6 +100,28 @@ describe("the account which owns the preferences kept in the profile", () => {
     await a;
     expect(h.owner.ready(A)).toBe(true);
     expect(h.stored()).toEqual({ owner: h.a });
+  });
+
+  it("still knows the previous list by its new content after a reset which failed", async () => {
+    const h = await setup();
+    await h.owner.adopt(A);
+    h.resetExclusions.mockRejectedValueOnce(new Error("storage"));
+    await expect(h.owner.adopt(B)).rejects.toThrow("storage");
+    // An update refuses a destination of that list, which is then read without it.
+    h.exclusions.content = "what is left of A's sites";
+    const reduced = await preferenceMark(h.exclusions.content);
+    h.currentMark.mockImplementation(async (mark) => (mark === h.left ? reduced : mark));
+    h.resetExclusions.mockRejectedValueOnce(new Error("storage"));
+    const updated = h.restart();
+    await expect(updated.adopt(B)).rejects.toThrow("storage");
+    expect(h.stored()).toEqual({ owner: h.b, pending: { exclusions: reduced } });
+
+    // The failed attempt wrote the list: nothing tells its former content any more.
+    h.currentMark.mockImplementation(async (mark) => mark);
+    await h.restart().adopt(B);
+
+    expect(h.exclusions.content).toBe("");
+    expect(h.stored()).toEqual({ owner: h.b });
   });
 
   it("is recorded without a reset when none was recorded before", async () => {

@@ -4,11 +4,11 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
+import { createChromiumProfile, nativeTool } from "../../../scripts/validation-common.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
 const output = resolve(
@@ -75,13 +75,7 @@ await build({
   bundle: true,
   outfile: join(app, "app.js"),
 });
-const playwright =
-  process.env.PLAYWRIGHT_MODULE_PATH ??
-  join(
-    homedir(),
-    ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-  );
-const { chromium } = await import(pathToFileURL(resolve(playwright)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const options = {
   channel: "chromium",
   headless: true,

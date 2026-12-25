@@ -9,26 +9,15 @@ import { createHash, X509Certificate } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
-import { createRequire } from "node:module";
 import { createConnection } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createChromiumProfile } from "../../../scripts/validation-common.mjs";
+import { createChromiumProfile, nativeTool } from "../../../scripts/validation-common.mjs";
 import { sendChromiumCommand } from "../account-context.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-const require = createRequire(import.meta.url);
-const runtime = join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies");
-let playwrightPath = process.env.PLAYWRIGHT_MODULE_PATH;
-if (!playwrightPath) {
-  try {
-    playwrightPath = require.resolve("playwright");
-  } catch {
-    playwrightPath = join(runtime, "node/node_modules/playwright/index.mjs");
-  }
-}
-const { chromium } = await import(pathToFileURL(resolve(playwrightPath)).href);
+const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const testRoot = await mkdtemp(join(tmpdir(), "fuzevpn-site-exclusions-"));
 const artifactRoot = resolve(
   process.env.SITE_EXCLUSIONS_NETWORK_OUTPUT ??
@@ -99,7 +88,7 @@ function respond(route, request, response) {
 async function startServers() {
   directServer = createHttpServer((request, response) => respond("direct", request, response));
   directPort = await listen(directServer);
-  const python = process.env.PYTHON_EXECUTABLE ?? join(runtime, "python/python.exe");
+  const python = nativeTool("PYTHON_EXECUTABLE");
   const source = `from cryptography import x509
 from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives import hashes, serialization

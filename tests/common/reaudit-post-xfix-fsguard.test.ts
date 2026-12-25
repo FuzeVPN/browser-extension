@@ -29,8 +29,14 @@ function danglingChain(inside: string, name: string, length: number) {
   }
 }
 
-function run(paths: ReturnType<typeof fixture>, source: string) {
+function run(paths: ReturnType<typeof fixture>, source: string, preload?: string) {
   const script = resolve(paths.directory, "probe.mjs");
+  const preloads = [pathToFileURL(guard).href];
+  if (preload) {
+    const file = resolve(paths.directory, "preload.mjs");
+    writeFileSync(file, preload);
+    preloads.unshift(pathToFileURL(file).href);
+  }
   writeFileSync(
     script,
     `import assert from "node:assert/strict";
@@ -40,7 +46,8 @@ const unresolved = (operation) =>
   new RegExp(\`^Error: Blocked write to link cycle or chain over 40 links \\\\(\${operation}\\\\): \`);
 ${source}`,
   );
-  const result = spawnSync(process.execPath, ["--import", pathToFileURL(guard).href, script], {
+  const imports = preloads.flatMap((url) => ["--import", url]);
+  const result = spawnSync(process.execPath, [...imports, script], {
     cwd: paths.inside,
     env: {
       ...process.env,
@@ -94,5 +101,38 @@ assert.throws(() => fs.unlinkSync("long0"), unresolved("unlinkSync"));
 `,
     );
     expect(existsSync(resolve(paths.inside, "long-end.txt"))).toBe(false);
+  });
+
+  it("resolves a junction again when its target is removed during the check", () => {
+    const paths = fixture();
+    mkdirSync(resolve(paths.inside, "actual"));
+    symlinkSync(resolve(paths.inside, "actual"), resolve(paths.inside, "linked"), "junction");
+    mkdirSync(resolve(paths.directory, "outside"));
+    symlinkSync(resolve(paths.directory, "outside"), resolve(paths.inside, "escape"), "junction");
+    run(
+      paths,
+      `await promises.unlink("linked");
+assert.equal(fs.lstatSync("linked", { throwIfNoEntry: false }), undefined);
+// The link still leads outside root once its target is gone.
+assert.throws(() => fs.unlinkSync("escape"), /^Error: Blocked write outside ExtensionsV2 /);
+assert.deepEqual(globalThis.removedTargets, ["actual", "outside"]);
+`,
+      // Installed before the guard, which then reads the file system through it:
+      // each target disappears just after the guard has seen it.
+      `import fs from "node:fs";
+import { basename } from "node:path";
+const { existsSync, readlinkSync, rmdirSync } = fs;
+globalThis.removedTargets = [];
+fs.existsSync = (path) => {
+  const found = existsSync(path);
+  if (found && ["linked", "escape"].includes(basename(String(path)))) {
+    const target = readlinkSync(path);
+    rmdirSync(target);
+    globalThis.removedTargets.push(basename(target));
+  }
+  return found;
+};
+`,
+    );
   });
 });

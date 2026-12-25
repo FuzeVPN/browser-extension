@@ -187,6 +187,7 @@ function setup(initial = state()) {
       settingsError: { textContent: "", classList: { remove: vi.fn() } },
       verificationPanel: { classList: { toggle: vi.fn() } },
       verificationStatus: { textContent: "" },
+      verificationAnnouncement: { textContent: "" },
       resendButton: { disabled: false, setAttribute: vi.fn() },
     },
     extensionApi: {

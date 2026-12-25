@@ -8,6 +8,7 @@ import {
   API_TIMEOUT_MS,
   STARTUP_PREFLIGHT_TIMEOUT_MS,
 } from "../../src/core/shared/config";
+import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import type { StorageService } from "../../src/core/storage/storage";
 import {
@@ -123,6 +124,8 @@ function setup() {
     account,
     fake,
     presented,
+    proxy,
+    safety,
     securityStorage,
     worker,
     issue,
@@ -408,6 +411,65 @@ describe("a lost conversion at the original session deadline", () => {
     await next.controller.initialize();
     expect(next.sessions.status(AUTH).kind).toBe("renewable");
     expect(f.server.rotations[2]).toEqual(f.server.rotations[0]);
+  });
+
+  it("announces when requested protection is restored after that outage", async () => {
+    const f = await lostConversion();
+    f.securityStorage.state = { ...DEFAULT_SECURITY_STATE, protectionRequested: true };
+    f.server.faults.push(new NetworkError("network"));
+    const next = f.worker();
+    await next.controller.initialize();
+    expect(next.controller.getSnapshot()).toMatchObject({
+      trafficBlocked: true,
+      error: "network_error",
+      nextRetryAt: f.alarms.reconnectAt,
+    });
+    expect(f.alarms.reconnectAt).toBeGreaterThan(f.clock.now);
+    // A worker which starts sooner tries at once: the date is not stored for it.
+    expect(f.securityStorage.state).toMatchObject({ nextRetryAt: null });
+
+    f.clock.now = f.alarms.reconnectAt!;
+    f.issue("restored");
+    await next.controller.initialize();
+    await next.controller.startupConnectionSettled();
+    expect(next.controller.getSnapshot()).toMatchObject({
+      status: "connected",
+      protected: true,
+      nextRetryAt: null,
+    });
+  });
+
+  it.each([
+    [false, null],
+    [true, "previous-session"],
+  ])("keeps the previous route through that outage only to block: %s", async (kill, kept) => {
+    const f = await lostConversion();
+    f.server.faults.push(new NetworkError("network"));
+    f.securityStorage.state = {
+      ...DEFAULT_SECURITY_STATE,
+      protectionRequested: true,
+      killSwitchEnabled: kill,
+      selectedLocationId: "frankfurt-01",
+    };
+    const route = () => f.proxy.active?.id ?? null;
+    f.proxy.active = proxySession("previous-session");
+    f.proxy.level = "controlled_by_this_extension";
+    const next = f.worker();
+    await next.controller.initialize();
+    expect(next.controller.getSnapshot()).toMatchObject({
+      error: "network_error",
+      protected: false,
+      trafficBlocked: kill,
+    });
+    expect(route()).toBe(kept);
+    expect(f.safety.status.trafficBlocked).toBe(kill);
+
+    f.clock.now = f.alarms.reconnectAt!;
+    f.issue("after-the-outage");
+    await next.controller.initialize();
+    await next.controller.startupConnectionSettled();
+    expect(next.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+    expect(route()).toBe("after-the-outage");
   });
 
   it("reconciles a lost refresh after its previous right to renew has expired", async () => {
@@ -822,10 +884,11 @@ it.each(["alarme transitoire", "alarme durable", "stockage transitoire", "stocka
       expect(f.alarms.reconnectAt).toBeNull();
       f.clock.now += 120_000;
       await w.controller.ready({ retryProfile: true });
+      await w.controller.updateSecurityPreferences(true, false);
       expect(w.controller.getSnapshot()).toMatchObject({
         protectionRequested: true,
         nextRetryAt: null,
-        error: "traffic_guard_failed",
+        error: mode.startsWith("alarme") ? "traffic_guard_failed" : "storage_unavailable",
       });
       f.issue("manual");
       expect(await w.controller.retryConnection()).toMatchObject({ ok: true });

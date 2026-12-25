@@ -3,7 +3,9 @@
 import { settleWorker, watched } from "./worker-settle";
 import { NetworkError } from "../../src/core/api/client";
 import type { ConnectionEvent } from "../../src/core/background/connection-journal";
+import type { DiagnosticResponse } from "../../src/core/shared/diagnostics-ui";
 import type { ExtensionResponse } from "../../src/core/shared/messages";
+import { EMPTY_PERSISTED_STATE } from "../../src/core/storage/storage";
 import {
   DIAGNOSTIC_HISTORY_ALARM,
   DIAGNOSTIC_HISTORY_KEY,
@@ -61,6 +63,19 @@ vi.mock("../../src/core/storage/security-storage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/core/storage/security-storage")>()),
   ExtensionSecurityStorage: function () {
     return shared.harness!.securityStorage;
+  },
+}));
+
+vi.mock("../../src/core/auth/web-auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/core/auth/web-auth")>()),
+  ExtensionWebAuthService: function () {
+    return {
+      authorize: async () => ({
+        code: "synthetic-code",
+        codeVerifier: "synthetic-verifier",
+        redirectUri: "https://example.invalid/callback",
+      }),
+    };
   },
 }));
 
@@ -677,5 +692,86 @@ describe("a worker which something else started", () => {
     worker.fireControllerAlarm("fuzevpn-proxy-reconnect", purgeAt);
     await settle();
     expect(historyItems(kept)).toHaveLength(1);
+  });
+});
+
+describe("the technical history around a sign-in", () => {
+  const WEB_LOGIN = { type: "web_login", disconnectFirst: false } as const;
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockImplementation(() => NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** A worker without an account, whose history already holds one command. */
+  async function signedOutWorker() {
+    const kept = browserSession();
+    const worker = await startWorker(kept, (harness) => {
+      vi.spyOn(harness.storage, "readPersisted").mockResolvedValue(
+        structuredClone(EMPTY_PERSISTED_STATE),
+      );
+      harness.api.loginError = new NetworkError("network");
+    });
+    await worker.send({ type: "diagnostics_state" });
+    await settle();
+    await worker.send({
+      type: "update_security_preferences",
+      killSwitchEnabled: true,
+      webRtcProtectionEnabled: false,
+    });
+    await settle();
+    expect(historyItems(kept).length).toBeGreaterThan(0);
+    return { kept, worker, before: structuredClone(historyItems(kept)) };
+  }
+
+  it("OK E1 A failed sign-in without an account stays in the technical history", async () => {
+    const { kept, worker, before } = await signedOutWorker();
+
+    expect(await worker.send(WEB_LOGIN)).toMatchObject({
+      ok: false,
+      commandError: "network_error",
+    });
+    await settle();
+
+    // No account was there before or after: what preceded the attempt is kept too.
+    expect(historyItems(kept)).toEqual(expect.arrayContaining(before));
+    expect(journal(kept)).toContainEqual(
+      expect.objectContaining({ event: "state", error: "network_error" }),
+    );
+    const { state } = await worker.send<DiagnosticResponse>({ type: "diagnostics_state" });
+    const { reportId } = await worker.send<DiagnosticResponse>({
+      type: "diagnostics_run",
+      workerId: state.workerId,
+      accountEpoch: state.accountEpoch,
+    });
+    const { report } = await worker.send<DiagnosticResponse>({
+      type: "diagnostics_report",
+      reportId,
+    });
+    expect(report?.events).toContainEqual(
+      expect.objectContaining({ event: "error", code: "network_error" }),
+    );
+  });
+
+  it("OK E1 A sign-in which succeeds after a failure still starts a new technical history", async () => {
+    const { kept, worker } = await signedOutWorker();
+    await worker.send(WEB_LOGIN);
+    await settle();
+    expect(JSON.stringify(historyItems(kept))).toContain('"network_error"');
+
+    worker.harness.api.loginError = null;
+    expect(await worker.send(WEB_LOGIN)).toMatchObject({
+      ok: true,
+      snapshot: { profile: PROFILE },
+    });
+    await settle();
+
+    // What a signed-out browser recorded never belongs to the account which signs in.
+    expect(JSON.stringify(historyItems(kept))).not.toContain('"network_error"');
+    expect(JSON.stringify(journal(kept))).not.toContain('"network_error"');
   });
 });

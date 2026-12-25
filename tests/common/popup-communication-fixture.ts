@@ -9,6 +9,8 @@ import { isLanguagePreference } from "../../src/core/shared/language";
 import { networkRouteKey } from "../../src/core/shared/network";
 import { normalizeSiteExclusion } from "../../src/core/shared/site-exclusions";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
+import { deviceDisplayNames } from "../../src/ui/popup/device-accessible-name";
+import { deviceDisplayName, deviceKindMessageKey } from "../../src/ui/popup/device-display";
 import { exclusionRefusal, exclusionRetry } from "../../src/ui/popup/exclusion-retry";
 import { PopupSnapshotOrder, popupSnapshot } from "../../src/ui/popup/snapshot";
 
@@ -92,13 +94,14 @@ export class FakeElement {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
-  dispatch(type: string): void {
-    for (const listener of this.listeners.get(type) ?? []) listener({ preventDefault() {} });
+  dispatch(type: string, detail?: number): void {
+    for (const listener of this.listeners.get(type) ?? [])
+      listener({ preventDefault() {}, detail });
   }
 
-  /** A disabled control ignores activation, as in a browser. */
-  click(): void {
-    if (!this.disabled) this.dispatch("click");
+  /** A disabled control ignores activation, as in a browser. `detail` counts the clicks. */
+  click(detail?: number): void {
+    if (!this.disabled) this.dispatch("click", detail);
   }
 }
 
@@ -132,6 +135,8 @@ const executable = popupFunctions([
   "subscriptionExpiry",
   "renderWebLogin",
   "renderError",
+  "abandonedNotice",
+  "exclusionTrouble",
   "renderLogoutOutcome",
   "renderSecurity",
   "renderAdBlocking",
@@ -150,7 +155,8 @@ const executable = popupFunctions([
   "errorMessage",
 ]);
 
-function popupFunctions(names: string[]) {
+/** The production declarations of the popup with these names, ready to run in a context. */
+export function popupFunctions(names: string[]) {
   const functionNames = new Set(names);
   const declarations = ast.statements
     .filter(ts.isFunctionDeclaration)
@@ -347,6 +353,34 @@ export function openAuditPopup() {
     Object.assign(p.subject, { shell, bootReveal: undefined, bootDeadline: undefined }),
   );
   return { ...p, shell };
+}
+
+const actionFunctions = popupFunctions([
+  "selectLocation",
+  "locationCommandFailure",
+  "deleteDevice",
+  "deviceFailure",
+  "displayDeviceName",
+]);
+/** The same popup, with the commands its lists of locations and devices send. */
+export function openActionPopup() {
+  const p = openAuditPopup();
+  const actions = {
+    deviceDisplayNames,
+    deviceDisplayName,
+    deviceKindMessageKey,
+    currentBrowserName: "Chrome",
+    deviceDeletions: new Set<string>(),
+    locationLabel: () => "location",
+    countryFlag: () => new FakeElement(),
+    confirmAction: vi.fn(async () => true),
+  };
+  runInNewContext(actionFunctions, Object.assign(p.subject, actions));
+  const commands = p.subject as unknown as {
+    selectLocation(id: string): void;
+    deleteDevice(id: string, key: string, remove: FakeElement): Promise<void>;
+  };
+  return { ...p, commands, confirmAction: actions.confirmAction };
 }
 
 const networkFunctions = popupFunctions(["refreshNetwork", "renderNetwork"]);

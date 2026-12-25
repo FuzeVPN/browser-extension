@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Endrer plassering …"
   },
+  "applyingChange": {
+    "message": "Utfører endringen …"
+  },
   "statusProtected": {
     "message": "Beskyttet i denne nettleseren"
   },
@@ -87,7 +90,7 @@
     "message": "Beskyttelse for denne nettleseren."
   },
   "location": {
-    "message": "Beliggenhet"
+    "message": "Plassering"
   },
   "change": {
     "message": "Endre"
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Denne handlingen er ikke lenger tilgjengelig. Prøv igjen."
   },
+  "commandInterrupted": {
+    "message": "En annen endring avbrøt denne handlingen. Prøv igjen."
+  },
+  "previousLocationKept": {
+    "message": "Plasseringen ble ikke endret. Den forrige plasseringen beholdes."
+  },
   "error_invalid_location": {
     "message": "Denne plasseringen er utilgjengelig. Velg en annen."
   },
@@ -255,7 +264,7 @@
     "message": "Nettverket er utilgjengelig. Sjekk Internett-tilkoblingen din."
   },
   "error_request_timeout": {
-    "message": "Tjenesten tok for lang tid å svare. Prøv igjen."
+    "message": "Tjenesten brukte for lang tid på å svare. Prøv igjen."
   },
   "error_invalid_response": {
     "message": "Tjenesten returnerte et uventet svar."
@@ -296,6 +305,9 @@
   "recoveryHelp": {
     "message": "Prøv på nytt for å gjenoppta beskyttelsen. Koble fra lar deg surfe uten FuzeVPN."
   },
+  "sessionRefusedHelp": {
+    "message": "Logg på kontoen din igjen for å gjenoppta beskyttelsen. Koble fra lar deg surfe uten FuzeVPN."
+  },
   "proxyConflictTitle": {
     "message": "En annen utvidelse styrer allerede nettleserens tilkobling"
   },
@@ -324,7 +336,7 @@
     "message": "Denne innstillingen kunne ikke leses eller endres. Åpne innstillingene på nytt for å prøve igjen."
   },
   "killSwitch": {
-    "message": "Droppbryter"
+    "message": "Kill switch"
   },
   "killSwitchHelp": {
     "message": "Blokkerer nye nettforespørsler hvis VPN-tilkoblingen faller. Ekskluderte nettsteder forblir tilgjengelige utenfor VPN."
@@ -360,7 +372,7 @@
     "message": "Bare denne nettleseren: eksisterende tilkoblinger og noe intern kommunikasjon i nettleseren eller andre utvidelser kan fortsette. En annen utvidelse eller policy kan erstatte proxyen før FuzeVPN reagerer. Deaktivering av utvidelsen fjerner beskyttelsen. Ingen systemomfattende blokkering."
   },
   "error_traffic_guard_failed": {
-    "message": "Nettleserblokken kunne ikke bekreftes. Beskyttelse er ikke garantert. Sjekk utvidelsestillatelsene."
+    "message": "Blokkeringen av nettlesing kunne ikke bekreftes. Beskyttelse er ikke garantert. Sjekk utvidelsestillatelsene."
   },
   "error_webrtc_control_unavailable": {
     "message": "WebRTC-begrensningen kunne ikke brukes. Sjekk innstillingene dine, andre utvidelser eller administratorpolicy."
@@ -510,7 +522,7 @@
     "message": "Bruker unntak …"
   },
   "siteExclusionsInterrupted": {
-    "message": "Endring avbrutt. Den midlertidige vakten forblir på plass."
+    "message": "Endring avbrutt. Den midlertidige blokkeringen forblir aktiv."
   },
   "siteExclusionsSaveError": {
     "message": "Kunne ikke fullføre endringen. Sjekk innstillingene og prøv igjen."
@@ -525,7 +537,7 @@
     "message": "Dette domenet er allerede på listen."
   },
   "siteExclusionsLimit": {
-    "message": "Grensen på 100 steder er nådd. Fjern et nettsted for å legge til et annet."
+    "message": "Grensen på 100 nettsteder er nådd. Fjern et nettsted for å legge til et annet."
   },
   "statusProtectedExceptions": {
     "message": "VPN aktiv · $1 unntak"
@@ -567,7 +579,13 @@
     "message": "Enhetsgrense utilgjengelig"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Serveren bekreftet ikke opprettelsen av den nye tilkoblingen. Automatisk gjentilkobling er satt på pause."
+    "message": "Serveren bekreftet ikke den nye tilkoblingen. Velg «Prøv på nytt» for å gjøre et nytt forsøk."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Serveren bekreftet ikke den nye tilkoblingen. FuzeVPN prøver igjen automatisk."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Den nåværende tilkoblingen din beskytter fortsatt denne nettleseren. Serveren har ennå ikke bekreftet fornyelsen av tilkoblingen."
   },
   "siteExclusionsPreferencesReset": {
     "message": "De lagrede nettstedunntakene dine ble tilbakestilt etter at de ikke kunne leses. Legg til nettstedene du vil ekskludere igjen."
@@ -627,7 +645,7 @@
     "message": "Kjør diagnostikk"
   },
   "diagnosticsClearHistory": {
-    "message": "Tøm lokalhistorie"
+    "message": "Tøm lokal historikk"
   },
   "diagnosticsPreparing": {
     "message": "Forbereder rapporten..."
@@ -651,7 +669,7 @@
     "message": "Feilrapport"
   },
   "diagnosticsSummary": {
-    "message": "Samlet på $1. FuzeVPN versjon $2."
+    "message": "Samlet inn $1. FuzeVPN-versjon $2."
   },
   "diagnosticsJson": {
     "message": "Se rapportinnholdet (JSON)"
@@ -672,7 +690,7 @@
     "message": "Firefox må tillate innsamling av tekniske data for å sende diagnostikk. Prøv igjen og gi denne tillatelsen."
   },
   "diagnosticsSendHelp": {
-    "message": "Sending er valgfritt. Når den er godkjent, kan den prøve på nytt i opptil 24 timer med en gyldig økt for samme konto. Du kan avbryte ytterligere forsøk. Avbestilling for sent garanterer ikke at serveren ikke allerede har mottatt rapporten."
+    "message": "Sending er valgfritt. Når den er godkjent, kan den prøve på nytt i opptil 24 timer med en gyldig økt for samme konto. Du kan avbryte ytterligere forsøk. Hvis du avbryter sent, kan serveren allerede ha mottatt rapporten."
   },
   "diagnosticsSend": {
     "message": "Send rapport"
@@ -696,7 +714,7 @@
     "message": "Den diagnostiske handlingen kunne ikke fullføres. VPN-en din er uendret."
   },
   "diagnosticsChecks": {
-    "message": "Sjekker"
+    "message": "Kontroller"
   },
   "diagnosticsCheckFallback": {
     "message": "Teknisk sjekk: $1"
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "Åpne about:addons → FuzeVPN → Tillatelser i Firefox og tillat tilgang til alle nettsteder. Prøv deretter igjen."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN trenger tilgang til alle nettsteder. Høyreklikk på ikonet i nettleserens verktøylinje, tillat tilgang til alle nettsteder, og prøv deretter igjen."
   },
   "cancelAction": {
     "message": "Avbryt"

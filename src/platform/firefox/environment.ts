@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { withReadDeadline } from "../../core/shared/read-deadline";
 import type { BrowserEnvironment } from "../contracts/environment";
 export type { BrowserEnvironment, BrowserName } from "../contracts/environment";
+
+const DETECTION_TIMEOUT_MS = 500;
 
 export async function detectBrowserEnvironment(
   source: unknown = typeof navigator === "undefined" ? undefined : navigator,
 ): Promise<BrowserEnvironment> {
   const environment: BrowserEnvironment = { browserName: "unknown" };
   try {
-    const info = await browser.runtime.getBrowserInfo();
+    const info = await withReadDeadline(DETECTION_TIMEOUT_MS, (wait) =>
+      wait(browser.runtime.getBrowserInfo()),
+    );
     if (isVersion(info.version)) return { ...environment, browserVersion: info.version };
   } catch {
-    /* Keep the server-compatible name even when the optional API is absent. */
+    /* Keep the server-compatible name even when the optional API is absent or silent. */
   }
   const userAgent =
     source !== null && typeof source === "object" && "userAgent" in source

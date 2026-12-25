@@ -409,3 +409,24 @@ it.each(["disconnect", "logout"] as const)(
     }
   },
 );
+
+it("OK DE2 a silent budget read does not hold the renewal alarm", async () => {
+  const h = liveHarness();
+  await h.controller.initialize();
+  await h.controller.startupConnectionSettled();
+  h.setNow(REFRESH_NOW);
+  const read = vi
+    .spyOn(h.storage, "readTransient")
+    .mockReturnValueOnce(new Promise<never>(() => {}));
+  vi.useFakeTimers();
+  try {
+    const done = vi.fn();
+    void h.controller.handleAlarm(ALARM_REFRESH).then(done, done);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(read).toHaveBeenCalled();
+    expect(done).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }
+});

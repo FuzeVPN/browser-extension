@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { PlatformProxyService, proxyConfig } from "../../../src/core/background/proxy-controller";
+import { SECONDARY_CALL_TIMEOUT_MS } from "../../../src/core/shared/config";
 import { proxySession } from "../../common/helpers";
 
 function chromeFixture() {
@@ -142,5 +143,40 @@ describe("cancel-only proxy endpoint history", () => {
     expect(
       await new PlatformProxyService().wasUsedProxyChallenge({ host: "bad.example", port: 443 }),
     ).toBe(false);
+  });
+
+  describe("while the session storage does not answer", () => {
+    const silent = () => new Promise<never>(() => undefined);
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("removes the proxy at once and still recognizes its endpoint", async () => {
+      const fixture = chromeFixture();
+      const session = proxySession();
+      fixture.seed(proxyConfig(session));
+      fixture.set.mockImplementation(silent);
+      const service = new PlatformProxyService();
+      await service.clear();
+      expect(fixture.settings.clear).toHaveBeenCalledOnce();
+      expect(await service.isConfiguredProxyChallenge(session)).toBe(false);
+      expect(await service.wasUsedProxyChallenge(session)).toBe(true);
+    });
+
+    it("refuses a new endpoint in the end, and only that one", async () => {
+      const fixture = chromeFixture();
+      fixture.set.mockImplementationOnce(silent);
+      const service = new PlatformProxyService();
+      const refusal = expect(service.apply(proxySession())).rejects.toThrow("native_read_timeout");
+      await vi.advanceTimersByTimeAsync(SECONDARY_CALL_TIMEOUT_MS);
+      await refusal;
+      expect(fixture.settings.set).not.toHaveBeenCalled();
+      const next = proxySession("next", "frankfurt-02");
+      await service.apply(next);
+      expect(await service.isActiveConfiguration(next)).toBe(true);
+    });
   });
 });

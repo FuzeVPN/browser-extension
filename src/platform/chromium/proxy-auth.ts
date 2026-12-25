@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import type { ProxySession } from "../../core/api/types";
+import { localExpiry, type ProxySession } from "../../core/api/types";
 import { PROXY_AUTH_RESTORE_TIMEOUT_MS, PROXY_EXPIRY_MARGIN_MS } from "../../core/shared/config";
 import { withReadDeadline, type WaitForRead } from "../../core/shared/read-deadline";
 import { protectedBrowserContexts, type ProxyChallenger } from "./proxy-controller";
@@ -310,7 +310,7 @@ export class ProxyAuthHandler {
   }
 
   private canSendCredentials(session: ProxySession): boolean {
-    const expires = Date.parse(session.expiresAt);
+    const expires = localExpiry(session);
     return (
       Number.isFinite(expires) &&
       expires > this.dependencies.now() + PROXY_EXPIRY_MARGIN_MS &&

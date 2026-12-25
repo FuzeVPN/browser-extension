@@ -21,6 +21,8 @@ export const MAX_REFRESH_ATTEMPTS = 3;
  * before making it.
  */
 export const EXPIRY_RECONNECT_DELAY_MS = 1_000;
+/** Two readings of the clocks may differ by this much without either having been changed. */
+export const CLOCK_TOLERANCE_MS = 1_000;
 /**
  * How long an unanswered proxy session creation suspends automatic retries. It must
  * cover the lifetime of a proxy session: once it has passed, a session which that
@@ -43,6 +45,23 @@ export const ACCOUNT_REFRESH_INTERVAL_MS = 60 * 60_000;
  * unchecked, and the guard is then closed first, as it is whenever anything is in doubt.
  */
 export const STARTUP_PREFLIGHT_TIMEOUT_MS = 1_000;
+
+/**
+ * How long the browser may take to say what its settings, rules and permissions are, outside
+ * a stop, before the last STARTUP_PREFLIGHT_TIMEOUT_MS. On a busy machine it takes seconds:
+ * giving up then would cut a valid session. A silence which lasts is a local fault.
+ */
+export const NATIVE_READ_PATIENCE_MS = 7_000;
+
+/** The same once a stop has met such a silence: a dozen reads must not each delay it by a second. */
+export const SILENT_READ_TIMEOUT_MS = 100;
+
+/**
+ * How long an alarm, a purge or a list kept for convenience is waited for. None of them may
+ * hold a stop which was asked for. Longer than a read, which decides something: on a busy
+ * machine these calls are late more often than lost.
+ */
+export const SECONDARY_CALL_TIMEOUT_MS = 3_000;
 
 /**
  * How long a connection must have lasted for a failure to start the retry delays over.

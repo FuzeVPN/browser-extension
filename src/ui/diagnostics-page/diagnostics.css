@@ -315,6 +315,7 @@ input:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 pre:focus-visible,
+p:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
@@ -798,9 +799,13 @@ pre {
 }
 
 @media (forced-colors: active) {
+  /* The logo keeps its own dark colour: it needs its own background, whatever the theme. */
   .brand-row img {
+    box-sizing: content-box;
+    padding: 4px;
     filter: none;
-    background: Canvas;
+    background: white;
+    forced-color-adjust: none;
   }
 
   .auto-check input {

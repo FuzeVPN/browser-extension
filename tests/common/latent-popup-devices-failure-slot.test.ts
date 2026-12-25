@@ -132,6 +132,7 @@ const executable = compilePopupFunctions([
   "deleteDevice",
   "deviceFailure",
   "renderDevices",
+  "abandonedNotice",
   "deviceElement",
   "displayDeviceName",
   "isolatedText",
@@ -153,7 +154,7 @@ const CURRENT: Device = {
 const LAPTOP: Device = { ...CURRENT, deviceId: "laptop", name: "Travel laptop" };
 const PHONE: Device = { ...CURRENT, deviceId: "phone", name: "Phone", kind: "vpn" };
 // A failed account request is published as an error, without touching the protection.
-const FAILED: Partial<AppSnapshot> = { status: "error", error: "network_error" };
+const FAILED: Partial<AppSnapshot> = { status: "disconnected", error: "network_error" };
 const FAILURE = "<error_network_error>";
 
 function state(revision: number, patch: Partial<AppSnapshot>): AppSnapshot {
@@ -886,3 +887,65 @@ it.each([
     );
   },
 );
+
+describe("a deletion confirmed while the connection is being renewed", () => {
+  const RENEWING: Partial<AppSnapshot> = { status: "refreshing" };
+
+  it("OK F4 the deletion of another device is sent during a renewal, and that of this one is not", async () => {
+    const { subject, deleteButton, pressDelete, sent, answer, shownFailure } = setup();
+    // The renewal starts while the question is on screen.
+    const confirmed = deferred<boolean>();
+    Object.assign(subject, { confirmAction: () => confirmed.promise });
+    deleteButton(LAPTOP).click();
+    subject.render(state(2, RENEWING), true);
+    confirmed.resolve(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toEqual([remove(LAPTOP)]);
+    await answer(remove(LAPTOP), { ok: true }, { devices: [CURRENT, PHONE] });
+    expect(shownFailure()).toBeNull();
+
+    // It can also be asked for during the renewal.
+    Object.assign(subject, { confirmAction: async () => true });
+    subject.render(state(4, { ...RENEWING, devices: [CURRENT, PHONE] }), true);
+    expect(deleteButton(PHONE).disabled).toBe(false);
+    expect(deleteButton(CURRENT).disabled).toBe(true);
+    await pressDelete(CURRENT);
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    ["this browser is being renewed", CURRENT, RENEWING],
+    ["the connection is changing", LAPTOP, { status: "connecting" }],
+    ["its device has another name", LAPTOP, { devices: [CURRENT, { ...LAPTOP, name: "New" }] }],
+  ] as const)("is refused with a message when %s", async (_case, device, patch) => {
+    const { subject, deleteButton, sent, shownFailure } = setup();
+    const confirmed = deferred<boolean>();
+    Object.assign(subject, { confirmAction: () => confirmed.promise });
+    deleteButton(device).click();
+    subject.render(state(2, patch as Partial<AppSnapshot>), true);
+    confirmed.resolve(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toEqual([]);
+    expect(shownFailure()).toBe("<commandInterrupted>");
+    subject.render(state(3, { devices: [CURRENT, LAPTOP] }), true);
+    expect(shownFailure()).toBe("<commandInterrupted>");
+    // Asking again answers it.
+    Object.assign(subject, { confirmAction: async () => true });
+    deleteButton(device).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toEqual([remove(device)]);
+    expect(shownFailure()).toBeNull();
+  });
+
+  it("is not commented on when the device has already left the list", async () => {
+    const { subject, deleteButton, sent, shownFailure } = setup();
+    const confirmed = deferred<boolean>();
+    Object.assign(subject, { confirmAction: () => confirmed.promise });
+    deleteButton(LAPTOP).click();
+    subject.render(state(2, { devices: [CURRENT, PHONE] }), true);
+    confirmed.resolve(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toEqual([]);
+    expect(shownFailure()).toBeNull();
+  });
+});

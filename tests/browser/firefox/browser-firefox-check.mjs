@@ -9,7 +9,6 @@ import { createServer as httpServer } from "node:http";
 import { createServer as httpsServer } from "node:https";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { homedir } from "node:os";
 import { connect as connectTcp } from "node:net";
 import { Builder, By, Key } from "selenium-webdriver";
 import sharp from "sharp";
@@ -38,6 +37,7 @@ import {
   assertInsideProject,
   fileHashes,
   inventorySha256,
+  nativeTool,
   projectRoot,
   runDirectory,
   scopedEnvironment,
@@ -356,9 +356,7 @@ function apiReply(path, method, payload = {}) {
   return [404, { error: "not_found" }];
 }
 async function certificate() {
-  const python =
-    process.env.PYTHON_EXECUTABLE ||
-    join(homedir(), ".cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe");
+  const python = nativeTool("PYTHON_EXECUTABLE");
   const generated = spawnSync(
     python,
     [
@@ -1410,11 +1408,29 @@ async function verifyDeviceRecovery(protectedUrl) {
     "Quota deletion has responsive HTML confirmation",
   );
   await click("#confirmationAcceptButton");
-  await waitFor(
-    snapshot,
+  const resumed = await waitFor(
+    async () => {
+      const state = await snapshot();
+      // Retain the last observed phase if the wait expires, without recording IDs.
+      report.quotaRecovery = {
+        status: state.status,
+        error: state.error,
+        protected: state.protected,
+        trafficBlocked: state.trafficBlocked,
+        deviceAssigned: !!state.currentDeviceId,
+        enrollments: received.deviceEnrollments.length - previousEnrollments,
+        sessionAttempts: received.sessionAttempts.length - previousAttempts,
+      };
+      return state;
+    },
     (value) => value.protected && value.error === null,
     "Freeing a slot resumes the pending device enrollment",
   );
+  assert.equal(deletionCount("quota-slot"), 1);
+  assert.equal(received.sessionAttempts.length, previousAttempts + 2);
+  assert(resumed.currentDeviceId);
+  assert.notEqual(resumed.currentDeviceId, received.sessionAttempts.at(-2).deviceId);
+  assert.equal(received.sessionAttempts.at(-1).deviceId, resumed.currentDeviceId);
   assert.equal(received.deviceEnrollments.length, previousEnrollments + 2);
   assert.equal(
     received.deviceEnrollments.at(-1).publicKeySha256,

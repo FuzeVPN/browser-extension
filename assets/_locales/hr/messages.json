@@ -71,6 +71,9 @@
   "statusChanging": {
     "message": "Promjena lokacije…"
   },
+  "applyingChange": {
+    "message": "Primjena promjene…"
+  },
   "statusProtected": {
     "message": "Zaštićeno u ovom pregledniku"
   },
@@ -239,6 +242,12 @@
   "error_not_found": {
     "message": "Ova radnja više nije dostupna. Pokušajte ponovno."
   },
+  "commandInterrupted": {
+    "message": "Druga je promjena prekinula ovu radnju. Pokušajte ponovno."
+  },
+  "previousLocationKept": {
+    "message": "Lokacija nije promijenjena. Zadržana je prethodna lokacija."
+  },
   "error_invalid_location": {
     "message": "Ova lokacija nije dostupna. Odaberite drugu."
   },
@@ -295,6 +304,9 @@
   },
   "recoveryHelp": {
     "message": "Pokušajte ponovno kako biste nastavili zaštitu. „Prekini vezu” omogućuje pregledavanje bez FuzeVPN-a."
+  },
+  "sessionRefusedHelp": {
+    "message": "Ponovno se prijavite na svoj račun kako biste nastavili zaštitu. „Prekini vezu” omogućuje pregledavanje bez FuzeVPN-a."
   },
   "proxyConflictTitle": {
     "message": "Drugo proširenje već upravlja vezom preglednika"
@@ -567,7 +579,13 @@
     "message": "Ograničenje uređaja nije dostupno"
   },
   "error_proxy_creation_uncertain": {
-    "message": "Poslužitelj nije potvrdio stvaranje nove veze. Automatsko ponovno povezivanje je pauzirano."
+    "message": "Poslužitelj nije potvrdio novu vezu. Odaberite „Pokušaj ponovno” za novi pokušaj."
+  },
+  "error_proxy_creation_uncertain_scheduled": {
+    "message": "Poslužitelj nije potvrdio novu vezu. FuzeVPN će automatski pokušati ponovno."
+  },
+  "error_proxy_creation_uncertain_active": {
+    "message": "Vaša trenutačna veza i dalje štiti ovaj preglednik. Poslužitelj nije potvrdio njezino obnavljanje."
   },
   "siteExclusionsPreferencesReset": {
     "message": "Vaše spremljene iznimke web-mjesta vraćene su na zadano jer ih nije bilo moguće pročitati. Ponovno dodajte web-mjesta koja želite izuzeti."
@@ -760,6 +778,9 @@
   },
   "error_host_permissions_required": {
     "message": "U Firefoxu otvorite about:addons → FuzeVPN → Dopuštenja i dopustite pristup svim web-mjestima, a zatim pokušajte ponovno."
+  },
+  "error_host_permissions_required_chromium": {
+    "message": "FuzeVPN-u je potreban pristup svim web-mjestima. Desnom tipkom miša kliknite njegovu ikonu na alatnoj traci preglednika i dopustite pristup svim web-mjestima, a zatim pokušajte ponovno."
   },
   "cancelAction": {
     "message": "Odustani"

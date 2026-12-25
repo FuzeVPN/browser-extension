@@ -56,6 +56,22 @@ describe("WebRTC protection stated by a diagnostic report", () => {
     expect(await inspectWebRtc()).toBe(status.webRtcProtected);
   });
 
+  it.each([
+    ["regular and private windows", "disable_non_proxied_udp", true],
+    ["regular windows only", "default_public_interface_only", false],
+  ])(
+    "agrees with the safety inspection when another extension confines %s",
+    async (_, value, confined) => {
+      const state = fixture(true);
+      state.regular.levelOfControl = "controlled_by_other_extensions";
+      state.private = { value, levelOfControl: "controlled_by_other_extensions" };
+
+      const status = await new PlatformNetworkSafetyService().inspect();
+      expect(status.webRtcProtected).toBe(confined);
+      expect(await inspectWebRtc()).toBe(status.webRtcProtected);
+    },
+  );
+
   it("agrees with the safety inspection when private windows are out of scope", async () => {
     const state = fixture(false);
     state.private = { value: "default", levelOfControl: "controlled_by_other_extensions" };
