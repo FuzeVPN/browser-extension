@@ -502,6 +502,30 @@ describe("persistent Chrome traffic guard", () => {
     }
   });
 
+  it("OK C7 Chromium rules let through a site which became a public suffix, and only that site", async () => {
+    const kept = { domain: "github.io", includeSubdomains: true };
+    const other = { domain: "example.com", includeSubdomains: false };
+    const decisions = () =>
+      ["https://github.io/", "https://www.github.io/", "https://example.com/"].map((url) =>
+        fake.decision(url),
+      );
+    safety.configureExclusions([kept, other]);
+    await safety.block(true);
+    expect(decisions()).toEqual(["allow", "allow", "allow"]);
+    expect(fake.decision("https://notgithub.io/")).toBe("block");
+
+    // A change of another site confines the browser to the sites which stay.
+    await safety.setExclusionGuard([kept]);
+    expect(decisions()).toEqual(["allow", "allow", "block"]);
+    await expect(safety.inspect()).resolves.toMatchObject({
+      filterActive: true,
+      blockingScope: "except_excluded",
+    });
+    await safety.setExclusionGuard(null);
+    await safety.allow();
+    await expect(safety.inspect()).resolves.toMatchObject({ blockingScope: "none" });
+  });
+
   it("supports normalized international domains without authorizing their neighbours", async () => {
     safety.configureExclusions([{ domain: "xn--bcher-kva.de", includeSubdomains: true }]);
     await safety.block(true);

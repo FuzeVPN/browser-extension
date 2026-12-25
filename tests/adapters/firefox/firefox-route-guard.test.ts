@@ -182,6 +182,25 @@ describe("Firefox actual request route guard", () => {
       ).resolves.toEqual({ cancel: true });
   });
 
+  it("OK C7 the Firefox route guard lets through a site which became a public suffix, and no other page", async () => {
+    const { guard, setState } = fixture();
+    const exclusions = [{ domain: "github.io", includeSubdomains: true }];
+    for (const mode of ["proxy", "block"] as const) {
+      setState({ mode, endpoint, exclusions, isCurrent: current });
+      for (const url of ["https://github.io/", "https://www.github.io/"])
+        for (const resolved of [false, true])
+          await expect(
+            guard.decide(request({ url, proxyInfo: { type: "direct" } }), resolved),
+          ).resolves.toEqual({});
+      await expect(guard.decide(request({ proxyInfo: { type: "direct" } }), true)).resolves.toEqual(
+        { cancel: true },
+      );
+    }
+    // Its presence in the list does not cancel the pages which go through the VPN.
+    setState({ mode: "proxy", endpoint, exclusions, isCurrent: current });
+    await expect(guard.decide(request({ proxyInfo }), true)).resolves.toEqual({});
+  });
+
   it("fails closed on invalid exclusion data instead of using it as an exception", async () => {
     const { guard } = fixture({
       mode: "block",

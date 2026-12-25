@@ -30,6 +30,11 @@ export class ProxyControlError extends Error {
 export interface ProxyService {
   getControlLevel(): Promise<ProxyControlLevel>;
   assertControllable(): Promise<void>;
+  /**
+   * Whether the setting is ours, or the normal one of the browser. The control level does not
+   * tell an extension of lower priority whose proxy serves the pages meanwhile.
+   */
+  isFree(): Promise<boolean>;
   /** Keep a verified HTTPS route while the traffic guard is waiting for a session. */
   ensureBlockingConfiguration(): Promise<void>;
   /** Effective owned HTTPS route, exact bypass policy, and no direct fallback. */

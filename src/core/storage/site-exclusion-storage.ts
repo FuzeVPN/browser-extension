@@ -125,10 +125,11 @@ export class ExtensionSiteExclusionStorage implements SiteExclusionStorage {
 }
 
 /**
- * A site accepted by an earlier version may since have become a public suffix, a local
- * name or a reserved destination. It alone is left out, and goes through the VPN again:
- * such a list is not a corrupt one. An interrupted change is left as it is, since what it
- * restores must stay recognizable as the list of the account which saved it.
+ * A site accepted by an earlier version may since have become a local name or a reserved
+ * destination. It alone is left out, and goes through the VPN again: such a list is not a
+ * corrupt one. One which became a public suffix is kept as the user chose it. An
+ * interrupted change is left as it is, since what it restores must stay recognizable as
+ * the list of the account which saved it.
  */
 function withoutRefusedDestinations(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;

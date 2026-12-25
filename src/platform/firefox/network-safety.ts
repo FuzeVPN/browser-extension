@@ -5,7 +5,7 @@ import { NativeTimeoutError, nativeRead, unlessSilent } from "../../core/shared/
 import type { SecurityStatus } from "../../core/shared/security";
 import {
   MAX_SITE_EXCLUSIONS,
-  normalizeSiteExclusion,
+  normalizeSavedExclusion,
   type SiteExclusion,
 } from "../../core/shared/site-exclusions";
 
@@ -168,7 +168,7 @@ function copyExclusions(entries: SiteExclusion[]): SiteExclusion[] {
     }
     const seen = new Set<string>();
     for (const entry of entries) {
-      const normalized = normalizeSiteExclusion(entry.domain, entry.includeSubdomains);
+      const normalized = normalizeSavedExclusion(entry.domain, entry.includeSubdomains);
       if (normalized.domain !== entry.domain || seen.has(entry.domain)) {
         throw new SafetyError("traffic_guard_failed");
       }

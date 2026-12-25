@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Déconnecter"
   },
+  "disconnectSlow": {
+    "message": "Le navigateur tarde à répondre. La déconnexion continue. Si rien ne change, redémarrez le navigateur."
+  },
   "subscription": {
     "message": "Abonnement"
   },
@@ -312,7 +315,7 @@
     "message": "Une autre extension gère déjà la connexion du navigateur"
   },
   "proxyConflictHelp": {
-    "message": "Votre navigateur ne laisse qu’une seule extension gérer sa connexion, et une autre l’utilise en ce moment. Désactivez ou supprimez cette extension VPN ou proxy depuis les extensions du navigateur, puis sélectionnez « $1 » : FuzeVPN reprendra aussitôt votre protection."
+    "message": "Votre navigateur ne laisse qu’une seule extension gérer sa connexion, et une autre l’utilise en ce moment. Désactivez ou supprimez cette extension VPN ou proxy depuis les extensions du navigateur : FuzeVPN reprendra seul votre protection. Pour garder l’autre extension, sélectionnez « $1 »."
   },
   "proxyConflictWhy": {
     "message": "Pourquoi je vois ça maintenant ?"
@@ -522,7 +525,7 @@
     "message": "Application des exceptions…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Modification interrompue. Le blocage temporaire reste actif."
+    "message": "Modification interrompue. Réessayez."
   },
   "siteExclusionsSaveError": {
     "message": "Impossible de terminer la modification. Vérifiez les réglages et réessayez."

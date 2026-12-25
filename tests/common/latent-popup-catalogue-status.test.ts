@@ -218,6 +218,7 @@ function setup(catalogue: Partial<AppSnapshot> = {}) {
       subject.refreshNetwork();
       await answer("refresh_network", { ok: true });
     },
+    readOutOnly: () => elements.locationLoadStatus!.classList.contains("sr-only"),
     loadStatus: () => ({
       spinner: elements.refreshLocationsButton!.classList.contains("refreshing"),
       text: elements.locationLoadStatus!.classList.contains("hidden")
@@ -250,6 +251,19 @@ describe("the load status of the location dialog", () => {
     expect(loadStatus()).toEqual(FAILURE);
     await poll();
     expect(loadStatus()).toEqual(FAILURE);
+  });
+
+  it("only reads a refresh out where showing it would move the locations", async () => {
+    const moves = ({ pressRefresh, readOutOnly }: ReturnType<typeof setup>) => {
+      pressRefresh();
+      return !readOutOnly();
+    };
+    const listed = setup();
+    expect(moves(listed)).toBe(false);
+    expect(listed.loadStatus()).toEqual(LOADING);
+    await listed.answer("refresh_locations", refused, FAILED);
+    expect(listed.readOutOnly()).toBe(false);
+    expect(moves(setup({ locations: [], locationsStatus: "idle" }))).toBe(true);
   });
 
   it("shows only loading while a retry of a failed refresh is in flight", () => {

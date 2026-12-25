@@ -209,6 +209,11 @@ function sanitize(value: unknown): SecurityState {
     value.connectedSince > 0
       ? { connectedSince: value.connectedSince }
       : {}),
+    ...(typeof value.heldSince === "number" &&
+    Number.isSafeInteger(value.heldSince) &&
+    value.heldSince > 0
+      ? { heldSince: value.heldSince }
+      : {}),
     ...(typeof value.withdrawnExclusions === "number" &&
     Number.isSafeInteger(value.withdrawnExclusions) &&
     value.withdrawnExclusions > 0

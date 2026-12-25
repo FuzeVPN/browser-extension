@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Bağlantıyı kes"
   },
+  "disconnectSlow": {
+    "message": "Tarayıcı geç yanıt veriyor. Bağlantı kesme işlemi devam ediyor. Hiçbir şey değişmezse tarayıcıyı yeniden başlatın."
+  },
   "subscription": {
     "message": "Abonelik"
   },
@@ -303,16 +306,16 @@
     "message": "Koruma kullanılamıyor — tarama engellenmedi"
   },
   "recoveryHelp": {
-    "message": "Korumayı sürdürmeyi yeniden deneyin. Bağlantıyı Kes, FuzeVPN olmadan göz atmanıza olanak tanır."
+    "message": "Korumayı yeniden başlatmak için tekrar deneyin. “Bağlantıyı kes”, FuzeVPN olmadan göz atmanıza olanak tanır."
   },
   "sessionRefusedHelp": {
-    "message": "Korumayı sürdürmek için hesabınızda tekrar oturum açın. “Bağlantıyı kes”, FuzeVPN olmadan göz atmanıza olanak tanır."
+    "message": "Korumayı yeniden başlatmak için hesabınızda tekrar oturum açın. “Bağlantıyı kes”, FuzeVPN olmadan göz atmanıza olanak tanır."
   },
   "proxyConflictTitle": {
     "message": "Tarayıcının bağlantısını zaten başka bir uzantı yönetiyor"
   },
   "proxyConflictHelp": {
-    "message": "Tarayıcınız bağlantısını yalnızca bir uzantının yönetmesine izin verir ve şu anda başka bir uzantı onu kullanıyor. O VPN veya proxy uzantısını tarayıcının uzantılar bölümünden kapatın veya kaldırın, ardından “$1” seçeneğini belirleyin: FuzeVPN korumanızı hemen sürdürür."
+    "message": "Tarayıcınız bağlantısını yalnızca bir uzantının yönetmesine izin verir ve şu anda başka bir uzantı onu kullanıyor. O VPN veya proxy uzantısını tarayıcının uzantılar bölümünden kapatın veya kaldırın: FuzeVPN korumanızı otomatik olarak yeniden başlatır. Diğer uzantıyı kullanmaya devam etmek için “$1” seçeneğini belirleyin."
   },
   "proxyConflictWhy": {
     "message": "Bunu neden şimdi görüyorum?"
@@ -336,7 +339,7 @@
     "message": "Bu ayar okunamadı veya değiştirilemedi. Yeniden denemek için ayarları tekrar açın."
   },
   "killSwitch": {
-    "message": "Kapatma anahtarı"
+    "message": "Acil engelleme"
   },
   "killSwitchHelp": {
     "message": "VPN bağlantısı kesilirse yeni web isteklerini engeller. Hariç tutulan siteler VPN dışında erişilebilir durumda kalır."
@@ -522,7 +525,7 @@
     "message": "İstisnalar uygulanıyor…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Değişim kesintiye uğradı. Geçici koruma yerinde kalır."
+    "message": "Değişiklik kesintiye uğradı. Tekrar deneyin."
   },
   "siteExclusionsSaveError": {
     "message": "Değişiklik tamamlanamadı. Ayarlarınızı kontrol edip tekrar deneyin."

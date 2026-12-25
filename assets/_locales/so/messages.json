@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Ka goo"
   },
+  "disconnectSlow": {
+    "message": "Biraawsarku si gaabis ah ayuu u jawaabayaa. Ka goyntu weli way socotaa. Haddii aan waxba isbeddelin, xidh biraawsarka oo mar kale fur."
+  },
   "subscription": {
     "message": "Is-diiwaangelinta"
   },
@@ -312,7 +315,7 @@
     "message": "Kordhin kale ayaa hore u maamusha xiriirka biraawsarka"
   },
   "proxyConflictHelp": {
-    "message": "Biraawsarkaagu wuxuu u oggolaadaa hal kordhin oo keliya inuu maamulo xiriirkiisa, haddana mid kale ayaa isticmaalaya. Dami ama ka saar kordhintaas VPN ama proxy-ga ah kordhinnada biraawsarka, kadibna dooro “$1”: FuzeVPN isla markiiba wuxuu sii wadi doonaa ilaalintaada."
+    "message": "Biraawsarkaagu wuxuu u oggolaadaa hal kordhin oo keliya inay maamusho xiriirkiisa, waxaana hadda isticmaalaysa mid kale. Dami ama ka saar kordhintaas VPN ama proxy-ga ah kordhinnada biraawsarka: FuzeVPN si toos ah ayuu dib ugu bilaabi doonaa ilaalintaada. Si aad u haysato kordhinta kale, dooro “$1”."
   },
   "proxyConflictWhy": {
     "message": "Maxaan hadda tan u arkayaa?"
@@ -522,7 +525,7 @@
     "message": "Ka-reebisyada waa la dabaqayaa…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Isbeddelka waa la hakiyay. Ilaalinta ku meel gaadhka ah way sii jirtaa."
+    "message": "Isbeddelka waa la hakiyay. Isku day mar kale."
   },
   "siteExclusionsSaveError": {
     "message": "Isbeddelka lama dhammaystiri karin. Hubi dejintaada oo isku day mar kale."

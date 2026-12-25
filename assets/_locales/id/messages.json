@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Putuskan sambungan"
   },
+  "disconnectSlow": {
+    "message": "Peramban lambat merespons. Pemutusan sambungan masih berlangsung. Jika tidak ada perubahan, mulai ulang peramban."
+  },
   "subscription": {
     "message": "Langganan"
   },
@@ -312,7 +315,7 @@
     "message": "Ekstensi lain sudah mengelola koneksi peramban"
   },
   "proxyConflictHelp": {
-    "message": "Peramban Anda hanya mengizinkan satu ekstensi mengelola koneksinya, dan saat ini ekstensi lain sedang menggunakannya. Nonaktifkan atau hapus ekstensi VPN atau proksi tersebut dari daftar ekstensi peramban, lalu pilih “$1”: FuzeVPN akan segera melanjutkan perlindungan Anda."
+    "message": "Peramban Anda hanya mengizinkan satu ekstensi mengelola koneksinya, dan saat ini ekstensi lain sedang menggunakannya. Nonaktifkan atau hapus ekstensi VPN atau proksi tersebut dari daftar ekstensi peramban: FuzeVPN akan memulihkan perlindungan Anda secara otomatis. Untuk mempertahankan ekstensi lain itu, pilih “$1”."
   },
   "proxyConflictWhy": {
     "message": "Mengapa saya melihat ini sekarang?"
@@ -522,7 +525,7 @@
     "message": "Menerapkan pengecualian…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Perubahan terhenti. Pemblokiran sementara tetap aktif."
+    "message": "Perubahan terhenti. Coba lagi."
   },
   "siteExclusionsSaveError": {
     "message": "Tidak dapat menyelesaikan perubahan. Periksa pengaturan Anda dan coba lagi."

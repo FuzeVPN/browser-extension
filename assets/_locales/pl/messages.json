@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Rozłącz"
   },
+  "disconnectSlow": {
+    "message": "Przeglądarka odpowiada z opóźnieniem. Rozłączanie nadal trwa. Jeśli nic się nie zmieni, uruchom przeglądarkę ponownie."
+  },
   "subscription": {
     "message": "Subskrypcja"
   },
@@ -294,7 +297,7 @@
     "message": "FuzeVPN — Przeglądanie zablokowane"
   },
   "statusBlockedRetry": {
-    "message": "Przeglądanie wstrzymane — łączenie ponowne"
+    "message": "Przeglądanie wstrzymane — ponowne łączenie"
   },
   "statusBlockedAction": {
     "message": "Przeglądanie wstrzymane — sprawdź połączenie"
@@ -312,7 +315,7 @@
     "message": "Inne rozszerzenie już zarządza połączeniem przeglądarki"
   },
   "proxyConflictHelp": {
-    "message": "Twoja przeglądarka pozwala zarządzać swoim połączeniem tylko jednemu rozszerzeniu, a w tej chwili korzysta z niego inne. Wyłącz lub usuń to rozszerzenie VPN lub proxy w rozszerzeniach przeglądarki, a następnie wybierz „$1”: FuzeVPN od razu wznowi Twoją ochronę."
+    "message": "Twoja przeglądarka pozwala zarządzać swoim połączeniem tylko jednemu rozszerzeniu, a w tej chwili korzysta z niego inne. Wyłącz lub usuń to rozszerzenie VPN lub proxy w rozszerzeniach przeglądarki: FuzeVPN automatycznie wznowi Twoją ochronę. Aby zachować drugie rozszerzenie, wybierz „$1”."
   },
   "proxyConflictWhy": {
     "message": "Dlaczego widzę to teraz?"
@@ -522,7 +525,7 @@
     "message": "Stosowanie wyjątków…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Zmiana przerwana. Tymczasowa ochrona pozostaje aktywna."
+    "message": "Zmiana przerwana. Spróbuj ponownie."
   },
   "siteExclusionsSaveError": {
     "message": "Nie udało się zakończyć zmiany. Sprawdź ustawienia i spróbuj ponownie."

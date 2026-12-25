@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Koble fra"
   },
+  "disconnectSlow": {
+    "message": "Nettleseren bruker lang tid på å svare. Frakoblingen pågår fortsatt. Start nettleseren på nytt hvis ingenting endrer seg."
+  },
   "subscription": {
     "message": "Abonnement"
   },
@@ -312,7 +315,7 @@
     "message": "En annen utvidelse styrer allerede nettleserens tilkobling"
   },
   "proxyConflictHelp": {
-    "message": "Nettleseren din lar bare én utvidelse styre tilkoblingen, og en annen bruker den akkurat nå. Slå av eller fjern den VPN- eller proxy-utvidelsen under nettleserens utvidelser, og velg deretter «$1»: FuzeVPN gjenopptar beskyttelsen din med en gang."
+    "message": "Nettleseren din lar bare én utvidelse styre tilkoblingen, og en annen bruker den akkurat nå. Slå av eller fjern den VPN- eller proxy-utvidelsen under nettleserens utvidelser: FuzeVPN gjenopptar beskyttelsen din automatisk. Velg «$1» hvis du vil beholde den andre utvidelsen."
   },
   "proxyConflictWhy": {
     "message": "Hvorfor ser jeg dette nå?"
@@ -522,7 +525,7 @@
     "message": "Bruker unntak …"
   },
   "siteExclusionsInterrupted": {
-    "message": "Endring avbrutt. Den midlertidige blokkeringen forblir aktiv."
+    "message": "Endring avbrutt. Prøv igjen."
   },
   "siteExclusionsSaveError": {
     "message": "Kunne ikke fullføre endringen. Sjekk innstillingene og prøv igjen."

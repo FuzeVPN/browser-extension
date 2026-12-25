@@ -434,6 +434,8 @@ export class FakeProxy implements ProxyService {
   applyCalls = 0;
   applyWait: Promise<void> | null = null;
   rejectApply = false;
+  /** Another extension of lower priority serves the pages while no route of ours is set. */
+  foreignProxy = false;
 
   async getControlLevel(): Promise<ProxyControlLevel> {
     return this.level;
@@ -445,6 +447,13 @@ export class FakeProxy implements ProxyService {
       this.level !== "controlled_by_this_extension"
     )
       throw new ProxyControlError(this.level);
+  }
+
+  async isFree(): Promise<boolean> {
+    return (
+      this.level === "controlled_by_this_extension" ||
+      (this.level === "controllable_by_this_extension" && !this.foreignProxy)
+    );
   }
 
   async ensureBlockingConfiguration(): Promise<void> {

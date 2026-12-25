@@ -49,8 +49,6 @@ jobs:
           retention-days: 14
       - name: Verify the native suite inputs without launching browsers
         run: node scripts/validate-browser.mjs --verify-only
-      - name: Audit development dependencies
-        run: npm run audit:dependencies
       - name: Package all targets and sources
         run: npm run package
       - name: Reconstruct from the source archive
@@ -64,3 +62,20 @@ jobs:
             releases/*.sha256
           if-no-files-found: error
           retention-days: 14
+  # An advisory published overnight says nothing about the change: it fails this job alone
+  # and leaves the packages available. The audit reads the lockfile and installs nothing.
+  dependencies:
+    name: Audit development dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.16.0"
+      - name: Audit development dependencies
+        run: npm run audit:dependencies

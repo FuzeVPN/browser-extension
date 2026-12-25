@@ -76,6 +76,15 @@ function accountContext(snapshot: AppSnapshot): string {
 function isCurrentView(message: ExtensionRequest): boolean {
   return message.accountContext === accountContext(controller.getSnapshot());
 }
+
+/**
+ * The account which this sign-out closes has ended by itself, refused by the server for
+ * instance. There is no other to close by mistake, and what protects it is still to be
+ * released: the user has asked for that as well.
+ */
+function closesEndedAccount(message: ExtensionRequest): boolean {
+  return message.type === "logout" && !cancelLoginPreparation && controller.isSignedOut();
+}
 /** Moves whenever something a route decision rests on has changed. */
 let routingRevision = 0;
 /** What the last published state means for routing: its changes move the revision. */
@@ -393,6 +402,9 @@ new ProxyAuthHandler({
       throw error;
     }
   },
+  onRequest: () => {
+    if (controller.noteRequest()) noteWorkerActivity();
+  },
   now: Date.now,
   restoreTimeoutMs: PROXY_AUTH_RESTORE_TIMEOUT_MS,
 }).register();
@@ -422,7 +434,11 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
     return true;
   }
   if (!isExtensionRequest(message)) return false;
-  if (requiresAccountContext(message.type) && !isCurrentView(message)) {
+  if (
+    requiresAccountContext(message.type) &&
+    !isCurrentView(message) &&
+    !closesEndedAccount(message)
+  ) {
     // Reject before a stale logout can clear the new owner's histories, or a stale
     // location command can cancel an operation. The popup alone knows whether the
     // command still stands: nothing of it is started here.
@@ -434,9 +450,19 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
       } satisfies ExtensionResponse);
     // A restart may first hear from an older popup. Resolve the new worker's
     // selected location before returning the view which the command is sent again from.
-    void restoreForPopup().then(reject, reject);
+    // Preferences which cannot be read do not keep an ended account from being closed.
+    const settle = () => (closesEndedAccount(message) ? carryOut(message, sendResponse) : reject());
+    void restoreForPopup().then(settle, settle);
     return true;
   }
+  carryOut(message, sendResponse);
+  return true;
+});
+
+function carryOut(
+  message: ExtensionRequest,
+  sendResponse: (response: ExtensionResponse) => void,
+): void {
   if (message.type === "logout") diagnostics.syncAccount(true);
   const recordConnection = connectionJournal.capture();
   const finishTrace = beginConnectionCommand(message, recordConnection);
@@ -459,8 +485,7 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
         snapshot: localizedSnapshot(),
       } satisfies ExtensionResponse);
     });
-  return true;
-});
+}
 
 extensionApi.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === DIAGNOSTIC_HISTORY_ALARM) {
@@ -1284,7 +1309,15 @@ function updateAction(snapshot: AppSnapshot): void {
   const visual = statusVisual(snapshot.status);
   showIcon(visual.icon);
   void clearBadge();
-  showTitle(language.message(visual.titleKey));
+  // Without the kill switch, pages open unprotected until the connection is back, whether it
+  // failed, waits for its turn or needs a new sign-in. A change of location which failed is
+  // an error too, over the protection which it left in place.
+  const exposed =
+    ["error", "disconnected", "logged_out"].includes(snapshot.status) &&
+    snapshot.protectionRequested &&
+    !snapshot.protected &&
+    snapshot.blockingScope === "none";
+  showTitle(language.message(exposed ? "statusProtectionUnavailable" : visual.titleKey));
 }
 
 async function updateActionIcon(name: string, current: () => boolean): Promise<boolean> {

@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "斷開連接"
   },
+  "disconnectSlow": {
+    "message": "瀏覽器回應緩慢。仍在斷開連接。如果沒有變化，請重新啟動瀏覽器。"
+  },
   "subscription": {
     "message": "訂閱"
   },
@@ -312,7 +315,7 @@
     "message": "另一個擴充功能已在管理瀏覽器的連線"
   },
   "proxyConflictHelp": {
-    "message": "您的瀏覽器只允許一個擴充功能管理其連線，而目前另一個擴充功能正在使用它。請在瀏覽器的擴充功能中停用或移除該 VPN 或代理伺服器擴充功能，然後選取「$1」：FuzeVPN 會立即恢復對您的保護。"
+    "message": "您的瀏覽器只允許一個擴充功能管理其連線，而目前另一個擴充功能正在使用它。請在瀏覽器的擴充功能中停用或移除該 VPN 或代理伺服器擴充功能，FuzeVPN 會自動恢復對您的保護。如要保留另一個擴充功能，請選取「$1」。"
   },
   "proxyConflictWhy": {
     "message": "為什麼我現在會看到這則訊息？"
@@ -522,7 +525,7 @@
     "message": "正在套用例外..."
   },
   "siteExclusionsInterrupted": {
-    "message": "變更已中斷。臨時阻止仍然有效。"
+    "message": "變更已中斷。再試一次。"
   },
   "siteExclusionsSaveError": {
     "message": "無法完成更改。檢查您的設定並重試。"

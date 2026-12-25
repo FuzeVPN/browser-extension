@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Ge ìsopọ̀"
   },
+  "disconnectSlow": {
+    "message": "Aṣàwákiri ń pẹ́ kó tó dáhùn. Gígé ìsopọ̀ ṣì ń lọ lọ́wọ́. Bí ohunkóhun kò bá yí padà, pa aṣàwákiri dé kí o sì tún un ṣí."
+  },
   "subscription": {
     "message": "Àsansílẹ̀"
   },
@@ -312,7 +315,7 @@
     "message": "Àfikún mìíràn ti ń ṣàkóso ìsopọ̀ aṣàwákiri tẹ́lẹ̀"
   },
   "proxyConflictHelp": {
-    "message": "Aṣàwákiri rẹ ń jẹ́ kí àfikún kan ṣoṣo ṣàkóso ìsopọ̀ rẹ̀, àfikún mìíràn sì ń lò ó báyìí. Pa àfikún VPN tàbí proxy yẹn tàbí yọ ọ́ kúrò nínú àwọn àfikún aṣàwákiri, lẹ́yìn náà yan “$1”: FuzeVPN yóò tẹ̀síwájú ààbò rẹ lẹ́sẹ̀kẹsẹ̀."
+    "message": "Aṣàwákiri rẹ ń jẹ́ kí àfikún kan ṣoṣo ṣàkóso ìsopọ̀ rẹ̀, àfikún mìíràn sì ń lò ó báyìí. Pa àfikún VPN tàbí proxy yẹn tàbí yọ ọ́ kúrò nínú àwọn àfikún aṣàwákiri: FuzeVPN yóò tẹ̀síwájú ààbò rẹ láìfọwọ́yí. Láti máa lo àfikún kejì yẹn, yan “$1”."
   },
   "proxyConflictWhy": {
     "message": "Kí ló dé tí mo fi ń rí èyí báyìí?"
@@ -522,7 +525,7 @@
     "message": "Ń lo àwọn ìyàsọ́tọ̀…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Àyípadà dáwọ́ dúró. Ààbò onígbà díẹ̀ ṣì wà níbẹ̀."
+    "message": "Àyípadà dáwọ́ dúró. Tún gbìyànjú."
   },
   "siteExclusionsSaveError": {
     "message": "A kò lè parí àyípadà náà. Ṣàyẹ̀wò ètò rẹ kí o sì tún gbìyànjú."

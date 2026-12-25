@@ -1,4 +1,4 @@
-# Building and validating FuzeVPN 1.1.13
+# Building and validating FuzeVPN 1.1.14
 
 These instructions are the English reconstruction guide for the source archive. Run every command from the extracted repository root.
 
@@ -89,7 +89,9 @@ node scripts/validate-browser.mjs chrome web-auth-integration
 
 `PLAYWRIGHT_MODULE_PATH`, `CHROMIUM_EXECUTABLE`, `EDGE_EXECUTABLE`, `FIREFOX_EXECUTABLE`, `GECKODRIVER_EXECUTABLE` and `PYTHON_EXECUTABLE` select existing tools. `PYTHON_EXECUTABLE` has no default, and `PLAYWRIGHT_MODULE_PATH` is required unless Playwright is installed in the project. A missing tool stops the run with the variable to set. Firefox qualification requires Windows, Firefox 160.0.1 and geckodriver 0.37.1 installed in advance. Firefox 140 remains the extension's minimum supported desktop version. See [docs/TESTING.md](docs/TESTING.md) for all prerequisites. Temporary profiles and caches are confined to this repository. Never supply a personal browser profile.
 
-Before launching each browser the runner reconstructs its distribution in memory and rejects any mismatch. `node scripts/validate-browser.mjs --verify-only` performs these checks on all targets without requiring the native toolchain. The standard CI workflow runs these checks and produces candidate packages.
+Before launching each browser the runner reconstructs its distribution in memory and rejects any mismatch. `node scripts/validate-browser.mjs --verify-only` performs these checks on all targets without requiring the native toolchain. The standard CI workflow runs these checks and produces candidate packages. It audits the development dependencies in a separate job, whose failure does not prevent the packages.
+
+The `native.yml` workflow installs the exact toolchain and runs the native suites on demand and every Monday. Python, its packages, Firefox and geckodriver are checked against SHA-256 values written in the file: change them there with any pin. Playwright and its Chromium are pinned by version only. Its result is an early warning, never a qualification.
 
 Before publication, review the [stability register](scripts/stability.json) and
 the full unit report. Check that `run.json` shows `success: true`, that the
@@ -120,11 +122,11 @@ npm run package
 Outputs under ignored `releases/`:
 
 ```text
-fuzevpn-chrome-v1.1.13.zip
-fuzevpn-edge-v1.1.13.zip
-fuzevpn-edge-v1.1.13-store.zip
-fuzevpn-firefox-v1.1.13.zip
-fuzevpn-extensions-v1.1.13-sources.zip
+fuzevpn-chrome-v1.1.14.zip
+fuzevpn-edge-v1.1.14.zip
+fuzevpn-edge-v1.1.14-store.zip
+fuzevpn-firefox-v1.1.14.zip
+fuzevpn-extensions-v1.1.14-sources.zip
 ```
 
 This command creates all five archives. The Edge store ZIP omits the manifest `key`

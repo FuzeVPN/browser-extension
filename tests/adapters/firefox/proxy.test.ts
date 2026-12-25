@@ -55,6 +55,24 @@ describe("Firefox proxy", () => {
     },
   );
 
+  it.each([
+    [true, "controllable_by_this_extension", { proxyType: "system" }],
+    [true, "controllable_by_this_extension", { proxyType: "none" }],
+    [true, "controllable_by_this_extension", { proxyType: "autoDetect" }],
+    [true, "controlled_by_this_extension", proxyConfig(proxySession())],
+    // The control level says the same of an extension of lower priority which is in service.
+    [false, "controllable_by_this_extension", { proxyType: "manual" }],
+    [false, "controllable_by_this_extension", { proxyType: "autoConfig" }],
+    [false, "controllable_by_this_extension", {}],
+    [false, "controlled_by_other_extensions", { proxyType: "none" }],
+    [false, "not_controllable", { proxyType: "system" }],
+  ])("says whether the setting is free (%s: %s, %j)", async (free, levelOfControl, value) => {
+    vi.stubGlobal("browser", {
+      proxy: { settings: { get: async () => ({ levelOfControl, value }) } },
+    });
+    await expect(new PlatformProxyService().isFree()).resolves.toBe(free);
+  });
+
   it("does not provide credentials after another extension takes control", async () => {
     let checks = 0;
     const handler = new ProxyAuthHandler({

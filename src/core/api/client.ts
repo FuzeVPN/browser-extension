@@ -33,6 +33,8 @@ export class ApiError extends Error {
     readonly code: string,
     readonly status: number,
     readonly retryAfterSeconds?: number,
+    /** When the server refused, on its own clock. Absent when nothing reliable says so. */
+    readonly serverTime?: number,
   ) {
     super(code);
     this.name = "ApiError";
@@ -361,6 +363,7 @@ export class ApiClient implements ApiService, SessionRenewalService {
           payload?.error ?? "server_error",
           response.status,
           retryAfterSeconds(response.headers.get("Retry-After"), payload?.retryAfterSeconds),
+          refusedAt(response),
         );
       }
       // Keep the deadline and error handling active while consuming the body.
@@ -431,6 +434,14 @@ function retryAfterSeconds(
   // A valid header, including zero, takes precedence. Invalid/unrepresentable
   // values fall back to JSON; do not silently shorten a valid server deadline.
   return validRetryDelay(requested, now) ?? validRetryDelay(fallback, now);
+}
+
+/** An answer with an Age was kept by a cache: its date is not the one of this refusal. */
+function refusedAt(response: Response): number | undefined {
+  const date = response.headers.get("Date")?.trim();
+  if (!date || response.status < 400 || response.status >= 500 || response.headers.has("Age"))
+    return undefined;
+  return httpDate(date, Date.now());
 }
 
 function validRetryDelay(value: number | undefined, now: number): number | undefined {

@@ -640,10 +640,10 @@ async function reviewProxyConflict() {
     );
     const closed = await view();
     assert.equal(closed.title, translated.proxyConflictTitle.message);
-    // The instruction names the button to press by the label it has in this language.
+    // The instruction names the button which keeps the other extension by its label.
     assert.equal(
       closed.help,
-      translated.proxyConflictHelp.message.replace("$1", translated.retryConnection.message),
+      translated.proxyConflictHelp.message.replace("$1", translated.disconnect.message),
     );
     assert.equal(closed.retry, translated.retryConnection.message);
     assert.equal(closed.question, translated.proxyConflictWhy.message);
@@ -737,6 +737,144 @@ async function reviewProxyConflict() {
     name: "The warning of a proxy held by another extension opens from the keyboard, and leaves with its explanation for any other state",
   });
   await page.close();
+}
+
+/**
+ * A disconnection shows at the click, says after four seconds that the browser is slow, and
+ * can be asked for again when the extension took nothing up. Its texts fit in every language.
+ */
+async function reviewSlowStop() {
+  const view = (page) =>
+    page.evaluate(() => {
+      const at = (id) => document.getElementById(id);
+      const shown = (id) => at(id).getClientRects().length > 0;
+      return {
+        label: at("statusLabel").textContent,
+        detail: at("statusDetail").textContent,
+        orb: at("statusOrb").className,
+        button: at("protectButton").textContent,
+        usable: !at("protectButton").disabled,
+        panel: shown("recoveryPanel"),
+        title: at("recoveryStatus").textContent,
+        help: shown("recoveryHelp") ? at("recoveryHelp").textContent : "",
+      };
+    });
+  const page = await open();
+  const slowDetail = (detail) =>
+    page.waitForFunction(
+      (detail) => document.getElementById("statusDetail").textContent === detail,
+      detail,
+    );
+  // Read in the same task as the click: nothing which the extension says can have come.
+  const atClick = await page.evaluate(() => {
+    window.fixture.heldType = "disconnect";
+    document.getElementById("protectButton").click();
+    window.clickedAt = performance.now();
+    return {
+      label: document.getElementById("statusLabel").textContent,
+      usable: !document.getElementById("protectButton").disabled,
+    };
+  });
+  assert.deepEqual(atClick, { label: catalog.statusDisconnecting.message, usable: false });
+  await page.waitForTimeout(3_000);
+  const waiting = await view(page);
+  assert.equal(waiting.detail, catalog.browserOnlyDetail.message);
+  assert.equal(waiting.usable, false);
+  await slowDetail(catalog.disconnectSlow.message);
+  const elapsed = await page.evaluate(() => performance.now() - window.clickedAt);
+  assert(elapsed >= 3_900 && elapsed < 6_000, `Slow message after ${String(elapsed)} ms`);
+  const slow = await view(page);
+  assert.equal(slow.label, catalog.statusDisconnecting.message);
+  assert.equal(slow.button, catalog.disconnect.message);
+  assert.equal(slow.usable, true);
+  await page.locator("#protectButton").click();
+  assert.equal(
+    await page.evaluate(
+      () => window.fixture.commands.filter((type) => type === "disconnect").length,
+    ),
+    2,
+  );
+  // The extension takes it up, then ends it: the usual line is back with the usual button.
+  await page.evaluate(() =>
+    window.fixture.publish({ status: "disconnecting", protected: false, activeLocationId: null }),
+  );
+  await rendered(page);
+  assert.equal((await view(page)).usable, false);
+  await page.evaluate(() => {
+    window.fixture.held?.();
+    window.fixture.publish({ status: "disconnected", protectionRequested: false });
+  });
+  await rendered(page);
+  const ended = await view(page);
+  assert.equal(ended.label, catalog.statusDisconnected.message);
+  assert.equal(ended.detail, catalog.browserOnlyDetail.message);
+  assert.equal(ended.button, catalog.protectBrowser.message);
+  report.checks.push({
+    passed: true,
+    name: "A disconnection shows at the click, is said to be slow after four seconds and can be asked for again",
+  });
+  await page.close();
+
+  const stopping = {
+    ...connected,
+    status: "disconnecting",
+    protected: false,
+    activeLocationId: null,
+  };
+  const reopened = await openWith({ snapshot: stopping });
+  await reopened.waitForFunction(
+    (label) => document.getElementById("statusLabel").textContent === label,
+    catalog.statusDisconnecting.message,
+  );
+  const first = await view(reopened);
+  assert.equal(first.detail, catalog.browserOnlyDetail.message);
+  assert.equal(first.usable, false);
+  await reopened.waitForFunction(
+    (detail) => document.getElementById("statusDetail").textContent === detail,
+    catalog.disconnectSlow.message,
+  );
+  assert.equal((await view(reopened)).usable, false);
+
+  const scrolling = [];
+  for (const locale of SUPPORTED_LANGUAGES) {
+    const translated = JSON.parse(
+      await readFile(join(extension, `_locales/${localeDirectory(locale)}/messages.json`), "utf8"),
+    );
+    // On the status card, then under the title which a block not verified keeps.
+    for (const blockingScope of ["none", "unverified"]) {
+      await reopened.evaluate(
+        ({ locale, blockingScope }) =>
+          window.fixture.publish({
+            languagePreference: locale,
+            effectiveLanguage: locale,
+            blockingScope,
+          }),
+        { locale, blockingScope },
+      );
+      await reopened.waitForFunction((locale) => document.documentElement.lang === locale, locale);
+      // The page is fitted again in the frame which follows a change of its size.
+      await rendered(reopened);
+      await rendered(reopened);
+      const now = await view(reopened);
+      const unverified = blockingScope === "unverified";
+      assert.equal(now.panel, unverified);
+      assert.equal(unverified ? now.help : now.detail, translated.disconnectSlow.message);
+      if (unverified) assert.equal(now.title, translated.securityBlockUnverified.message);
+      const size = await reopened.evaluate(() => ({
+        page: document.documentElement.scrollHeight,
+        viewport: innerHeight,
+        wide: document.documentElement.scrollWidth > innerWidth,
+      }));
+      if (size.wide || size.page > size.viewport)
+        scrolling.push(`${locale}, ${blockingScope}: ${JSON.stringify(size)}`);
+    }
+  }
+  assert.deepEqual(scrolling, [], "The message of a slow disconnection scrolls in some languages");
+  report.checks.push({
+    passed: true,
+    name: "A popup opened during a disconnection says after four seconds that it is slow, without scrolling in seventy languages",
+  });
+  await reopened.close();
 }
 
 async function reviewSubscriptionRecovery() {
@@ -3275,6 +3413,7 @@ try {
   });
   await page.close();
   await reviewProxyConflict();
+  await reviewSlowStop();
   await reviewAdBlocker();
   await reviewPopupDesign();
   assert.deepEqual(report.pageErrors, []);

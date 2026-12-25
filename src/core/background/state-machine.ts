@@ -10,6 +10,7 @@ import {
 import {
   localExpiry,
   localIssue,
+  setClockLag,
   withClockLag,
   type AdBlockingChoice,
   type AuthSession,
@@ -27,11 +28,14 @@ import {
   CLOCK_TOLERANCE_MS,
   EXPIRY_RECONNECT_DELAY_MS,
   MAX_REFRESH_ATTEMPTS,
+  PROOF_CLOCK_GAP_MS,
   PROXY_CREATION_UNCERTAINTY_MS,
   PROXY_EXPIRY_MARGIN_MS,
   REFRESH_RETRY_MS,
+  REQUEST_CHECK_MS,
   RESTORATION_RETRY_MS,
   RETRY_SPREAD,
+  SECONDARY_CALL_TIMEOUT_MS,
   STABLE_CONNECTION_MS,
   STARTUP_PREFLIGHT_TIMEOUT_MS,
 } from "../shared/config";
@@ -146,7 +150,10 @@ export interface ControllerDependencies {
   /** Deadline of the read-only checks before start-up; production uses its constant. */
   startupPreflightTimeoutMs?: number;
   /** Renewable sessions distinguish a refusal from an unresolved rotation. */
-  accountSessions?: Pick<AccountSessions, "status" | "onRefused" | "touch" | "takeConversionCheck">;
+  accountSessions?: Pick<
+    AccountSessions,
+    "status" | "onRefused" | "touch" | "hasten" | "takeConversionCheck"
+  >;
   /** Undefined preserves a manual selection; null means Auto has no available target. */
   resolveAutomaticLocation?(
     locations: Location[],
@@ -194,6 +201,14 @@ interface KnownRemoteSession {
   expiredBy?: number;
 }
 
+/** What one call which creates a session knows of the clock of the server. */
+interface ServerClock {
+  /** How far this device is behind it, or ahead when negative. Zero until it is measured. */
+  lag: number;
+  /** A refusal of this call measured it: the next one is final. */
+  corrected: boolean;
+}
+
 /** What a committed credential replaced, until its own account is published. */
 interface ReplacedAccount {
   auth: AuthSession;
@@ -223,6 +238,8 @@ export class AppController {
   private startupGuardFailure: AppErrorCode | null = null;
   private startupGeneration = 0;
   private startupInProgress = false;
+  /** That start-up was made again for a change which the previous one had missed. */
+  private repeatingStartup = false;
   /** Set by every guard which may leave a route, until that route is known to be gone. */
   private routeMayStand = true;
   /** The operation of the connection attempt in progress. */
@@ -279,8 +296,8 @@ export class AppController {
   // Bumped by each change of the security preferences: the latest is stored, whatever
   // command took over meanwhile.
   private preferencesRevision = 0;
-  // The change of location in progress, and the session which it is to replace, or null
-  // once a recovery took the change over: whichever session then ends, it goes there.
+  // The change of location in progress, and the session which it is to replace, or null once
+  // a recovery or a stop took the change over: whichever session then ends, it goes there.
   private locationChange: {
     operation: number;
     previous: ProxySession | null;
@@ -392,14 +409,26 @@ export class AppController {
   private restorationRetryAt: number | null = null;
   /** Whether the start-up leaves the account to the popup, see hydrateWaitingAccount(). */
   private accountUnread: Promise<boolean> | null = null;
+  /** The reading of the account which the popup asked for while a start-up is refused. */
+  private refusedAccountRead: Promise<void> | null = null;
   /** An expiry has just ended the session: its reconnection is to be made at once. */
   private expiryReconnection = false;
   /** An expired session being replaced, by its alarm or by the reader which found it. */
   private expiryRelief: Promise<void> | null = null;
-  /** A reconnection which a reader found due before its alarm. */
+  /** A reconnection which a reader or a page found due before its alarm. */
   private reconnectionRelief: Promise<void> | null = null;
+  /** The alarms which are making that reconnection themselves. */
+  private reconnectionAlarms = 0;
+  /** When a request last had the reconnection looked at, on the monotonic clock. */
+  private requestCheckedAt = -Infinity;
+  /** The deadline which a request last had looked at, and whether it had come. */
+  private requestRelief: { at: number; nextRetryAt: number; due: boolean } | null = null;
   /** The operation of the renewal in progress, which deals with the expiry of its session. */
   private renewal: number | null = null;
+  /** A session restored by a clock set back, whose real end only its renewal tells. */
+  private undatedSession: { session: ProxySession; readAt: number } | null = null;
+  /** Its renewal, which a reader found late. */
+  private renewalRelief: Promise<void> | null = null;
   private logoutSequence = 0;
   private logoutInProgress: Promise<CommandResult> | null = null;
   private logoutLocalCleanupPending = false;
@@ -544,7 +573,7 @@ export class AppController {
     await this.initialize();
     if (!this.startupSecondaryStorageLoaded) throw new LocalError("storage_unavailable");
     delete this.security.limitedRetries;
-    const lost = await this.withStateMutation(async () => {
+    const lost = await this.beforeStartupRepair(async () => {
       this.assertExclusionOwner(expectedUserId);
       let withdrawn: boolean;
       try {
@@ -638,7 +667,7 @@ export class AppController {
 
   /** For whoever has no connection to make: see resumeSiteExclusions() otherwise. */
   private async finishSiteExclusions(expectedUserId?: string | null): Promise<void> {
-    const lost = await this.withStateMutation(async () => {
+    const lost = await this.beforeStartupRepair(async () => {
       this.assertExclusionOwner(expectedUserId);
       // A settled policy has nothing to resume: applying it again would arm the guard of
       // a transaction for nothing, and leave it armed where its route cannot be written.
@@ -733,8 +762,8 @@ export class AppController {
     // metadata is not yet durable. Only the local-stop retry may consume it.
     if (this.logoutUnmigratedAccount && this.logoutLocalCleanupPending) return Promise.resolve();
     if (this.startupRecoveryCommands.size) {
-      // Native change events and popup reads can arrive while an explicit stop
-      // repairs unread stores. Finish that intent before startup can restore one.
+      // Native change events and popup reads can arrive while an explicit stop repairs unread
+      // stores, or while the exclusions change. Finish that intent before startup can restore one.
       return Promise.allSettled([...this.startupRecoveryCommands]).then(() =>
         this.initialize(observer),
       );
@@ -767,6 +796,54 @@ export class AppController {
   }
 
   /**
+   * A mutation which arms or releases a guard of its own after a start-up which was refused,
+   * or which could not read its stores. The events of its writes would try that start-up again
+   * in the middle of it, which would take that guard for the one of a requested connection:
+   * they wait for its end.
+   */
+  private beforeStartupRepair<T>(mutation: () => Promise<T>): Promise<T> {
+    const change = this.withStateMutation(mutation);
+    if (this.startupGuardFailure !== null || !this.initialization) {
+      const ended = change.then(() => ({ ok: true }), failedCommand);
+      this.startupRecoveryCommands.add(ended);
+      void ended.then(() => this.startupRecoveryCommands.delete(ended));
+    }
+    return change;
+  }
+
+  /**
+   * A setting or a permission changed. A start-up in progress may have read it before, and
+   * be refused for what has just been given back: no other event would say so. It is made
+   * again once: its own writes are reported too, and must not have it made without end.
+   */
+  private async initializeAfterChange(observer?: ConnectionRecorder): Promise<void> {
+    const joined = this.initialization !== null && !this.repeatingStartup;
+    await this.initialize(observer);
+    if (!joined || !(await this.refusalLifted())) return;
+    this.repeatingStartup = true;
+    try {
+      await this.initialize(observer);
+    } finally {
+      this.repeatingStartup = false;
+    }
+  }
+
+  /** Whether the setting or the permission which refused the start-up is there now. */
+  private async refusalLifted(): Promise<boolean> {
+    const refusal = this.startupGuardFailure;
+    if (
+      !isPermissionError(refusal) &&
+      !isProxyControlError(refusal) &&
+      refusal !== "webrtc_control_unavailable"
+    )
+      return false;
+    return this.assertExclusionControl().then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /**
    * For those who only read the state: a popup which polls, a request which Firefox
    * holds, a proxy challenge. A restoration which the guard refused is tried again by
    * whoever asks for something, and by the events which report a change. Those who only
@@ -792,8 +869,10 @@ export class AppController {
       !this.initialization &&
       this.startupRecoveryCommands.size === 0 &&
       performance.now() - unsettled.at < RESTORATION_RETRY_MS
-    )
+    ) {
+      if (options?.retryProfile) this.readRefusedAccount();
       return unsettled.ended;
+    }
     const initialized = this.initialize().then(() => this.relieveLateAlarms());
     if (!options?.retryProfile) return initialized;
     return initialized.then(() => {
@@ -801,8 +880,41 @@ export class AppController {
         if (unread && this.persisted.auth) return this.hydrateAccountBestEffort();
       });
       this.accountUnread = null;
+      this.readRefusedAccount();
       return this.retryPendingProfile();
     });
+  }
+
+  /**
+   * A refused start-up ends before it reads the account: the popup would show no location,
+   * and offer none, for as long as the refusal lasts. The user asks for it, by opening the
+   * popup or trying again, and nobody waits for it. Nothing of the refusal is touched.
+   */
+  private readRefusedAccount(): void {
+    if (
+      this.startupGuardFailure === null ||
+      !this.startupSecondaryStorageLoaded ||
+      !this.persisted.auth ||
+      !this.persisted.profile ||
+      this.startupStopRequests > 0 ||
+      this.localStops.size > 0 ||
+      this.logoutInProgress ||
+      this.logoutLocalCleanupPending ||
+      this.webLoginAttempt ||
+      this.refusedAccountRead
+    )
+      return;
+    if (!this.hasValidApiSession() || this.accountRefusalPending()) {
+      // Only the restoration to come may settle what became of this account.
+      if (this.snapshot.locations.length === 0)
+        this.publish({ locationsStatus: "error", locationsError: "network_error" });
+      return;
+    }
+    this.refusedAccountRead = this.hydrateAccountBestEffort()
+      .catch(() => undefined)
+      .finally(() => {
+        this.refusedAccountRead = null;
+      });
   }
 
   /**
@@ -812,28 +924,50 @@ export class AppController {
    * late by as much: a reader has done what the alarm would, and waits for none of it.
    */
   private relieveLateAlarms(): void {
-    if (
-      !this.security.protectionRequested ||
-      this.startupInProgress ||
-      this.startupGuardFailure ||
-      this.startupStopRequests > 0 ||
-      this.localStops.size > 0 ||
-      this.renewal === this.operationId ||
-      (this.ownsBusyStatus() && this.snapshot.status !== "refreshing")
-    )
-      return;
     const session = this.activeSession;
-    if (session) {
-      const moved = this.followSessionClock(session);
-      if (this.isProxyExpired(session)) {
-        if (!this.expiryRelief) void this.replaceExpiredSession().catch(() => undefined);
-      } else if (moved) void this.rescheduleSession(session).catch(() => undefined);
+    if (!session) {
+      this.relieveReconnection();
       return;
     }
+    if (!this.alarmsRelievable()) return;
+    const moved = this.followSessionClock(session);
+    const undated = this.undatedSession?.session === session ? this.undatedSession : null;
+    if (this.isProxyExpired(session)) {
+      if (!this.expiryRelief) void this.replaceExpiredSession().catch(() => undefined);
+    } else if (undated && this.monotonicNow() - undated.readAt >= REFRESH_RETRY_MS) {
+      // Its alarm was due at once, and may be one which Chrome keeps silent. A renewal which
+      // has to wait only sets it again.
+      undated.readAt = this.monotonicNow();
+      this.renewalRelief ??= this.actOnAlarm(ALARM_REFRESH, undefined, false)
+        .catch(() => undefined)
+        .finally(() => {
+          this.renewalRelief = null;
+        });
+    } else if (moved) void this.rescheduleSession(session).catch(() => undefined);
+  }
+
+  /** Protection is requested, and nothing in progress already does what its alarms would. */
+  private alarmsRelievable(): boolean {
+    return (
+      this.security.protectionRequested &&
+      !this.startupInProgress &&
+      !this.startupGuardFailure &&
+      this.startupStopRequests === 0 &&
+      this.localStops.size === 0 &&
+      this.renewal !== this.operationId &&
+      (!this.ownsBusyStatus() || this.snapshot.status === "refreshing")
+    );
+  }
+
+  /** The part of relieveLateAlarms() without a session. Returns whether it began anything. */
+  private relieveReconnection(): boolean {
     const { nextRetryAt, retrySuspended, proxyCreationUncertain } = this.security;
     const due = this.reconnectDueAt();
     if (
+      this.activeSession ||
+      !this.alarmsRelievable() ||
       this.reconnectionRelief ||
+      this.reconnectionAlarms > 0 ||
       !nextRetryAt ||
       !due ||
       this.security.capacityBlockedLocationId ||
@@ -842,12 +976,48 @@ export class AppController {
       // Neither due, nor postponed by a clock set back: its alarm then has to be set again.
       (due > this.dependencies.now() && nextRetryAt - due <= CLOCK_TOLERANCE_MS)
     )
-      return;
-    this.reconnectionRelief = this.handleAlarm(ALARM_RECONNECT)
+      return false;
+    this.reconnectionRelief = this.actOnAlarm(ALARM_RECONNECT, undefined, false)
       .catch(() => undefined)
       .finally(() => {
         this.reconnectionRelief = null;
       });
+    return true;
+  }
+
+  /**
+   * A page asks for something, be it blocked. Once the clock was set back, Chrome can keep
+   * silent even an alarm which is set again: with no window open, only the requests then
+   * remain to make a reconnection which is due. Returns whether one of them began it.
+   *
+   * Pages ask all the time. A connection in use is left alone, whatever the clock says of
+   * its end, a worker which is starting too, and no deadline is looked at twice in a row.
+   */
+  noteRequest(): boolean {
+    const at = this.monotonicNow();
+    if (at - this.requestCheckedAt < REQUEST_CHECK_MS) return false;
+    this.requestCheckedAt = at;
+    const { nextRetryAt } = this.security;
+    if (
+      this.activeSession ||
+      !nextRetryAt ||
+      // Never begins a start-up: while storage cannot be read, each page would.
+      !this.initialization ||
+      !this.startupSecondaryStorageLoaded ||
+      this.startupConnection
+    )
+      return false;
+    const due = (this.reconnectDueAt() ?? Infinity) <= this.dependencies.now();
+    const last = this.requestRelief;
+    if (
+      last?.nextRetryAt === nextRetryAt &&
+      last.due === due &&
+      at - last.at < RESTORATION_RETRY_MS
+    )
+      return false;
+    if (!this.relieveReconnection()) return false;
+    this.requestRelief = { at, nextRetryAt, due };
+    return true;
   }
 
   private replaceExpiredSession(observer?: ConnectionRecorder): Promise<void> {
@@ -1053,6 +1223,15 @@ export class AppController {
     return this.startupStorageLoaded;
   }
 
+  /** Storage was read, and nobody is signed in or signing in: a refused account is none. */
+  isSignedOut(): boolean {
+    return (
+      this.startupStorageLoaded &&
+      this.webLoginAttempt === null &&
+      (!this.persisted.auth || this.accountRefusalPending())
+    );
+  }
+
   isSessionCurrentForProxyAuth(session: ProxySession): boolean {
     if (!this.canUseCredentials() || this.isProxyExpired(session)) return false;
     // A transient session can service startup authentication before full account
@@ -1087,6 +1266,8 @@ export class AppController {
     if (
       this.canUseCredentials() &&
       transient?.proxySession &&
+      // Its record may not follow yet a clock by which the session in use is over.
+      transient.proxySession.id !== this.activeSession?.id &&
       !this.startupProxyErrorCode(transient.proxySession) &&
       !this.isProxyExpired(transient.proxySession)
     ) {
@@ -1539,9 +1720,20 @@ export class AppController {
       await deletingDevice;
       if (!this.isCurrent(waitingId)) return supersededCommand();
     }
+    if (!manual && this.security.heldSince !== undefined && (await this.wouldDisplaceProxy())) {
+      // Another VPN was started since the setting came back.
+      await this.withStateMutation(async () => {
+        if (!this.isCurrent(waitingId)) return;
+        await this.waitForSetting(this.security.heldSince);
+        this.publish({ error: null });
+      });
+      return { ok: true };
+    }
+    if (!this.isCurrent(waitingId)) return supersededCommand();
     const token = this.persisted.auth?.accessToken;
     if (!manual && this.security.capacityBlockedLocationId)
       return { ok: false, commandError: "server_full" };
+    const scheduled = manual ? this.reconnectDueAt() : null;
     const operation = this.startOperation(observer);
     this.connectionAttempt = operation.id;
     this.publish({ status: "connecting", protected: false, error: null, retryAfterSeconds: null });
@@ -1569,6 +1761,7 @@ export class AppController {
           },
           null,
         );
+        delete this.security.heldSince;
         if (manual) delete this.security.limitedRetries;
         // An earlier request still unanswered keeps its marker: only its answer settles
         // it, and resumes the retries which this attempt may leave deferred.
@@ -1594,6 +1787,7 @@ export class AppController {
       }
       await this.dependencies.proxy.assertControllable();
       this.assertCurrent(operation.id);
+      this.hastenAccount();
       await this.hydrateAccount(operation.signal, operation.trace);
       this.assertCurrent(operation.id);
       const automatic = await this.resolveLocationMode(selection?.automatic);
@@ -1712,7 +1906,7 @@ export class AppController {
         await this.settleFailedCreation(created);
       }
       if (isUnauthorized(error)) await this.handleOperationError(error, false);
-      else await this.enterFailure(error, operation.id);
+      else await this.enterFailure(error, operation.id, true, false, scheduled);
       return failedCommand(error);
     } finally {
       if (this.connectionAttempt === operation.id) this.connectionAttempt = null;
@@ -1757,6 +1951,9 @@ export class AppController {
       return { ok: false, commandError: "invalid_location" };
     }
     const signal = this.accountAbort.signal;
+    // Read before the lock: a repair which a setting or an event starts meanwhile forgets
+    // that refusal until it ends, but restores nothing before this choice is stored.
+    const refused = this.startupGuardRefused();
     // An exclusion, a setting or a renewal being applied hides the protection which stands:
     // what is chosen meanwhile changes the location of that session, like any choice made
     // under it. A change in progress which shows that protection only loses its target.
@@ -1789,7 +1986,7 @@ export class AppController {
         await this.persistLocationTarget(locationId, signal);
       }
       assertNotAborted(signal);
-      if (this.startupGuardFailure && !this.activeSession) {
+      if ((refused || this.startupGuardRefused()) && !this.activeSession) {
         // The session which a refused restoration keeps for its repair leads elsewhere: that
         // repair connects to this choice instead of restoring it over the choice.
         const kept = (await boundedRead(this.dependencies.storage.readTransient())).proxySession;
@@ -1799,8 +1996,10 @@ export class AppController {
         }
         assertNotAborted(signal);
       }
-      // A pending connection attempt must not commit another target over this choice.
+      // A pending connection attempt must not commit another target over this choice. An
+      // older change of location, interrupted, is no longer where the user wants to go.
       this.selectionRevision += 1;
+      this.locationChange = null;
       this.publish({
         status: this.activeSession ? "connected" : "disconnected",
         selectedLocationId: locationId,
@@ -1859,12 +2058,14 @@ export class AppController {
       selectedLocationId: locationId,
       ...(active && !active.full ? { autoConnect: true } : {}),
     };
-    const security = withoutLocationRefusal({
-      ...previousSecurity,
-      selectedLocationId: locationId,
-      capacityBlockedLocationId: active?.full ? locationId : null,
-      ...(active?.full ? { retrySuspended: true, nextRetryAt: null } : {}),
-    });
+    const select = (state: SecurityState) =>
+      withoutLocationRefusal({
+        ...state,
+        selectedLocationId: locationId,
+        capacityBlockedLocationId: active?.full ? locationId : null,
+        ...(active?.full ? { retrySuspended: true, nextRetryAt: null } : {}),
+      });
+    const security = select(previousSecurity);
     const write = async (target: PersistedState, state: SecurityState, commit: LocalCommit) => {
       const stored = this.storedSecurity(state);
       this.storedSecurityKey = null;
@@ -1906,6 +2107,9 @@ export class AppController {
     // older selection must not restore it or overwrite a newer protection decision.
     if (this.persisted === previousAccount) this.persisted = account;
     if (this.security === previousSecurity) this.security = security;
+    // What replaced it without this lock, an alarm which corrects its deadline for instance,
+    // decides of no location: the choice which this account has just stored stands.
+    else if (this.persisted === account) this.security = select(this.security);
   }
 
   private async persistLocationTarget(locationId: string, signal: AbortSignal): Promise<void> {
@@ -2026,6 +2230,7 @@ export class AppController {
       const renewalScheduled = await this.clearCapacityBlock(operation.id);
       await this.dependencies.proxy.assertControllable();
       this.assertCurrent(operation.id);
+      this.hastenAccount();
       await this.refreshEntitlement(operation.signal, operation.trace);
       this.assertCurrent(operation.id);
       const automatic = await this.resolveLocationMode(requestedMode);
@@ -2133,7 +2338,8 @@ export class AppController {
         } else if (error instanceof SelectionSupersededError)
           await this.resumeSelection(operation.id);
         // The answer names the location which stands: the requested one, once the failure
-        // of the session being left has recorded it, or else the previous one.
+        // of the session being left has recorded it, or else the previous one. A stop is not
+        // waited for: what it keeps of this change comes with the state which it publishes.
         await Promise.allSettled([...this.failureRecords]);
         return supersededCommand();
       }
@@ -2292,6 +2498,9 @@ export class AppController {
     // repairing unread stores, without waiting for a remote revocation.
     const stopping = this.currentStop();
     if (stopping) return stopping;
+    // Refused from here on, that change may end before this stop starts its own operation.
+    const change = this.locationChangeOf(this.operationId);
+    const selection = this.selectionRevision;
     this.orderStop("disconnect");
     this.startupStopRequests += 1;
     const settled = hurryNativeReads();
@@ -2304,11 +2513,22 @@ export class AppController {
       settled();
     }
     if (!this.startupStorageLoaded) return failedCommand(new LocalError("storage_unavailable"));
-    return this.currentStop() ?? this.runStop(() => this.disconnectInitialized());
+    return (
+      this.currentStop() ??
+      this.runStop(() =>
+        // A choice accepted meanwhile is more recent than that change.
+        this.disconnectInitialized(selection === this.selectionRevision ? change : null),
+      )
+    );
   }
 
-  private async disconnectInitialized(): Promise<CommandResult> {
-    const operation = this.startOperation();
+  private async disconnectInitialized(
+    interrupted: AppController["locationChange"] = null,
+  ): Promise<CommandResult> {
+    const operation = this.startRecovery(
+      undefined,
+      this.locationChangeOf(this.operationId) ?? interrupted,
+    );
     const token = this.persisted.auth?.accessToken;
     const revoke = [
       ...(this.activeSession ? [this.activeSession.id] : []),
@@ -2356,6 +2576,11 @@ export class AppController {
         this.persisted = { ...this.persisted, autoConnect: false };
         await twice(() => this.dependencies.storage.writePersisted(this.persisted));
         this.assertCurrent(operation.id);
+        const change = this.locationChangeOf(operation.id);
+        if (change) {
+          await this.followRequestedLocation(change.locationId, change.automatic);
+          this.assertCurrent(operation.id);
+        }
         // Everything is released: what remains to be erased does not block the browser again.
         const left = cleanupDurable ? refused : new LocalError("storage_unavailable");
         if (left) result = failedCommand(left);
@@ -2378,6 +2603,8 @@ export class AppController {
         } else await this.enterFailure(error, operation.id, false);
         result = failedCommand(error);
       } else result = supersededCommand();
+    } finally {
+      if (this.locationChangeOf(operation.id)) this.locationChange = null;
     }
     void this.safeRevokeMany(revoke, token);
     return result;
@@ -2408,6 +2635,7 @@ export class AppController {
    */
   private runStop(
     start: (localDone: (result: CommandResult) => void) => Promise<CommandResult>,
+    repeated = false,
   ): Promise<CommandResult> {
     let release!: (result: CommandResult) => void;
     const local = new Promise<CommandResult>((resolve) => {
@@ -2429,7 +2657,10 @@ export class AppController {
       release(result);
       if (this.latestStop?.local === local) this.latestStop = undefined;
       this.startupRecoveryCommands.delete(command);
-      void local.then(() => this.confirmStopped(id));
+      void local.then(() => {
+        void this.confirmStopped(id);
+        if (!repeated) void this.confirmRouteReleased(id);
+      });
     };
     void command.then(finished, (error: unknown) => finished(failedCommand(error)));
     return command;
@@ -2447,6 +2678,25 @@ export class AppController {
     if (!unverified() || status?.blockingScope !== "none" || status.trafficBlocked) return;
     this.safetyStatus = status;
     this.publish({});
+  }
+
+  /**
+   * A browser which was silent at the end of a stop may have kept its route. Read once more,
+   * without hurry, it is still ours: the stop is made again. Once, whatever comes of it.
+   */
+  private async confirmRouteReleased(id: number): Promise<void> {
+    const command = this.commandRevision;
+    const unconfirmed = () =>
+      this.isCurrent(id) &&
+      command === this.commandRevision &&
+      !this.security.protectionRequested &&
+      this.startupGuardFailure === null &&
+      this.routeIsIdle();
+    if (!unconfirmed()) return;
+    const level = await this.dependencies.proxy.getControlLevel().catch(() => null);
+    if (level !== "controlled_by_this_extension" || !unconfirmed()) return;
+    this.orderStop("disconnect");
+    void this.runStop(() => this.disconnectInitialized(), true);
   }
 
   logout(): Promise<CommandResult> {
@@ -2923,6 +3173,8 @@ export class AppController {
           protected: !!this.activeSession,
           error: null,
         });
+        // A setting which protection no longer needs is as good as given back.
+        await this.resumeAfterHold(operation.id);
       });
       this.assertCurrent(operation.id);
       if (this.reconnectionDue() && this.hasValidApiSession())
@@ -3143,8 +3395,22 @@ export class AppController {
     if (noted && back <= CLOCK_TOLERANCE_MS) return false;
     this.sessionClocks.set(session, current);
     if (!noted) return false;
-    session.clockLagMs = (session.clockLagMs ?? 0) + back;
+    setClockLag(session, (session.clockLagMs ?? 0) + back);
     return true;
+  }
+
+  /**
+   * The server has just given its time, by which it ends the session in use: whatever this
+   * clock did before this worker is known at last. It only brings that end closer: a date
+   * which is wrong must not have a session which is over taken for a protection.
+   */
+  private followServerClock(session: ProxySession, lag: number): void {
+    if (lag - (session.clockLagMs ?? 0) <= CLOCK_TOLERANCE_MS) return;
+    setClockLag(session, lag);
+    this.sessionClocks.set(session, {
+      wall: this.dependencies.now(),
+      monotonic: this.monotonicNow(),
+    });
   }
 
   /** Its alarms, and the record which the next worker reads, follow the dates of a session. */
@@ -3207,7 +3473,10 @@ export class AppController {
     await this.initialize(observer);
     if (!this.startupSecondaryStorageLoaded)
       return failedCommand(new LocalError("storage_unavailable"));
-    if (this.startupGuardFailure) return { ok: false, commandError: this.startupGuardFailure };
+    if (this.startupGuardFailure) {
+      if (!automatic) this.readRefusedAccount();
+      return { ok: false, commandError: this.startupGuardFailure };
+    }
     if (!automatic && this.expiryRelief) {
       // The reconnection which an expiry has just begun would supersede this click.
       const intent = this.connectionIntentRevision;
@@ -3225,6 +3494,7 @@ export class AppController {
     // be superseded by this older command.
     if (!automatic && command !== this.commandRevision) return supersededCommand();
     if (!this.hasValidApiSession()) {
+      if (!automatic) this.hastenAccount();
       const rotation = this.retryPendingRotation();
       if (rotation === null) {
         await this.clearInvalidAccount("unauthorized");
@@ -3262,6 +3532,7 @@ export class AppController {
       await this.withStateMutation(async () => {
         this.settingHeld = null;
         this.security = withSuspensionCause({ ...this.security, retrySuspended: false }, null);
+        if (!automatic) delete this.security.heldSince;
         await this.deferToServerDelay();
         this.publish({ error: "rate_limited" });
       });
@@ -3391,7 +3662,7 @@ export class AppController {
   }
 
   async handlePrivacyChange(): Promise<void> {
-    await this.initialize();
+    await this.initializeAfterChange();
     if (!this.startupSecondaryStorageLoaded) return;
     if (this.startupGuardFailure) return;
     const id = this.operationId;
@@ -3417,18 +3688,20 @@ export class AppController {
         try {
           assertGuarded(this.safetyStatus, webRtcRequired);
         } catch (error) {
-          inspection.failure = asError(error);
+          inspection.failure = await this.clearestFailure(asError(error));
+          this.assertCurrent(id);
         }
       }
       if (!inspection.failure) this.privacyFailure = null;
       if (inspection.failure)
         this.publish({ protected: false, error: mapError(inspection.failure) });
-      // The setting is ours again. Nothing is reconnected without being asked for.
+      // The setting is ours again.
       else if (this.snapshot.error === "webrtc_control_unavailable") {
         const error = await this.stillHeld();
         this.assertCurrent(id);
         this.publish({ error });
       } else this.publish({});
+      if (!inspection.failure) await this.resumeAfterHold(id);
     });
     if (!this.isCurrent(id) || !this.security.protectionRequested) return;
     if (!inspection.failure) return;
@@ -3904,11 +4177,29 @@ export class AppController {
   }
 
   async handleAlarm(name: string, observer = this.captureConnectionObserver()): Promise<void> {
+    if (name !== ALARM_RECONNECT) return this.actOnAlarm(name, observer);
+    this.reconnectionAlarms += 1;
+    try {
+      await this.actOnAlarm(name, observer);
+    } finally {
+      this.reconnectionAlarms -= 1;
+    }
+  }
+
+  /** What an alarm is for, delivered by the browser unless a reader or a page found it due. */
+  private async actOnAlarm(
+    name: string,
+    observer = this.captureConnectionObserver(),
+    delivered = true,
+  ): Promise<void> {
     // On the clock which dates the activation of a session.
     const deliveredAt = performance.now();
     await this.initialize(observer);
     if (!this.startupSecondaryStorageLoaded) return;
     if (name === ALARM_RECONNECT) {
+      // What a page began at the same moment ends first, and the deadline is then read:
+      // neither attempt would see that the other is starting, and the last supersedes it.
+      while (delivered && this.reconnectionRelief) await this.reconnectionRelief;
       if (this.followClock()) {
         this.publish({});
         await this.withStateMutation(() => this.persistSecurity()).catch(() => undefined);
@@ -3970,6 +4261,8 @@ export class AppController {
       else await this.rescheduleSession(session);
       return;
     }
+    // Or this renewal late: its alarm then finds the session which it created.
+    if (delivered && name === ALARM_REFRESH) await this.renewalRelief;
     if (name !== ALARM_REFRESH || !this.activeSession) return;
     // Delivered late, after a sleep for instance, to a worker whose restoration replaced
     // the expired session meanwhile: the alarm was set for that one. The session created
@@ -4006,7 +4299,7 @@ export class AppController {
   async handleProxyControlLost(level: ProxyControlLevel): Promise<void> {
     this.proxyControlRevision += 1;
     this.announcedLevel = level;
-    await this.initialize();
+    await this.initializeAfterChange();
     if (!this.startupSecondaryStorageLoaded) return;
     const id = this.operationId;
     const previous = this.activeSession;
@@ -4092,28 +4385,38 @@ export class AppController {
         )
       ) {
         // No route is due here: a takeover only explains why protection is suspended, and
-        // for as long as it lasts.
-        if (!this.security.protectionRequested || !this.security.retrySuspended) return;
+        // for as long as it lasts. One which comes back before protection resumed does too.
+        if (
+          !this.security.protectionRequested ||
+          (!this.security.retrySuspended && this.security.heldSince === undefined)
+        )
+          return;
         const held = await this.dependencies.proxy.assertControllable().then(() => null, mapError);
         if (!this.isCurrent(id)) return;
         if (held !== null) {
           const { error } = this.snapshot;
           if (
             !isProxyControlError(held) ||
-            (error !== null && !isProxyControlError(error)) ||
+            (error !== null &&
+              !isProxyControlError(error) &&
+              error !== "webrtc_control_unavailable") ||
             // An attempt in progress checks the control itself.
             this.ownsBusyStatus()
           )
             return;
+          await this.holdAgain();
+          if (!this.isCurrent(id)) return;
           this.settingHeld = held;
           this.publish({ status: "error", error: held });
           return;
         }
-        if (!isProxyControlError(this.settingHeld)) return;
-        this.settingHeld = null;
-        const error = await this.stillHeld();
-        if (!this.isCurrent(id)) return;
-        this.publish(isProxyControlError(this.snapshot.error) ? { error } : {});
+        if (isProxyControlError(this.settingHeld)) {
+          this.settingHeld = null;
+          const error = await this.stillHeld();
+          if (!this.isCurrent(id)) return;
+          this.publish(isProxyControlError(this.snapshot.error) ? { error } : {});
+        }
+        await this.resumeAfterHold(id);
         return;
       }
       if (!(await this.dependencies.proxy.isGuardedConfiguration().catch(() => false))) {
@@ -4138,6 +4441,8 @@ export class AppController {
         if (!displaced || !isProxyControlError(this.snapshot.error))
           this.takeoverDisplacedError = { operation: id, error: this.snapshot.error };
         const error = mapError(inspection.failure);
+        if (isProxyControlError(error) && !attempt) await this.holdAgain();
+        if (!this.isCurrent(id)) return;
         if (this.security.retrySuspended && isProxyControlError(error)) this.settingHeld = error;
         this.publish({
           ...(attempt ? {} : { status: "error" as const }),
@@ -4150,9 +4455,14 @@ export class AppController {
         // for a block that neither a scheduled reconnect nor a capacity block explains, even
         // one recorded during the takeover, which deferred its report. Otherwise a device
         // quota is shown again, or emit() rebuilds a capacity or uncertain-creation block.
-        const restored =
-          (displaced && !isProxyControlError(displaced.error) ? displaced.error : null) ??
-          (attempt ? null : await this.stillHeld());
+        // The WebRTC setting may have come back since: whether it did is read again.
+        const own =
+          displaced &&
+          !isProxyControlError(displaced.error) &&
+          (attempt || displaced.error !== "webrtc_control_unavailable")
+            ? displaced.error
+            : null;
+        const restored = own ?? (attempt ? null : await this.stillHeld());
         if (!this.isCurrent(id)) return;
         this.takeoverDisplacedError = null;
         this.publish({
@@ -4165,6 +4475,7 @@ export class AppController {
               : this.deviceQuotaError,
         });
       } else this.publish({});
+      if (!inspection.failure) await this.resumeAfterHold(id);
     });
   }
 
@@ -4175,10 +4486,7 @@ export class AppController {
    */
   private async stillHeld(): Promise<AppErrorCode | null> {
     if (!this.security.protectionRequested || this.activeSession) return null;
-    const held =
-      this.requiresWebRtc() && !this.safetyStatus.webRtcProtected && !this.safetyStatus.webRtcUnread
-        ? "webrtc_control_unavailable"
-        : await this.dependencies.proxy.assertControllable().then(() => null, mapError);
+    const held = await this.missingControl();
     if (isPermissionError(held)) {
       // Granting it resumes the connection, as after a failure which it caused itself.
       const { retrySuspended, suspensionCause } = this.security;
@@ -4189,6 +4497,108 @@ export class AppController {
     if (held !== "webrtc_control_unavailable" && !isProxyControlError(held)) return null;
     if (this.security.retrySuspended) this.settingHeld = held;
     return held;
+  }
+
+  /** The first of the settings and permissions which protection needs and does not have. */
+  private async missingControl(): Promise<AppErrorCode | null> {
+    const held = await this.dependencies.proxy.assertControllable().then(() => null, mapError);
+    return !isProxyControlError(held) &&
+      this.requiresWebRtc() &&
+      !this.safetyStatus.webRtcProtected &&
+      !this.safetyStatus.webRtcUnread
+      ? "webrtc_control_unavailable"
+      : held;
+  }
+
+  /**
+   * Caller holds stateMutation. The setting which another extension held was the only reason
+   * why protection stopped: once every one of them is given back, it connects again without
+   * being asked. Extensions which contend for a setting get longer delays, then a click is
+   * needed. A failure to record it leaves the suspension as it was.
+   */
+  private async resumeAfterHold(id: number): Promise<void> {
+    const due = () => {
+      const { heldSince, retrySuspended, nextRetryAt, suspensionCause } = this.security;
+      return (
+        this.isCurrent(id) &&
+        heldSince !== undefined &&
+        retrySuspended &&
+        nextRetryAt === null &&
+        suspensionCause === undefined &&
+        this.security.protectionRequested &&
+        !this.security.capacityBlockedLocationId &&
+        !this.activeSession &&
+        this.hasValidApiSession() &&
+        !this.ownsBusyStatus() &&
+        this.localStops.size === 0 &&
+        this.startupStopRequests === 0 &&
+        !this.stopOrder &&
+        this.storedStopOrder === null
+      );
+    };
+    if (!due() || (this.requiresWebRtc() && !this.safetyStatus.webRtcProtected)) return;
+    if ((await this.missingControl()) !== null) return;
+    if (!(await this.dependencies.proxy.isFree().catch(() => false)) || !due()) return;
+    const previous = this.security;
+    const suspended = this.failureSuspendedRetries;
+    const lasted = this.dependencies.now() - (previous.heldSince ?? 0) >= STABLE_CONNECTION_MS;
+    const used = lasted ? 0 : (previous.limitedRetries ?? 0);
+    if (used >= MAX_LIMITED_RETRIES) {
+      this.security = { ...previous };
+      delete this.security.heldSince;
+      await this.writeSecurity().catch(() => undefined);
+      return;
+    }
+    this.failureSuspendedRetries = false;
+    try {
+      // The creation left without an answer keeps its own deadline, as after a permission.
+      if (previous.proxyCreationUncertain && !(await this.lapseCreationUncertainty(true))) {
+        await this.writeSecurity();
+        await this.scheduleCreationDeadline();
+      } else {
+        this.security = { ...this.security, limitedRetries: used + 1 };
+        await this.resumeReconnection(id, used === 0 ? 1_000 : this.retryDelay(used - 1));
+      }
+    } catch {
+      this.failureSuspendedRetries = suspended;
+      this.security = previous;
+      await this.writeSecurity().catch(() => undefined);
+      return;
+    }
+    if (!this.isCurrent(id)) return;
+    this.settingHeld = null;
+    this.publish({ status: "disconnected", protected: false, activeLocationId: null, error: null });
+  }
+
+  /**
+   * Another VPN serves the pages: a connection which nobody asks for now would take its
+   * place. While that extension also holds the setting, the attempt itself reports it.
+   */
+  private wouldDisplaceProxy(): Promise<boolean> {
+    const { proxy } = this.dependencies;
+    return proxy.assertControllable().then(
+      () =>
+        proxy.isFree().then(
+          (free) => !free,
+          () => true,
+        ),
+      () => false,
+    );
+  }
+
+  /** Caller holds stateMutation. The setting is taken again before protection resumed. */
+  private async holdAgain(): Promise<void> {
+    if (this.security.heldSince !== undefined && this.security.nextRetryAt !== null)
+      await this.waitForSetting();
+  }
+
+  /** Caller holds stateMutation. Protection waits for the end of the other VPN, or for a click. */
+  private async waitForSetting(heldSince = this.dependencies.now()): Promise<void> {
+    this.failureSuspendedRetries = true;
+    this.security = { ...this.security, heldSince, nextRetryAt: null, retrySuspended: true };
+    delete this.security.connectedSince;
+    delete this.security.retryCause;
+    await Promise.allSettled([this.writeSecurity(), this.dependencies.alarms.clearReconnect()]);
   }
 
   /**
@@ -4300,7 +4710,7 @@ export class AppController {
     this.proxyControlRevision += 1;
     this.permissionRevision += 1;
     const command = this.commandRevision;
-    await this.initialize(observer);
+    await this.initializeAfterChange(observer);
     // A newer command checks the permissions itself.
     if (this.outcomePending() && (await this.overtakenAfterOutcomes(command))) return;
     if (!this.startupSecondaryStorageLoaded) return;
@@ -4375,8 +4785,8 @@ export class AppController {
     await this.initialize();
     if (!this.startupSecondaryStorageLoaded) return;
     const id = this.operationId;
-    if (this.activeSession?.id !== session.id || !this.isSessionCurrentForProxyAuth(session))
-      return;
+    const active = this.activeSession;
+    if (active?.id !== session.id || !this.isSessionCurrentForProxyAuth(session)) return;
     const configured = await this.withStateMutation(async () => {
       if (!this.isCurrent(id) || !this.isSessionCurrentForProxyAuth(session)) return false;
       return this.dependencies.proxy.isActiveConfiguration(session);
@@ -4386,8 +4796,15 @@ export class AppController {
     // server alone: it is replaced once, like any session which ends. The next one has
     // not lasted when it is refused in its turn.
     const since = this.security.connectedSince;
-    const elapsed = since === undefined ? 0 : this.dependencies.now() - since;
-    if (elapsed >= STABLE_CONNECTION_MS || elapsed < -CLOCK_TOLERANCE_MS) {
+    const now = this.dependencies.now();
+    const elapsed = since === undefined ? 0 : now - since;
+    if (
+      elapsed >= STABLE_CONNECTION_MS ||
+      elapsed < -CLOCK_TOLERANCE_MS ||
+      // By less than this connection has lasted: nothing may have read that clock since.
+      this.followSessionClock(active) ||
+      isOverOnceClockIsRight(session, now)
+    ) {
       await this.expireSession();
       await this.reconnectAfterExpiry();
       return;
@@ -4412,7 +4829,12 @@ export class AppController {
     this.startupGuardFailure = null as AppErrorCode | null;
     const scheduledRetryAt = this.restorationRetryAt;
     this.restorationRetryAt = null;
-    let stopSettled: (() => void) | undefined;
+    let stopSettled = undefined as (() => void) | undefined;
+    let findingStop = true;
+    /** A stop left to finish shortens the native reads from the first ones, the guard's included. */
+    const hurryUnfinishedStop = () => {
+      if (findingStop && this.unfinishedStop()) stopSettled ??= hurryNativeReads();
+    };
     // The answer which the disk still owes to a start-up which gave it up.
     let lateDisk: Promise<void> | undefined;
     let guardFailure: Error | undefined;
@@ -4437,7 +4859,9 @@ export class AppController {
       this.authorizedSessionId = null;
       this.startupGuardFailure = mapError(failure);
       await this.dependencies.alarms.clearAll().catch(() => undefined);
-      if (isLocalFault(failure)) await this.scheduleRestoration(scheduledRetryAt);
+      // In its turn: written during a choice of location, it would store the previous one.
+      if (isLocalFault(failure))
+        await this.withStateMutation(() => this.scheduleRestoration(scheduledRetryAt));
       await this.inspectSafety();
       this.publish({
         protected: false,
@@ -4470,7 +4894,12 @@ export class AppController {
       return true;
     };
     try {
-      if (!keepAllowance) await this.dependencies.safety.suspend().catch(noteGuardFailure);
+      if (!keepAllowance) {
+        // Read again below, with the other stores: here, nothing depends on it.
+        if (this.startupStorageLoaded) hurryUnfinishedStop();
+        else void this.readStopOrder().then(hurryUnfinishedStop, () => undefined);
+        await this.dependencies.safety.suspend().catch(noteGuardFailure);
+      }
       if (!this.startupStorageLoaded) {
         // The one wait for a disk which takes seconds to open. Nothing is read, written or
         // decided before it: every deadline below is for a store which has opened.
@@ -4505,11 +4934,21 @@ export class AppController {
         await this.restoreHistoricalCleanup();
       }
       const unfinishedStop = this.unfinishedStop();
+      hurryUnfinishedStop();
+      findingStop = false;
       if (unfinishedStop) {
         // Whatever the worker which received it left in place is released, never restored.
         recoveringUnreadStorage = "temporary_guard";
         this.security = { ...this.security, protectionRequested: false };
-        stopSettled = hurryNativeReads();
+      } else if (stopSettled) {
+        // A connection asked for since has withdrawn that order: its reads are patient again,
+        // and so is the closing of the guard which that order had cut short.
+        stopSettled();
+        stopSettled = undefined;
+        if (guardFailure && isSilence(guardFailure) && this.startupStopRequests === 0) {
+          guardFailure = undefined;
+          await this.dependencies.safety.suspend().catch(noteGuardFailure);
+        }
       }
       // The session of a requested protection depends on that database, which opens apart.
       const restoring = () =>
@@ -4570,7 +5009,13 @@ export class AppController {
           await this.blockSafety(true).catch(noteGuardFailure);
         }
       }
-      if (this.exclusions.pending) {
+      // A change which failed once committed, or before its journal was kept, left its guard.
+      // The list read again says nothing of it, and no session is ever authorized under it.
+      const guardLeft =
+        this.security.protectionRequested &&
+        !unverified &&
+        this.dependencies.safety.hasExclusionGuard?.() === true;
+      if (this.exclusions.pending || guardLeft) {
         // A pending journal created before the marker was introduced may need a
         // fresh guard during recovery, even when no connection was requested.
         await this.prepareExclusionGuard();
@@ -4620,6 +5065,14 @@ export class AppController {
         cachedAge < ACCOUNT_REFRESH_INTERVAL_MS;
       const restoredSelection =
         this.security.selectedLocationId ?? this.persisted.selectedLocationId;
+      // What was read since the refusal which this attempt repairs: a command which awaits
+      // the attempt may choose one of these locations.
+      const { profile: shown, locations, locationsStatus, locationsError } = this.snapshot;
+      const kept =
+        repairingGuardFailure !== null &&
+        shown !== null &&
+        shown.userId === this.persisted.profile?.userId &&
+        (locations.length > 0 || locationsStatus !== "idle");
       this.snapshot = {
         ...EMPTY_SNAPSHOT,
         logoutOutcome: this.persisted.auth ? null : this.snapshot.logoutOutcome,
@@ -4634,6 +5087,7 @@ export class AppController {
         // Kept rows are shown at once. Unless recent, they await the refresh below.
         ...(cachedAccount ? { locations: cachedAccount.locations } : {}),
         ...(accountFresh ? { locationsStatus: "ready" as const } : {}),
+        ...(kept ? { locations, locationsStatus, locationsError } : {}),
       };
       if (this.security.protectionRequested) {
         await this.withStateMutation(async () => {
@@ -4652,7 +5106,11 @@ export class AppController {
           if (keepAllowance) return;
           await this.blockSafety(this.security.killSwitchEnabled).catch(noteGuardFailure);
           await this.inspectSafety();
-          this.publish({ protected: false });
+          // A cause which is already known is never missing from what is shown meanwhile.
+          this.publish({
+            protected: false,
+            ...(guardFailure ? { status: "error", error: mapError(guardFailure) } : {}),
+          });
         });
       }
       const transient = await boundedRead(this.dependencies.storage.readTransient());
@@ -4888,13 +5346,24 @@ export class AppController {
             await this.writeTransient(transient);
           }
           const now = this.dependencies.now();
-          const resumeAt = this.refreshResumeAt(restoredSession, transient);
           // A session issued later than now tells that the clock was set back, not for how
-          // long it has already served: only a renewal gives it dates to rely on.
-          const renewAt =
-            now < localIssue(restoredSession) - CLOCK_TOLERANCE_MS
-              ? now + CLOCK_TOLERANCE_MS
-              : computeRefreshAt(restoredSession, now);
+          // long it has already served: only a renewal gives it dates to rely on. Should
+          // that fail, it ends no later than if it had been issued now.
+          const setBack = now < localIssue(restoredSession) - CLOCK_TOLERANCE_MS;
+          if (setBack) {
+            setClockLag(restoredSession, Date.parse(restoredSession.issuedAt) - now);
+            this.undatedSession = { session: restoredSession, readAt: this.monotonicNow() };
+            // Set by the same clock. A delay of the server is kept apart from it.
+            if (transient.refreshRetryAt !== undefined)
+              transient.refreshRetryAt = Math.min(transient.refreshRetryAt, now + REFRESH_RETRY_MS);
+            // Refused, the next worker finds the same dates and corrects them again.
+            await this.writeTransient(transient).catch(() => undefined);
+            this.assertCurrent(operation.id);
+          }
+          const resumeAt = this.refreshResumeAt(restoredSession, transient);
+          const renewAt = setBack
+            ? now + CLOCK_TOLERANCE_MS
+            : computeRefreshAt(restoredSession, now);
           const refreshAt = resumeAt === null ? null : Math.max(renewAt, resumeAt);
           // A renewal asked for early which failed leaves the session its own time to be
           // renewed at. Until that time comes close, nothing is being refreshed.
@@ -4964,6 +5433,18 @@ export class AppController {
           )
         )
           await this.writeSecurity();
+        await this.withStateMutation(async () => {
+          // Given back while no worker ran.
+          await this.resumeAfterHold(operation.id);
+          // An update of this extension may give it the setting under a VPN in service.
+          if (
+            (this.security.heldSince ?? this.security.connectedSince) !== undefined &&
+            !this.security.retrySuspended &&
+            (this.reconnectDueAt() ?? 0) <= this.dependencies.now() &&
+            (await this.wouldDisplaceProxy())
+          )
+            await this.waitForSetting(this.security.heldSince);
+        });
         if (this.security.retrySuspended || this.security.proxyCreationUncertain) {
           await this.scheduleCreationDeadline();
           this.publish({
@@ -4979,15 +5460,18 @@ export class AppController {
         const due = this.reconnectDueAt();
         if (due && due > this.dependencies.now()) {
           await this.dependencies.alarms.scheduleReconnect(due);
+          // Nothing failed: the setting which another extension held came back.
+          const resuming = this.security.heldSince !== undefined && !this.security.retryCause;
           this.publish({
             protected: false,
-            status: "error",
-            error:
-              this.security.retryCause ??
-              // A delay which the server imposed is a reason of its own.
-              (this.security.nextRetryAt === this.security.retryNotBefore
-                ? "rate_limited"
-                : "proxy_unavailable"),
+            status: resuming ? "disconnected" : "error",
+            error: resuming
+              ? null
+              : (this.security.retryCause ??
+                // A delay which the server imposed is a reason of its own.
+                (this.security.nextRetryAt === this.security.retryNotBefore
+                  ? "rate_limited"
+                  : "proxy_unavailable")),
           });
           if (!accountFresh) void this.hydrateWaitingAccount(cachedAccount, observer);
         } else
@@ -5168,6 +5652,7 @@ export class AppController {
       const refused = !!restoringStoredSession && this.hasProxyRefusal(restoringStoredSession);
       await this.enterFailure(error, this.operationId, refused || isLocalFault(error));
     } finally {
+      findingStop = false;
       stopSettled?.();
       this.startupInProgress = false;
       if (this.startupSecondaryStorageLoaded && !this.startupGuardFailure) {
@@ -5952,11 +6437,18 @@ export class AppController {
         this.dependencies.now() + REFRESH_RETRY_MS < localExpiry(previous) - 10_000;
       await this.assertServerReachable(canWait, operation.signal);
       this.assertCurrent(operation.id);
+      // What this session knows of the clock dates the first proof: left to a refusal, a
+      // clock which stays wrong would spend a second request at each renewal.
+      this.followSessionClock(previous);
+      this.hastenAccount();
       replacement = await this.createSignedProxySession(
         previous.locationId,
         operation.signal,
         undefined,
         operation.trace,
+        undefined,
+        undefined,
+        previous.clockLagMs,
       );
       this.assertCurrent(operation.id);
       this.assertSessionLocation(replacement, previous.locationId);
@@ -6012,6 +6504,9 @@ export class AppController {
           if (
             this.deviceSessionRevision !== deviceSessionRevision ||
             this.isProxyExpired(previous) ||
+            // The clock may be what was refused: without the time of the server, it cannot
+            // tell whether this session is over.
+            isUndatedProofRefusal(error) ||
             !(await this.dependencies.proxy.isActiveConfiguration(previous)) ||
             // After the last await: a later refusal reaches the predecessor itself.
             this.hasProxyRefusal(previous, replacement) ||
@@ -6043,8 +6538,8 @@ export class AppController {
           await this.writeTransient(retained);
           this.assertCurrent(operation.id);
           const resumeAt = this.refreshResumeAt(previous, retained);
-          if (resumeAt !== null) await this.dependencies.alarms.scheduleRetry(resumeAt);
-          else await this.dependencies.alarms.clearRefresh();
+          // Both alarms: its end may have followed the clock since they were set.
+          await this.dependencies.alarms.scheduleSession(previous, resumeAt);
           await this.authorizeSession(previous, operation.id);
           this.publish({
             status: resumeAt === null ? "connected" : "refreshing",
@@ -6145,21 +6640,30 @@ export class AppController {
       // A real refusal during a VPN stop still removes that account, but only
       // after the stop has recorded the user's intent, and never a later login.
       const signal = this.accountAbort.signal;
-      while (this.localStops.size) await Promise.all(this.localStops);
+      // Nor in the middle of a start-up: this removal forgets the marker of the temporary
+      // guard, which that start-up would then take for the guard of a requested connection.
+      while (this.localStops.size || this.startupInProgress)
+        await Promise.all([...this.localStops, this.initialization?.catch(() => undefined)]);
       if (signal.aborted) return;
     }
     this.beginDiagnosticAccountChange();
     const operation = this.startOperation();
     this.forgetInvalidAccount(error);
     let failure: unknown = null;
-    const removal = this.withStateMutation(async () => {
+    const remove = async () => {
       this.assertCurrent(operation.id);
       try {
         if (this.security.protectionRequested) {
           // Automatic account expiry is not an explicit request to stop protection.
-          await this.blockSafety(this.security.killSwitchEnabled);
-          this.assertCurrent(operation.id);
-          if (!this.requiresBlockingGuard()) await this.dependencies.proxy.clear();
+          try {
+            await this.blockSafety(this.security.killSwitchEnabled);
+            this.assertCurrent(operation.id);
+            if (!this.requiresBlockingGuard()) await this.dependencies.proxy.clear();
+          } catch (caught) {
+            // Its cause may end long before anyone signs in: why the account left is kept.
+            this.assertCurrent(operation.id);
+            failure = caught;
+          }
           this.security = withSuspensionCause(
             {
               ...this.security,
@@ -6170,10 +6674,11 @@ export class AppController {
             // A worker which finds the account already gone keeps the reason it left.
             error ?? this.security.suspensionCause,
           );
+          delete this.security.heldSince;
           await this.writeSecurity();
         } else failure = await this.releaseProtection(operation.id);
       } catch (caught) {
-        failure = caught;
+        failure ??= caught;
       }
       const results = await Promise.allSettled([
         this.dependencies.storage.clearPersisted(),
@@ -6196,19 +6701,25 @@ export class AppController {
       this.snapshot = {
         ...EMPTY_SNAPSHOT,
         // The account is gone from this worker, whatever storage still holds of it: the
-        // next one removes it again. Signing in is what is asked for meanwhile.
-        error: failure && !(failure instanceof StorageRefusedError) ? mapError(failure) : error,
+        // next one removes it again. Signing in is what is asked for meanwhile. A browser
+        // which stays blocked keeps saying why the account left.
+        error:
+          failure && !(failure instanceof StorageRefusedError)
+            ? mapError(failure)
+            : (error ?? this.accountRemovalCause()),
       };
       this.emit();
-    });
-    if (source === "runtime" && this.startupGuardFailure !== null) {
-      // As for a stop: the events of its release would try the refused start-up again, which
-      // would arm a guard in the middle of it and take that guard for a requested connection.
-      const recovery = removal.then(() => ({ ok: true }), failedCommand);
-      this.startupRecoveryCommands.add(recovery);
-      void recovery.then(() => this.startupRecoveryCommands.delete(recovery));
-    }
-    await removal;
+    };
+    await (source === "runtime"
+      ? this.beforeStartupRepair(remove)
+      : this.withStateMutation(remove));
+  }
+
+  /** Why an account which an earlier start-up already removed left the browser blocked. */
+  private accountRemovalCause(): AppErrorCode | null {
+    const { protectionRequested, suspensionCause: cause } = this.security;
+    const removed = cause === "unauthorized" || cause === "api_token_expired";
+    return protectionRequested && removed ? cause : null;
   }
 
   /**
@@ -6298,6 +6809,7 @@ export class AppController {
     delete released.backoffLevel;
     delete released.limitedRetries;
     delete released.connectedSince;
+    delete released.heldSince;
     if (!keepDelay) delete released.retryAfterMs;
     return released;
   }
@@ -6465,6 +6977,8 @@ export class AppController {
     retry = true,
     // An expiry is no failed attempt: its retry is due at once and counts for no backoff.
     immediate = false,
+    // When the retry was due which an attempt of the user came before.
+    scheduled: number | null = null,
   ): Promise<void> {
     if (!this.isCurrent(expectedId)) return;
     const abandoned = this.activeSession;
@@ -6539,6 +7053,10 @@ export class AppController {
         ? EXPIRY_RECONNECT_DELAY_MS
         : Math.max(this.retryDelay(level), retryAfterMs);
       const retryNotBefore = this.serverRetryDeadline(retryAfterMs);
+      // That retry stays due, and only its own failure counts: asking again never delays it.
+      const now = this.dependencies.now();
+      const kept = scheduled !== null && scheduled > now && scheduled < now + delay;
+      const retryAt = kept ? scheduled : now + delay;
       // Unlike retriesSuspended(), the creation marker only defers a retryable failure:
       // settling that creation resumes it (see settleAbandonedCreation).
       const retryable =
@@ -6566,12 +7084,24 @@ export class AppController {
       this.failureSuspendedRetries = !retryable;
       // Every attempt forgets the last refusal first: a setting which is taken meanwhile
       // leaves it unresolved. A permission is checked again once the setting returns.
-      const { suspensionCause } = this.security;
+      const { suspensionCause, retrySuspended, heldSince } = this.security;
       const refused = isPermissionError(suspensionCause) ? null : suspensionCause;
       const held =
         !shouldRetry && (isProxyControlError(reported) || reported === "webrtc_control_unavailable")
           ? reported
           : null;
+      // Whether nothing else suspended the retries: protection resumes once it is given back.
+      const onlyHeld =
+        held !== null &&
+        !refused &&
+        this.security.protectionRequested &&
+        !this.security.capacityBlockedLocationId &&
+        (!retrySuspended ||
+          heldSince !== undefined ||
+          isPermissionError(suspensionCause) ||
+          // Any other cause would have ended the deadline of that marker.
+          (this.security.proxyCreationUncertain &&
+            this.security.proxyCreationUncertainUntil !== undefined));
       const failed = withSuspensionCause(
         {
           ...this.security,
@@ -6580,26 +7110,30 @@ export class AppController {
               ? this.security.reconnectAttempts + 1
               : this.security.reconnectAttempts,
           nextRetryAt: shouldRetry
-            ? Math.max(this.dependencies.now() + delay, retryNotBefore ?? 0)
+            ? Math.max(retryAt, retryNotBefore ?? 0)
             : deferredUntil !== null
-              ? Math.max(this.dependencies.now() + delay, retryNotBefore ?? 0, deferredUntil)
+              ? Math.max(retryAt, retryNotBefore ?? 0, deferredUntil)
               : null,
           retrySuspended: !shouldRetry,
           retryNotBefore,
-          backoffLevel: shouldRetry && !immediate ? level + 1 : level,
+          backoffLevel: shouldRetry && !immediate && !kept ? level + 1 : level,
           limitedRetries: limitedRetries + (shouldRetry && limited ? 1 : 0),
         },
         // Kept for the next worker, which could not ask the server again by itself.
         shouldRetry || deferredUntil !== null ? null : held ? refused : cause,
       );
       delete failed.connectedSince;
+      if (onlyHeld)
+        failed.heldSince = (retrySuspended ? heldSince : undefined) ?? this.dependencies.now();
+      else delete failed.heldSince;
       if (failed.backoffLevel === 0) delete failed.backoffLevel;
       if (failed.limitedRetries === 0) delete failed.limitedRetries;
       // A worker which starts before the retry reports this failure, not a generic one.
       if (failed.nextRetryAt !== null && isRetryCause(reported)) failed.retryCause = reported;
       else delete failed.retryCause;
-      // Granting the permission lifts its suspension: the marker then needs its deadline.
-      if (deferredUntil === null && !isPermissionError(cause))
+      // What lifts the suspension, a permission or a setting given back, then needs the
+      // deadline of the marker.
+      if (deferredUntil === null && !isPermissionError(cause) && !onlyHeld)
         delete failed.proxyCreationUncertainUntil;
       this.security = failed;
       this.settingHeld = held;
@@ -6637,26 +7171,48 @@ export class AppController {
     } finally {
       this.failureRecords.delete(record);
     }
+    if (!this.isCurrent(operation.id) || this.security.heldSince === undefined) return;
+    const missing = await this.missingControl();
+    // Given back since that failure was met, the setting is not announced again. A slow browser
+    // may also tell only now that the proxy is held along with WebRTC.
+    if (
+      missing === null ||
+      (isProxyControlError(missing) && this.settingHeld === "webrtc_control_unavailable")
+    )
+      await this.reverifyGuardRoute(operation.id);
   }
 
   /**
-   * Caller holds stateMutation, with the guard closed. The reconnection goes where the
-   * user asked, in the mode asked for: neither the location being left nor an automatic
-   * choice takes over again. A choice which cannot be stored leaves the previous one.
+   * Caller holds stateMutation, with the guard closed or the browser released. The next
+   * connection goes where the user asked, in the mode asked for: neither the location being
+   * left nor an automatic choice takes over again. A choice which cannot be stored leaves
+   * the previous one. So does one whose turn does not come soon enough for a stop.
    */
   private async followRequestedLocation(locationId: string, automatic: boolean): Promise<void> {
     const preferences = this.dependencies.preferences;
     const owner = this.persisted.profile?.userId;
+    const turn = { came: false, lapsed: false };
     try {
       if (preferences?.selectLocation) {
         if (!owner || !preferences.ready(owner)) return;
-        await preferences.selectLocation(automatic, (save, restore) =>
-          this.commitLocationSelection(locationId, save, restore),
-        );
+        const saved = preferences.selectLocation(automatic, async (save, restore) => {
+          // Too late, it could replace a newer choice, or that of another account.
+          if (turn.lapsed || owner !== this.persisted.profile?.userId)
+            throw new LocalError("storage_unavailable");
+          turn.came = true;
+          await this.commitLocationSelection(locationId, save, restore);
+        });
+        if (this.localStops.size > 0) {
+          // Only the wait for the other preferences is given up, never a write which began.
+          await beforeDeadline(saved, SECONDARY_CALL_TIMEOUT_MS);
+          turn.lapsed = true;
+          if (!turn.came) return;
+        }
+        await saved;
       } else await this.persistLocationTarget(locationId, this.accountAbort.signal);
       this.publish({ selectedLocationId: locationId });
     } catch {
-      // The reconnection which follows matters more than its location.
+      // The reconnection or the stop which follows matters more than its location.
     }
   }
 
@@ -6739,7 +7295,27 @@ export class AppController {
     if (blocking) await attempt(() => this.dependencies.proxy.ensureBlockingConfiguration());
     // Every independent guard is attempted even if another mechanism is unavailable.
     await attempt(() => this.dependencies.safety.block(blocking));
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) throw await this.clearestFailure(failure);
+  }
+
+  /**
+   * A VPN extension takes the WebRTC setting along with the proxy. Only the failure of the
+   * proxy says that another extension holds it, and what to do: it explains both. The loss
+   * of protection is not told, nor dealt with, before: a silent browser is given up soon,
+   * and what is already known of the proxy still stands.
+   */
+  private async clearestFailure(failure: Error): Promise<Error> {
+    if (mapError(failure) !== "webrtc_control_unavailable") return failure;
+    return boundedRead(this.dependencies.proxy.assertControllable()).then(
+      () => failure,
+      (error: unknown) => {
+        if (isProxyControlError(mapError(error))) return asError(error);
+        const known = this.settingHeld;
+        return known && isProxyControlError(known) && isLocalFault(error)
+          ? new LocalError(known)
+          : failure;
+      },
+    );
   }
 
   private requiresBlockingGuard(killSwitchEnabled = this.security.killSwitchEnabled): boolean {
@@ -6921,9 +7497,17 @@ export class AppController {
     }
     const { nextRetryAt: retryAt, nextRetryAfterMs } = this.security;
     if (retryAt && nextRetryAfterMs) {
+      const now = this.dependencies.now();
+      // The clock was set back: how much of this delay has passed is not known, and the
+      // alarm of another one may stay silent. The attempt is made at once, and this date
+      // stored: once for each such change. What the server refused or left unanswered waits.
+      const immediate =
+        retryAt - now - nextRetryAfterMs > CLOCK_TOLERANCE_MS &&
+        this.security.retryCause !== "rate_limited" &&
+        !this.security.proxyCreationUncertain;
       const bounded = Math.min(
         retryAt,
-        Math.max(this.dependencies.now() + nextRetryAfterMs, this.security.retryNotBefore ?? 0),
+        Math.max(immediate ? now : now + nextRetryAfterMs, this.security.retryNotBefore ?? 0),
       );
       if (bounded < retryAt) {
         this.security = { ...this.security, nextRetryAt: bounded };
@@ -7335,6 +7919,7 @@ export class AppController {
     trace = this.captureConnectionTrace(),
     selectionRevision?: number,
     requestedMode?: boolean,
+    knownLag = 0,
   ): Promise<ProxySession> {
     const token = this.requireToken();
     const userId = this.requireUserId();
@@ -7353,9 +7938,13 @@ export class AppController {
       if (this.persisted.auth?.accessToken !== token || this.persisted.profile?.userId !== userId)
         throw new DOMException("Account request superseded", "AbortError");
     };
+    // For this call only: the clock may be put right before the next one.
+    const clock: ServerClock = { lag: significantLag(knownLag), corrected: false };
     let proofRetried = false;
     let rotated = false;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    // One turn for each of these three repairs, and one more to succeed.
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const { corrected } = clock;
       const recovery = await this.dependencies.identity.getRecovery(userId);
       assertOwner();
       if (recovery.exhausted) throw new DeviceRecoveryExhaustedError();
@@ -7367,6 +7956,7 @@ export class AppController {
         const session = await this.createSignedProxySessionAttempt(
           locationId,
           deviceId,
+          clock,
           signal,
           trace,
           selectionRevision,
@@ -7405,6 +7995,8 @@ export class AppController {
           proofRetried = true;
           continue;
         }
+        // That refusal gave the time by which the next proof is dated.
+        if (clock.corrected !== corrected) continue;
         let rejectedIdentity =
           error.code === "device_identity_revoked" || error.code === "invalid_device";
         const listRevision = this.deviceListRevision;
@@ -7492,9 +8084,35 @@ export class AppController {
     if (this.retryAllowedAt() > this.dependencies.now()) throw new LocalError("rate_limited");
   }
 
+  /**
+   * A refusal which carries the time of the server tells whether the date of the proof is
+   * what was refused. Returns whether that proof is to be signed again, which is done once.
+   */
+  private correctClock(
+    clock: ServerClock,
+    error: unknown,
+    signedAt: number,
+    requestedAt: number,
+  ): boolean {
+    if (
+      !(error instanceof ApiError) ||
+      error.code !== "device_proof_invalid" ||
+      error.serverTime === undefined
+    )
+      return false;
+    // As for a session: the refusal follows the request, on a clock which may have gone back.
+    const lag = error.serverTime - Math.min(requestedAt, this.dependencies.now());
+    if (this.activeSession) this.followServerClock(this.activeSession, lag);
+    if (clock.corrected || significantLag(error.serverTime - signedAt) === 0) return false;
+    clock.corrected = true;
+    clock.lag = significantLag(lag);
+    return true;
+  }
+
   private async createSignedProxySessionAttempt(
     locationId: string,
     deviceId: string,
+    clock: ServerClock,
     signal?: AbortSignal,
     trace = this.captureConnectionTrace(),
     selectionRevision?: number,
@@ -7505,11 +8123,12 @@ export class AppController {
     // Renewed before anything is sent: a failure here leaves no creation in doubt.
     if (this.dependencies.api.prepareSession)
       await this.dependencies.api.prepareSession(token, signal);
+    const signedAt = this.dependencies.now() + clock.lag;
     const proof = await this.dependencies.identity.createProof(
       userId,
       deviceId,
       locationId,
-      this.dependencies.now(),
+      signedAt,
     );
     if (signal) assertNotAborted(signal);
     const sequence = ++this.creationSequence;
@@ -7524,6 +8143,7 @@ export class AppController {
     };
     this.proxyCreations.add(creation);
     let sent = false;
+    let requestedAt = signedAt;
     try {
       await this.withStateMutation(async () => {
         if (signal) assertNotAborted(signal);
@@ -7555,11 +8175,12 @@ export class AppController {
       sent = true;
       // Once sent, allow the bounded API request to return its identifier.
       // Cancelling the user's intent must not throw away a committed session ID.
-      const requestedAt = this.dependencies.now();
+      requestedAt = this.dependencies.now();
       const session = withClockLag(
         await this.dependencies.api.createProxySession(token, locationId, proof),
         requestedAt,
         this.dependencies.now(),
+        clock.lag !== 0,
       );
       creation.outcome = "created";
       this.rememberRemoteSession(token, session, sequence, userId);
@@ -7623,6 +8244,7 @@ export class AppController {
           // the chosen one, or the next attempt repairs what it refused.
           const repairable =
             !sent ||
+            this.correctClock(clock, error, signedAt, requestedAt) ||
             this.isSelectionSuperseded(selectionRevision, locationId) ||
             isRepairedByNextAttempt(error);
           // Persist the account deadline together with the refusal, even if an active
@@ -8270,6 +8892,12 @@ export class AppController {
     );
   }
 
+  /** A session is about to be asked for: an unanswered renewal is sent again with it. */
+  private hastenAccount(): void {
+    const handle = this.persisted.auth?.accessToken;
+    if (handle) this.dependencies.accountSessions?.hasten(handle);
+  }
+
   private async accountRefused(handle: string): Promise<void> {
     // Let startup migrate the cleanup ledger before it clears any credentials.
     if (this.startupInProgress) await this.initialization;
@@ -8438,8 +9066,8 @@ export class AppController {
    */
   private startRecovery(
     observer?: ConnectionRecorder,
+    change = this.locationChangeOf(this.operationId),
   ): ReturnType<AppController["startOperation"]> {
-    const change = this.locationChangeOf(this.operationId);
     const operation = this.startOperation(observer);
     if (change) this.locationChange = { ...change, operation: operation.id, previous: null };
     return operation;
@@ -8514,10 +9142,10 @@ export class AppController {
    * protection reconnects promptly once nothing suspends automatic retries; returns
    * whether that reconnection was scheduled.
    */
-  private async resumeReconnection(expectedId: number): Promise<boolean> {
+  private async resumeReconnection(expectedId: number, delay = 1_000): Promise<boolean> {
     if (!this.security.protectionRequested || !this.hasValidApiSession() || this.retriesSuspended())
       return false;
-    const nextRetryAt = Math.max(this.dependencies.now() + 1_000, this.retryAllowedAt());
+    const nextRetryAt = Math.max(this.dependencies.now() + delay, this.retryAllowedAt());
     this.security = { ...this.security, retrySuspended: false, nextRetryAt };
     await persistently(async () => {
       await this.writeSecurity();
@@ -9048,6 +9676,29 @@ function securityKey(state: SecurityState): string {
 
 function isProxyControlError(error: AppErrorCode | null): boolean {
   return error === "proxy_controlled_by_extension" || error === "proxy_controlled_by_policy";
+}
+
+/**
+ * Whether the server has ended a session which was not over by its dates when it was issued,
+ * should the clock which was ahead of them be right by now. A worker which started after that
+ * change cannot tell it, and goes on allowing for the difference.
+ */
+function isOverOnceClockIsRight(session: ProxySession, now: number): boolean {
+  const end = Date.parse(session.expiresAt) - PROXY_EXPIRY_MARGIN_MS;
+  return localIssue(session) < end && now >= end;
+}
+
+/** Two clocks which are closer than this agree, for the server as for the date of a proof. */
+function significantLag(lag: number): number {
+  return Math.abs(lag) > PROOF_CLOCK_GAP_MS ? lag : 0;
+}
+
+function isUndatedProofRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code === "device_proof_invalid" &&
+    error.serverTime === undefined
+  );
 }
 
 /** The next attempt signs again, or enrolls this browser again, and reports what remains. */

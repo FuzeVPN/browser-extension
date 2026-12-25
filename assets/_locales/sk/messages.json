@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Odpojiť"
   },
+  "disconnectSlow": {
+    "message": "Prehliadač reaguje pomaly. Odpájanie stále prebieha. Ak sa nič nezmení, reštartujte prehliadač."
+  },
   "subscription": {
     "message": "Predplatné"
   },
@@ -312,7 +315,7 @@
     "message": "Pripojenie prehliadača už spravuje iné rozšírenie"
   },
   "proxyConflictHelp": {
-    "message": "Váš prehliadač dovoľuje spravovať svoje pripojenie iba jednému rozšíreniu a práve ho používa iné. Vypnite alebo odstráňte toto rozšírenie VPN či proxy v rozšíreniach prehliadača a potom vyberte „$1“: FuzeVPN vašu ochranu ihneď obnoví."
+    "message": "Váš prehliadač dovoľuje spravovať svoje pripojenie iba jednému rozšíreniu a práve ho používa iné. Vypnite alebo odstráňte toto rozšírenie VPN či proxy v rozšíreniach prehliadača: FuzeVPN vašu ochranu automaticky obnoví. Ak si chcete druhé rozšírenie ponechať, vyberte „$1“."
   },
   "proxyConflictWhy": {
     "message": "Prečo to vidím práve teraz?"
@@ -522,7 +525,7 @@
     "message": "Uplatňujú sa výnimky…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Zmena bola prerušená. Dočasná ochrana zostáva aktívna."
+    "message": "Zmena bola prerušená. Skúste to znova."
   },
   "siteExclusionsSaveError": {
     "message": "Zmenu sa nepodarilo dokončiť. Skontrolujte nastavenia a skúste to znova."

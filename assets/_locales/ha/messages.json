@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Cire haɗi"
   },
+  "disconnectSlow": {
+    "message": "Burauza tana jinkirin amsawa. Ana ci gaba da cire haɗi. Idan babu abin da ya canza, rufe burauzar ka sake buɗe ta."
+  },
   "subscription": {
     "message": "Biyan kuɗi"
   },
@@ -312,7 +315,7 @@
     "message": "Wani ƙari yana sarrafa haɗin burauza tuni"
   },
   "proxyConflictHelp": {
-    "message": "Burauzarka tana barin ƙari ɗaya kawai ya sarrafa haɗinta, kuma wani ƙari yana amfani da shi a yanzu. Kashe ko cire wannan ƙarin VPN ko proxy daga ƙare-ƙaren burauza, sannan ka zaɓi “$1”: FuzeVPN zai ci gaba da kare ka nan take."
+    "message": "Burauzarka tana barin ƙari ɗaya kawai ya sarrafa haɗinta, kuma wani ƙari yana amfani da shi a yanzu. Kashe ko cire wannan ƙarin VPN ko proxy daga ƙare-ƙaren burauza: FuzeVPN zai dawo da kariyarka ta atomatik. Don ci gaba da amfani da ɗayan ƙarin, zaɓi “$1”."
   },
   "proxyConflictWhy": {
     "message": "Me ya sa nake ganin wannan yanzu?"
@@ -522,7 +525,7 @@
     "message": "Ana aiwatar da keɓancewa…"
   },
   "siteExclusionsInterrupted": {
-    "message": "An katse canjin. Kariyar wucin gadi tana nan a wurinta."
+    "message": "An katse canjin. Sake gwadawa."
   },
   "siteExclusionsSaveError": {
     "message": "Ba a iya kammala canjin ba. Duba saitunanka kuma sake gwadawa."

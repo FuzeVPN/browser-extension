@@ -24,6 +24,12 @@ export const EXPIRY_RECONNECT_DELAY_MS = 1_000;
 /** Two readings of the clocks may differ by this much without either having been changed. */
 export const CLOCK_TOLERANCE_MS = 1_000;
 /**
+ * A proof which the server refused is signed again when its date was this far from the
+ * time of the server. Two minutes are accepted either way: below this, the date is not
+ * what was refused.
+ */
+export const PROOF_CLOCK_GAP_MS = 30_000;
+/**
  * How long an unanswered proxy session creation suspends automatic retries. It must
  * cover the lifetime of a proxy session: once it has passed, a session which that
  * request may have created has expired, and creating another one duplicates nothing.
@@ -82,6 +88,8 @@ export const RETRY_SPREAD = 0.2;
  * each web request, for as long as the refusal lasts.
  */
 export const RESTORATION_RETRY_MS = 30_000;
+/** How often the requests of pages have a reconnection which waits looked at. */
+export const REQUEST_CHECK_MS = 1_000;
 
 export const ALARM_REFRESH = "fuzevpn-proxy-refresh";
 export const ALARM_EXPIRY = "fuzevpn-proxy-expiry";

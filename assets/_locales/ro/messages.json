@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Deconectare"
   },
+  "disconnectSlow": {
+    "message": "Browserul răspunde cu întârziere. Deconectarea este încă în curs. Dacă nu se schimbă nimic, reporniți browserul."
+  },
   "subscription": {
     "message": "Abonament"
   },
@@ -312,7 +315,7 @@
     "message": "O altă extensie gestionează deja conexiunea browserului"
   },
   "proxyConflictHelp": {
-    "message": "Browserul dvs. permite unei singure extensii să îi gestioneze conexiunea, iar în acest moment o folosește alta. Dezactivați sau eliminați acea extensie VPN sau proxy din extensiile browserului, apoi selectați „$1”: FuzeVPN vă va relua imediat protecția."
+    "message": "Browserul dvs. permite unei singure extensii să îi gestioneze conexiunea, iar în acest moment o folosește alta. Dezactivați sau eliminați acea extensie VPN sau proxy din extensiile browserului: FuzeVPN vă va relua automat protecția. Pentru a păstra cealaltă extensie, selectați „$1”."
   },
   "proxyConflictWhy": {
     "message": "De ce văd acest mesaj acum?"
@@ -522,7 +525,7 @@
     "message": "Se aplică excepții..."
   },
   "siteExclusionsInterrupted": {
-    "message": "Modificarea a fost întreruptă. Blocarea temporară rămâne activă."
+    "message": "Modificarea a fost întreruptă. Încercați din nou."
   },
   "siteExclusionsSaveError": {
     "message": "Schimbarea nu a putut fi finalizată. Verificați setările și încercați din nou."

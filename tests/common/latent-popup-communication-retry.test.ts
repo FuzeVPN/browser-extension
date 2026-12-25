@@ -538,14 +538,15 @@ describe("a popup whose proxy another extension holds", () => {
 
     expect(elements.recoveryPanel!.visible).toBe(true);
     expect(elements.recoveryStatus!.textContent).toBe("proxyConflictTitle");
-    // The instruction names the button to press by its own label.
-    expect(elements.recoveryHelp!.textContent).toBe("proxyConflictHelp[retryConnection]");
+    // The instruction names the button which gives protection up by its own label.
+    expect(elements.recoveryHelp!.textContent).toBe("proxyConflictHelp[disconnect]");
     // Said once: the banner would repeat it in fewer words.
     expect(elements.errorBanner!.visible).toBe(false);
     // Why it shows now, after days without it, is offered and not imposed.
     expect(elements.recoveryWhy!.visible).toBe(true);
     expect(elements.recoveryWhy!.open).toBe(false);
     expect(elements.retryButton).toMatchObject({ textContent: "retryConnection", disabled: false });
+    expect(elements.recoveryDisconnectButton).toMatchObject({ visible: true, disabled: false });
   });
 
   it("returns to the usual recovery text for any other failure", () => {
@@ -746,6 +747,40 @@ describe("the exclusion editor when a popup stays open", () => {
     await settle();
     expect(subject.exclusionRequestPending).toBe(false);
     expect(subject.exclusionRequestFailed).toBe(true);
+  });
+
+  it("OK C7 a site typed again is said to be on the list, even one which can no longer be added", () => {
+    const { subject, elements } = setup();
+    const policy = {
+      revision: 1,
+      enabled: true,
+      entries: [
+        { domain: "github.io", includeSubdomains: true },
+        { domain: "example.org", includeSubdomains: false },
+      ],
+    };
+    const listed = signedIn(1);
+    listed.siteExclusions = { ...listed.siteExclusions, saved: policy, applied: policy };
+    subject.render(listed, true);
+    const typed = (value: string, includeSubdomains: boolean) => {
+      elements.exclusionInput!.value = value;
+      elements.exclusionSubdomains!.checked = includeSubdomains;
+      elements.exclusionInput!.dispatch("input");
+      const { visible, textContent } = elements.exclusionInputError!;
+      return [visible ? textContent : "", elements.addExclusionButton!.disabled];
+    };
+    for (const includeSubdomains of [true, false])
+      for (const value of ["github.io", "https://GitHub.io/a", "example.org"])
+        expect(typed(value, includeSubdomains)).toEqual(["siteExclusionDuplicate", true]);
+    // Another suffix is refused with its subdomains, and accepted by its exact address.
+    expect(typed("co.uk", true)).toEqual(["siteExclusionInvalid", true]);
+    expect(typed("co.uk", false)).toEqual(["", false]);
+    expect(typed("not a site", true)).toEqual(["siteExclusionInvalid", true]);
+    expect(typed("", true)).toEqual(["", true]);
+    // Without it in the list, it is refused as any other suffix.
+    subject.render(signedIn(2), true);
+    expect(typed("github.io", true)).toEqual(["siteExclusionInvalid", true]);
+    expect(typed("github.io", false)).toEqual(["", false]);
   });
 
   it("writes the live preview only when the displayed domain changes", () => {

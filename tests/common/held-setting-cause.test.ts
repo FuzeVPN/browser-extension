@@ -3,6 +3,7 @@
 import { ApiError } from "../../src/core/api/client";
 import { ProxyControlError } from "../../src/core/background/proxy-controller";
 import { SafetyError } from "../../src/core/background/network-safety";
+import { ALARM_RECONNECT } from "../../src/core/shared/config";
 import { authenticatedState, createHarness, NOW } from "./helpers";
 
 type Harness = ReturnType<typeof createHarness>;
@@ -124,7 +125,7 @@ describe("protection suspended by a setting which another extension holds", () =
     },
   );
 
-  it("OK REP3 withdraws the message once the WebRTC setting returns, without reconnecting", async () => {
+  it("OK REP3 withdraws the message once the WebRTC setting returns, then connects again", async () => {
     const h = await connected();
     const proofs = h.api.proofs.length;
     const giveBack = await takeWebRtc(h);
@@ -146,15 +147,16 @@ describe("protection suspended by a setting which another extension holds", () =
       trafficBlocked: true,
       webRtcProtected: true,
       error: null,
-      nextRetryAt: null,
+      nextRetryAt: NOW + 1_000,
     });
-    // Nothing is connected again without being asked for.
+    // The pages stay blocked until then: nothing is connected yet.
     expect(h.api.proofs).toHaveLength(proofs);
-    expect(h.alarms.reconnectAt).toBeNull();
+    expect(h.alarms.reconnectAt).toBe(NOW + 1_000);
 
-    h.setNow(NOW + 60_000);
-    expect(await h.controller.retryConnection()).toEqual({ ok: true });
+    h.setNow(NOW + 1_000);
+    await h.controller.handleAlarm(ALARM_RECONNECT);
     expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+    expect(h.api.proofs).toHaveLength(proofs + 1);
   });
 
   it.each([true, false])(
@@ -183,6 +185,153 @@ describe("protection suspended by a setting which another extension holds", () =
         });
         vi.restoreAllMocks();
       }
+    },
+  );
+
+  // A VPN extension takes both, in an order of its own. Only the message about the proxy says
+  // that another extension holds it, and what to do.
+  it("OK REP3 names the proxy while another extension holds it along with WebRTC", async () => {
+    const orders = [
+      ["proxy", "WebRTC"],
+      ["WebRTC", "proxy"],
+    ] as const;
+    for (const killSwitch of [true, false])
+      for (const taken of orders)
+        for (const [first, last] of orders) {
+          const h = await connected();
+          expect(await h.controller.updateSecurityPreferences(killSwitch, true)).toEqual({
+            ok: true,
+          });
+          const shows = async (error: string) => {
+            for (const read of [
+              () => Promise.resolve(),
+              () => readsAndSettings(h),
+              () => h.controller.handlePrivacyChange(),
+            ]) {
+              await read();
+              expect
+                .soft([killSwitch, ...taken, first, h.controller.getSnapshot().error])
+                .toEqual([killSwitch, ...taken, first, error]);
+            }
+          };
+          const giveBack = { proxy: async () => {}, WebRTC: async () => {} };
+          for (const setting of taken)
+            giveBack[setting] = await { proxy: takeProxy, WebRTC: takeWebRtc }[setting](h);
+          await shows("proxy_controlled_by_extension");
+          await giveBack[first]();
+          await shows(
+            first === "proxy" ? "webrtc_control_unavailable" : "proxy_controlled_by_extension",
+          );
+          await giveBack[last]();
+          expect(h.controller.getSnapshot()).toMatchObject({
+            protected: false,
+            protectionRequested: true,
+            error: null,
+            nextRetryAt: NOW + 1_000,
+          });
+          vi.restoreAllMocks();
+        }
+  });
+
+  it("tells the loss of WebRTC within a second when the proxy setting does not answer", async () => {
+    const h = await connected();
+    let answer: () => void = () => undefined;
+    const silent = new Promise<void>((resolve) => (answer = resolve));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      vi.spyOn(h.proxy, "assertControllable").mockReturnValue(silent);
+      h.safety.events.length = 0;
+      const taken = takeWebRtc(h);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        protected: false,
+        error: "webrtc_control_unavailable",
+      });
+      // The allowance is withdrawn at once as well: no page goes on with the setting open.
+      expect(h.safety.events).toContain("suspend");
+      answer();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await taken;
+      expect(h.safety.status.trafficBlocked).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("records the loss of WebRTC when the proxy setting never answers and browsing is not cut", async () => {
+    const h = await connected();
+    expect(await h.controller.updateSecurityPreferences(false, true)).toEqual({ ok: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      vi.spyOn(h.proxy, "assertControllable").mockReturnValue(new Promise(() => undefined));
+      void takeWebRtc(h);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: "error",
+        protected: false,
+        error: "webrtc_control_unavailable",
+      });
+      expect(h.securityStorage.state).toMatchObject({ retrySuspended: true, heldSince: NOW });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])(
+    "names the proxy once a slow browser tells that it is held too (kill switch: %s)",
+    async (killSwitch) => {
+      const h = await connected();
+      expect(await h.controller.updateSecurityPreferences(killSwitch, true)).toEqual({ ok: true });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const read = vi.spyOn(h.proxy, "assertControllable").mockImplementation(
+          () =>
+            new Promise((_, reject) => {
+              setTimeout(() => reject(new ProxyControlError(OTHER)), 1_500);
+            }),
+        );
+        h.proxy.level = OTHER;
+        const taken = takeWebRtc(h);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(h.controller.getSnapshot()).toMatchObject({
+          protected: false,
+          error: "webrtc_control_unavailable",
+        });
+        await vi.advanceTimersByTimeAsync(10_000);
+        await taken;
+        const told = { status: "error", error: "proxy_controlled_by_extension" };
+        expect(h.controller.getSnapshot()).toMatchObject(told);
+
+        // Its silence at the next event takes nothing back.
+        read.mockReturnValue(new Promise(() => undefined));
+        void h.controller.handlePrivacyChange();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(h.controller.getSnapshot()).toMatchObject(told);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    "names the proxy when the worker starts while both are held (kill switch: %s)",
+    async (killSwitch) => {
+      const h = await connected();
+      expect(await h.controller.updateSecurityPreferences(killSwitch, true)).toEqual({ ok: true });
+      await takeProxy(h);
+      await takeWebRtc(h);
+      const next = createHarness({
+        persisted: h.storage.persisted,
+        security: structuredClone(h.securityStorage.state!),
+        safety: h.safety,
+      });
+      Object.assign(next.proxy, { level: OTHER, active: null, blockingRoute: false });
+      await next.controller.initialize();
+      expect(next.controller.getSnapshot()).toMatchObject({
+        protected: false,
+        protectionRequested: true,
+        error: "proxy_controlled_by_extension",
+      });
     },
   );
 

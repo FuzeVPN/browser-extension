@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Shkëput"
   },
+  "disconnectSlow": {
+    "message": "Shfletuesi po vonon të përgjigjet. Shkëputja vazhdon ende. Nëse nuk ndryshon asgjë, rinisni shfletuesin."
+  },
   "subscription": {
     "message": "Abonimi"
   },
@@ -312,7 +315,7 @@
     "message": "Një shtesë tjetër po e menaxhon tashmë lidhjen e shfletuesit"
   },
   "proxyConflictHelp": {
-    "message": "Shfletuesi juaj lejon vetëm një shtesë të menaxhojë lidhjen e tij, dhe tani po e përdor një tjetër. Çaktivizoni ose hiqni atë shtesë VPN ose proxy te shtesat e shfletuesit, pastaj zgjidhni «$1»: FuzeVPN do ta rifillojë menjëherë mbrojtjen tuaj."
+    "message": "Shfletuesi juaj lejon vetëm një shtesë të menaxhojë lidhjen e tij, dhe tani po e përdor një tjetër. Çaktivizoni ose hiqni atë shtesë VPN ose proxy te shtesat e shfletuesit: FuzeVPN do ta rifillojë automatikisht mbrojtjen tuaj. Për të mbajtur shtesën tjetër, zgjidhni «$1»."
   },
   "proxyConflictWhy": {
     "message": "Pse po e shoh këtë tani?"
@@ -522,7 +525,7 @@
     "message": "Duke zbatuar përjashtimet…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Ndryshimi u ndërpre. Mbrojtja e përkohshme mbetet në fuqi."
+    "message": "Ndryshimi u ndërpre. Provoni përsëri."
   },
   "siteExclusionsSaveError": {
     "message": "Ndryshimi nuk mund të përfundohej. Kontrolloni cilësimet dhe provoni përsëri."

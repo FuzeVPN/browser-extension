@@ -2307,6 +2307,30 @@ describe("DiagnosticService en usage depuis une page ou après redémarrage", ()
     await first;
   });
 
+  it("OK LIV5 the worker says that it cannot read the reports, until it has read them", async () => {
+    const f = fixture();
+    const created = await f.send({ type: "diagnostics_run" });
+    expectPrepared(created);
+    await f.settle();
+    const read = f.storage.session.get.getMockImplementation()!;
+    f.storage.session.get.mockImplementation(async (id) => {
+      if (id === DIAGNOSTIC_DRAFTS_KEY) throw new Error("drafts");
+      return read(id);
+    });
+    const restored = f.restart();
+    restored.establishAccount();
+    // Without this mark an empty list means that nothing was ever prepared.
+    expect((await restored.handle({ type: "diagnostics_state" })).state).toMatchObject({
+      reports: [],
+      draftsUnavailable: true,
+    });
+    f.storage.session.get.mockImplementation(read);
+    await restored.initialize();
+    const { state } = await restored.handle({ type: "diagnostics_state" });
+    expect(state.reports).toMatchObject([{ id: created.reportId, status: "ready" }]);
+    expect(state).not.toHaveProperty("draftsUnavailable");
+  });
+
   it("OK DG3 la suppression durable est confirmée même si la reprogrammation échoue", async () => {
     const f = fixture();
     const client = await currentClient(f.service);

@@ -87,6 +87,19 @@ export async function unlessSilent<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
+/**
+ * A native read which only helps, given up after a second in every case and not made again.
+ * A stop counts its silence like that of the others: the reads which follow do not wait for it.
+ */
+export async function helpfulRead<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await boundedRead(read());
+  } catch (error) {
+    if (error instanceof NativeTimeoutError) silent = stops > 0;
+    return null;
+  }
+}
+
 /** Bound one native call which is not worth holding a stop or a connection for. */
 export function boundedCall<T>(call: Promise<T>): Promise<T> {
   return withReadDeadline(SECONDARY_CALL_TIMEOUT_MS, (wait) => wait(call), CallTimeoutError);

@@ -23,7 +23,9 @@ import type { AccountSessionStorage } from "../storage/account-session-storage";
 const EXPIRY_MARGIN_MS = 5 * 60_000;
 /** A server which does not know the conversion is asked again after this delay. */
 const CLASSIC_RETRY_MS = 24 * 60 * 60_000;
-const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 60_000, 5 * 60_000];
+/** Also separates the rotations which no server answers, however often a connection is tried. */
+const SHORTEST_RETRY_DELAY_MS = 2_000;
+const RETRY_DELAYS_MS = [SHORTEST_RETRY_DELAY_MS, 5_000, 15_000, 60_000, 5 * 60_000];
 const MAX_RETRY_DELAY_MS = 60 * 60_000;
 /** A token this instance just asked for is not renewed again, whatever the clock says. */
 const RECENT_ROTATION_MS = 30_000;
@@ -50,6 +52,8 @@ interface SessionRecord {
   retryAt: number | null;
   /** The delay which `retryAt` was set from: a corrected system clock never waits longer. */
   retryDelay?: number | null;
+  /** That delay follows a rotation which no server answered: none asked for it. */
+  unanswered?: boolean;
   /**
    * How many rotations failed in a row. Kept with the session: the delays go on growing
    * for the workers which follow, each of which would otherwise start from the shortest.
@@ -309,6 +313,23 @@ export class AccountSessions {
     });
   }
 
+  /**
+   * A connection is about to be tried, which has delays of its own. A rotation which no
+   * server answered is then sent again with it, in place of the one which was due later:
+   * the network may be back. A delay which follows an answer always stands.
+   */
+  hasten(handle: string): void {
+    const record = this.records.get(handle);
+    if (!record?.unanswered) return;
+    const runtime = this.state(handle);
+    const spared = (record.retryDelay ?? 0) - SHORTEST_RETRY_DELAY_MS;
+    if (spared <= 0 || !this.deferred(runtime)) return;
+    runtime.retryAt = (runtime.retryAt ?? 0) - spared;
+    record.retryAt = (record.retryAt ?? 0) - spared;
+    record.retryDelay = SHORTEST_RETRY_DELAY_MS;
+    runtime.failures = Math.max(0, runtime.failures - 1);
+  }
+
   /** Renews in the background what the account will need next; never throws. */
   touch(handle: string): void {
     void this.credential(handle).catch(() => undefined);
@@ -533,7 +554,12 @@ export class AccountSessions {
     );
   }
 
-  private defer(record: SessionRecord, runtime: RuntimeState, retryAfterSeconds?: number): void {
+  private defer(
+    record: SessionRecord,
+    runtime: RuntimeState,
+    retryAfterSeconds?: number,
+    unanswered = false,
+  ): void {
     const step = RETRY_DELAYS_MS[Math.min(runtime.failures, RETRY_DELAYS_MS.length - 1)] ?? 0;
     runtime.failures += 1;
     record.failures = runtime.failures;
@@ -542,6 +568,7 @@ export class AccountSessions {
     runtime.retryAt = this.monotonic() + delay;
     record.retryAt = this.now() + delay;
     record.retryDelay = delay;
+    record.unanswered = unanswered;
   }
 
   /**
@@ -612,7 +639,8 @@ export class AccountSessions {
       // No answer, or an unreadable one: the server may have applied the rotation.
       runtime.doubt = true;
       runtime.unknownAt = null;
-      this.defer(record, runtime);
+      const answered = !(error instanceof NetworkError) || error.kind === "invalid_response";
+      this.defer(record, runtime, undefined, !answered);
       await this.persist().catch(() => undefined);
       return;
     }
@@ -753,6 +781,7 @@ export class AccountSessions {
         classicUntil: record.classicUntil,
         retryAt: record.retryAt,
         ...(record.retryAt !== null && record.retryDelay ? { retryDelay: record.retryDelay } : {}),
+        ...(record.retryAt !== null && record.unanswered ? { unanswered: true } : {}),
         ...(record.failures > 0 ? { failures: record.failures } : {}),
         unknownSince: record.unknownSince,
         refused: record.refused,
@@ -987,6 +1016,7 @@ function decodeRecord(entry: unknown): SessionRecord | null {
     classicUntil: timestamp(entry.classicUntil),
     retryAt: timestamp(entry.retryAt),
     retryDelay: Math.max(0, timestamp(entry.retryDelay) ?? 0) || null,
+    unanswered: entry.unanswered === true,
     failures:
       typeof entry.failures === "number" &&
       Number.isSafeInteger(entry.failures) &&

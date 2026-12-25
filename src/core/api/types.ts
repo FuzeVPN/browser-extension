@@ -58,23 +58,38 @@ export interface ProxySession {
   issuedAt: string;
   expiresAt: string;
   refreshAfterSeconds: number;
-  /** How far the clock of this device is behind these dates. Absent when it is not. */
+  /**
+   * How far the clock of this device is behind these dates, or ahead of them when it is
+   * negative. Absent when it is neither: see setClockLag().
+   */
   clockLagMs?: number;
+}
+
+/** Storage refuses a session whose delay is none: the field then goes. */
+export function setClockLag(session: ProxySession, lag: number): void {
+  if (lag) session.clockLagMs = lag;
+  else delete session.clockLagMs;
 }
 
 /**
  * The server dates a session by its own clock. On a device whose clock is behind, those
  * dates come too late: the session would end before its renewal, and be used after its
  * end. It is issued after it was asked for, so that time stands for the date of issue.
+ *
+ * Dates which come too early can as well be those of a slow answer: a clock is only taken
+ * for ahead once the server has shown it, by refusing a proof for its date (`measured`).
  */
 export function withClockLag(
   session: ProxySession,
   requestedAt: number,
   receivedAt: number,
+  measured = false,
 ): ProxySession {
   const issuedAt = Date.parse(session.issuedAt);
-  if (!(issuedAt > receivedAt)) return session;
-  return { ...session, clockLagMs: issuedAt - Math.min(requestedAt, receivedAt) };
+  if (!measured && !(issuedAt > receivedAt)) return session;
+  const dated = { ...session };
+  setClockLag(dated, issuedAt - Math.min(requestedAt, receivedAt));
+  return dated;
 }
 
 /** When the session was issued, on the clock of this device. */

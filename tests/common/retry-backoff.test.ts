@@ -159,6 +159,38 @@ describe("the delay before a connection is tried again", () => {
     expect(delay(h, NOW + 5 * SECOND)).toBe(seconds * SECOND);
   });
 
+  it("is not extended by a user who tries again before it ends", async () => {
+    const h = createHarness({ persisted: authenticatedState() });
+    await h.controller.initialize();
+    h.api.createError = new ApiError("capacity_unavailable", 503);
+    await h.controller.connect("frankfurt-01");
+    const due = NOW + 30 * SECOND;
+    expect(h.alarms.reconnectAt).toBe(due);
+
+    for (const elapsed of [5, 10, 29]) {
+      h.setNow(NOW + elapsed * SECOND);
+      expect(await h.controller.retryConnection()).toMatchObject({ ok: false });
+      expect(h.securityStorage.state).toMatchObject({ nextRetryAt: due, backoffLevel: 1 });
+      expect(h.alarms.reconnectAt).toBe(due);
+    }
+    // The retry which was due counts as it would have without those attempts.
+    h.setNow(due);
+    await h.controller.handleAlarm(ALARM_RECONNECT);
+    expect(delay(h, due)).toBe(60 * SECOND);
+    expect(h.securityStorage.state?.backoffLevel).toBe(2);
+  });
+
+  it("follows what the server asks of such an attempt", async () => {
+    const h = createHarness({ persisted: authenticatedState() });
+    await h.controller.initialize();
+    h.api.createError = new ApiError("capacity_unavailable", 503);
+    await h.controller.connect("frankfurt-01");
+    h.setNow(NOW + 10 * SECOND);
+    h.api.createError = new ApiError("rate_limited", 429, 45);
+    await h.controller.retryConnection();
+    expect(h.alarms.reconnectAt).toBe(NOW + 55 * SECOND);
+  });
+
   it("is never shorter than what the server asked for", async () => {
     const h = createHarness({ persisted: authenticatedState(), random: () => 0 });
     await h.controller.initialize();
@@ -283,6 +315,10 @@ describe("what is stored of the retries", () => {
     const up: SecurityState = { ...base, connectedSince: NOW, backoffLevel: 1 };
     await storage.write(up);
     await expect(storage.read(false, null)).resolves.toEqual(up);
+
+    const held: SecurityState = { ...base, retrySuspended: true, heldSince: NOW };
+    await storage.write(held);
+    await expect(storage.read(false, null)).resolves.toEqual(held);
   });
 
   it.each([
@@ -298,6 +334,8 @@ describe("what is stored of the retries", () => {
     ["a negative level", { backoffLevel: -1 }, "backoffLevel"],
     ["a time which is none", { connectedSince: "now" }, "connectedSince"],
     ["a time of zero", { connectedSince: 0 }, "connectedSince"],
+    ["a hold since no time", { heldSince: "now" }, "heldSince"],
+    ["a hold since zero", { heldSince: 0 }, "heldSince"],
   ])("drops %s", async (_name, stored, field) => {
     local[SECURITY_STORAGE_KEY] = { ...base, ...stored };
 

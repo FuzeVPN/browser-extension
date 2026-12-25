@@ -18,7 +18,11 @@ function event<T>() {
 }
 
 /** `kept` is what the browser session holds: an earlier worker's, shared with a later one. */
-function fixture(initialPermission?: Promise<boolean>, kept: Record<string, unknown> = {}) {
+function fixture(
+  initialPermission?: Promise<boolean>,
+  kept: Record<string, unknown> = {},
+  onRequest?: () => void,
+) {
   const session = proxySession();
   const owned: ProxySetting = {
     levelOfControl: "controlled_by_this_extension",
@@ -70,6 +74,7 @@ function fixture(initialPermission?: Promise<boolean>, kept: Record<string, unkn
     wasUsedProxyChallenge,
     isSessionCurrent: () => true,
     now: () => state.now,
+    ...(onRequest ? { onRequest } : {}),
   });
   handler.register();
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -104,6 +109,28 @@ function fixture(initialPermission?: Promise<boolean>, kept: Record<string, unkn
 
 describe("request-bound proxy authentication ownership", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("tells of each request once it is remembered, whatever then goes wrong", async () => {
+    const told = vi.fn<() => void>(() => {
+      throw new Error("unavailable");
+    });
+    const f = fixture(undefined, {}, told);
+    await f.settle();
+    expect(f.start("1")).toBeUndefined();
+    expect(f.start("2")).toBeUndefined();
+    expect(told).toHaveBeenCalledTimes(2);
+    // Both kept what they are answered with, even while the listener is being told.
+    const answers: Promise<unknown>[] = [];
+    told.mockImplementation(() => void answers.push(f.challenge("3")));
+    f.start("3");
+    for (const id of ["1", "2"])
+      expect(await f.challenge(id)).toMatchObject({
+        authCredentials: { username: f.session.username },
+      });
+    expect(await answers[0]).toMatchObject({
+      authCredentials: { username: f.session.username },
+    });
+  });
 
   it("leaves an unrelated proxy immediately without waiting for FuzeVPN restoration", async () => {
     const f = fixture();

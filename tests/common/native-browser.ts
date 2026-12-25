@@ -451,3 +451,120 @@ export async function silencesRetainingStop(
   }
   return retaining;
 }
+
+/** The settings of the proxy as the extension reaches them, so that a test can replace one call. */
+function proxySettings(platform: "chromium" | "firefox"): {
+  clear: (details: { scope: string }) => Promise<void>;
+} {
+  const api = platform === "chromium" ? globalThis.chrome : globalThis.browser;
+  return api.proxy.settings as unknown as ReturnType<typeof proxySettings>;
+}
+
+/** The start of the worker which finds a stop left to finish, over a protection in place. */
+export async function resumingStop(
+  platform: "chromium" | "firefox",
+  order: "disconnect" | "logout",
+  fault: { silent?: (call: string) => boolean; delay?: number } = {},
+) {
+  const browser = await duringOperation(platform, "a privacy event", {}, 1_000);
+  const api = platform === "chromium" ? globalThis.chrome : globalThis.browser;
+  await within(api.storage.local.set({ fuzevpnStopOrder: order }), 0);
+  Object.assign(browser.probe, fault);
+  const controller = browser.restart();
+  return { ...browser, controller, started: controller.initialize().then(() => "done") };
+}
+
+/** The reads, silent one kind after the other then all at once, which keep such a stop longer. */
+export async function silencesRetainingUnfinishedStop(
+  platform: "chromium" | "firefox",
+  ms: number,
+): Promise<string[]> {
+  const retaining: string[] = [];
+  for (const [order, ends] of [
+    ["disconnect", "disconnected"],
+    ["logout", "logged_out"],
+  ] as const)
+    for (const silenced of [...NATIVE_READS, null]) {
+      const silent = (call: string) => silenced === null || call === silenced;
+      const browser = await resumingStop(platform, order, { silent });
+      const ended = await within(browser.started, ms);
+      const { status, error } = browser.controller.getSnapshot();
+      if (ended !== "done" || status !== ends || error || browser.owned() || browser.ruleCount())
+        retaining.push(
+          `${order}, ${silenced ?? "every read"}: ${ended} ${status} ${String(error)}`,
+        );
+    }
+  return retaining;
+}
+
+/**
+ * The reads which, 3 seconds late, defeat the connection asked for while such a stop is being
+ * finished: that stop is withdrawn, and the browser is only slow.
+ */
+export async function slownessDefeatingConnection(
+  platform: "chromium" | "firefox",
+): Promise<string[]> {
+  const defeating: string[] = [];
+  const kinds = [...NATIVE_READS].filter((call) => call !== "alarms.get");
+  for (const slow of kinds)
+    // As the worker starts, then once it knows of that stop, whose first reads are under way.
+    for (const elapsed of [0, 100]) {
+      const silent = (call: string) => call === slow;
+      const browser = await resumingStop(platform, "disconnect", { silent, delay: 3_000 });
+      if (elapsed > 0) await vi.advanceTimersByTimeAsync(elapsed);
+      const answer = await within(browser.controller.connect("frankfurt-01"), 200_000);
+      const { status, protected: shown } = browser.controller.getSnapshot();
+      if (answer === "pending" || !answer.ok || status !== "connected" || !shown)
+        defeating.push(`${slow}, ${String(elapsed)} ms: ${JSON.stringify(answer)} ${status}`);
+    }
+  return defeating;
+}
+
+/** The states shown while the browser does not answer to the removal of the proxy, then after it. */
+export async function statesWithoutRemoval(
+  platform: "chromium" | "firefox",
+  ms: number,
+): Promise<{ meanwhile: string[]; after: string }> {
+  const browser = await duringOperation(platform, "a privacy event", {}, 1_000);
+  const settings = proxySettings(platform);
+  const clear = settings.clear;
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  settings.clear = async (details) => {
+    await answered;
+    await clear(details);
+  };
+  const shown = () => {
+    const { status, protected: protection } = browser.controller.getSnapshot();
+    return `${status}${protection ? ", protected" : ""}`;
+  };
+  const stop = browser.controller.disconnect();
+  const meanwhile = new Set<string>();
+  for (let waited = 0; waited < ms; waited += 1_000) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    meanwhile.add(shown());
+  }
+  // The deadlines of a stop are those of the whole worker: none is left behind here.
+  answer();
+  await within(stop, 10_000);
+  return { meanwhile: [...meanwhile], after: shown() };
+}
+
+/**
+ * A stop whose browser accepts the removals of the proxy without making the first `kept` ones,
+ * and is 3 seconds late to say what became of it. `route.removals` counts the ones asked for.
+ */
+export async function stopKeepingRoute(platform: "chromium" | "firefox", kept: number) {
+  const browser = await duringOperation(platform, "a privacy event", {}, 1_000);
+  const settings = proxySettings(platform);
+  const clear = settings.clear;
+  const route = { removals: 0 };
+  settings.clear = async (details) => {
+    route.removals += 1;
+    if (route.removals > kept) await clear(details);
+  };
+  const silent = (call: string) => call === "proxy.settings.get";
+  Object.assign(browser.probe, { silent, delay: 3_000 });
+  const stopped = await within(browser.controller.disconnect(), 1_500);
+  return { ...browser, route, stopped };
+}

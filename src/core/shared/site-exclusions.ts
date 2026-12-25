@@ -77,8 +77,12 @@ export class SiteExclusionValidationError extends Error {
   }
 }
 
-/** Canonical ASCII hostname; paths, ports and queries do not narrow an exception. */
-export function normalizeSiteExclusion(input: string, includeSubdomains: boolean): SiteExclusion {
+/**
+ * Canonical ASCII hostname; paths, ports and queries do not narrow an exception. A saved
+ * site is judged without the public suffix rules: it stays the choice of the user when a
+ * later list turns it into a suffix.
+ */
+export function normalizeSavedExclusion(input: string, includeSubdomains: boolean): SiteExclusion {
   if (typeof input !== "string" || typeof includeSubdomains !== "boolean") {
     throw new SiteExclusionValidationError("invalid");
   }
@@ -116,9 +120,6 @@ export function normalizeSiteExclusion(input: string, includeSubdomains: boolean
   ) {
     throw new SiteExclusionValidationError("local");
   }
-  if (publicSuffixLength(labels) === labels.length) {
-    throw new SiteExclusionValidationError("public_suffix");
-  }
   if (
     reservedDestinations.some(
       (reserved) => domain === reserved || (includeSubdomains && reserved.endsWith(`.${domain}`)),
@@ -129,13 +130,36 @@ export function normalizeSiteExclusion(input: string, includeSubdomains: boolean
   return { domain, includeSubdomains };
 }
 
+/** The same for a new site, which cannot take every site of a public suffix with it. */
+export function normalizeSiteExclusion(input: string, includeSubdomains: boolean): SiteExclusion {
+  const entry = normalizeSavedExclusion(input, includeSubdomains);
+  const labels = entry.domain.split(".");
+  if (includeSubdomains && publicSuffixLength(labels) === labels.length) {
+    throw new SiteExclusionValidationError("public_suffix");
+  }
+  return entry;
+}
+
+/** Each site of a valid list can be added, or was already saved with its subdomains. */
+export function acceptsNewExclusions(saved: SiteExclusion[], next: SiteExclusion[]): boolean {
+  return next.every(({ domain, includeSubdomains }) => {
+    if (saved.some((entry) => entry.domain === domain && entry.includeSubdomains)) return true;
+    try {
+      normalizeSiteExclusion(domain, includeSubdomains);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** A well-formed entry whose destination, and not its form, is refused by these rules. */
 export function isRefusedDestination(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const { domain, includeSubdomains } = value as Record<string, unknown>;
   if (typeof domain !== "string" || typeof includeSubdomains !== "boolean") return false;
   try {
-    normalizeSiteExclusion(domain, includeSubdomains);
+    normalizeSavedExclusion(domain, includeSubdomains);
     return false;
   } catch (error) {
     return error instanceof SiteExclusionValidationError && error.reason !== "invalid";
@@ -177,7 +201,7 @@ export function validateSiteExclusionPolicy(value: unknown): value is SiteExclus
       return false;
     }
     try {
-      const normalized = normalizeSiteExclusion(entry.domain, entry.includeSubdomains);
+      const normalized = normalizeSavedExclusion(entry.domain, entry.includeSubdomains);
       if (normalized.domain !== entry.domain || seen.has(normalized.domain)) return false;
       seen.add(normalized.domain);
     } catch {

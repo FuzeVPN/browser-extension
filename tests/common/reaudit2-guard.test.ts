@@ -3,7 +3,7 @@
 import { ApiError, NetworkError } from "../../src/core/api/client";
 import type { ProxySession } from "../../src/core/api/types";
 import type { ProxyControlLevel } from "../../src/platform/contracts/proxy";
-import { authenticatedState, createHarness } from "./helpers";
+import { authenticatedState, createHarness, NOW } from "./helpers";
 
 type Harness = ReturnType<typeof createHarness>;
 
@@ -100,14 +100,23 @@ describe("guard route takeover over a block without automatic retries", () => {
     expectBlockedBy(h, "subscription_required");
 
     // A retry refused by the takeover is the latest failure: its control error does not
-    // explain the block once the takeover ends, and the older reason is not restored.
+    // explain the block once the takeover ends, and the older reason is not restored. That
+    // takeover alone stopped it: it is made again.
     await changeControl(h, "controlled_by_other_extensions");
     expect(await h.controller.retryConnection(false)).toMatchObject({
       ok: false,
       commandError: "proxy_controlled_by_extension",
     });
     await changeControl(h, "controlled_by_this_extension");
-    expectBlockedBy(h, null);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "blocked",
+      protected: false,
+      trafficBlocked: true,
+      blockingScope: "all",
+      error: null,
+      nextRetryAt: NOW + 1_000,
+    });
+    expect(h.alarms.reconnectAt).toBe(NOW + 1_000);
   });
 });
 

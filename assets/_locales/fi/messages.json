@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Katkaise yhteys"
   },
+  "disconnectSlow": {
+    "message": "Selain vastaa hitaasti. Yhteyttä katkaistaan edelleen. Jos mikään ei muutu, käynnistä selain uudelleen."
+  },
   "subscription": {
     "message": "Tilaus"
   },
@@ -312,7 +315,7 @@
     "message": "Toinen laajennus hallitsee jo selaimen yhteyttä"
   },
   "proxyConflictHelp": {
-    "message": "Selaimesi antaa vain yhden laajennuksen hallita yhteyttään, ja juuri nyt sitä käyttää toinen laajennus. Poista kyseinen VPN- tai välityspalvelinlaajennus käytöstä tai poista se selaimen laajennuksista ja valitse sitten ”$1”: FuzeVPN jatkaa suojaustasi heti."
+    "message": "Selaimesi antaa vain yhden laajennuksen hallita yhteyttään, ja juuri nyt sitä käyttää toinen laajennus. Poista kyseinen VPN- tai välityspalvelinlaajennus käytöstä tai poista se selaimen laajennuksista: FuzeVPN palauttaa suojauksesi automaattisesti. Jos haluat pitää toisen laajennuksen, valitse ”$1”."
   },
   "proxyConflictWhy": {
     "message": "Miksi näen tämän nyt?"
@@ -522,7 +525,7 @@
     "message": "Otetaan poikkeuksia käyttöön…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Muutos keskeytyi. Väliaikainen suojaus pysyy voimassa."
+    "message": "Muutos keskeytyi. Yritä uudelleen."
   },
   "siteExclusionsSaveError": {
     "message": "Muutosta ei voitu viedä loppuun. Tarkista asetukset ja yritä uudelleen."

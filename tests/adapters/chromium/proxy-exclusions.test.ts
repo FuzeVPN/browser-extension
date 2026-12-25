@@ -6,6 +6,8 @@ import {
   proxyConfig,
 } from "../../../src/platform/chromium/proxy-controller";
 import type { SiteExclusion } from "../../../src/core/shared/site-exclusions";
+import { SITE_EXCLUSIONS_KEY } from "../../../src/core/storage/site-exclusion-storage";
+import { nativeBrowser } from "../../common/native-browser";
 import { proxySession } from "./helpers";
 
 const previous: SiteExclusion[] = [{ domain: "example.com", includeSubdomains: true }];
@@ -184,5 +186,39 @@ describe("proxy site exclusions", () => {
     await expect(
       new PlatformProxyService().updateExistingExclusions(previous, next),
     ).rejects.toThrow();
+  });
+});
+
+describe("a saved site which became a public suffix, over the real adapters", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("OK C7 Chromium keeps such a site direct through a connection, a change and a restart", async () => {
+    const kept: SiteExclusion = { domain: "github.io", includeSubdomains: true };
+    const policy = { revision: 4, enabled: true, entries: [kept] };
+    const h = nativeBrowser("chromium");
+    await chrome.storage.local.set({
+      [SITE_EXCLUSIONS_KEY]: { version: 1, saved: policy, applied: policy, pending: false },
+    });
+    const expectKept = (entries: SiteExclusion[]) => {
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: "connected",
+        protected: true,
+        error: null,
+        siteExclusions: { saved: { entries }, applied: { entries }, pending: false, error: false },
+      });
+      expect(h.allowed()).toBe(true);
+      expect(h.settings.proxy.value).toEqual(proxyConfig(proxySession(), entries));
+      const { bypassList } = (h.settings.proxy.value as chrome.proxy.ProxyConfig).rules!;
+      expect(bypassList).toEqual(expect.arrayContaining(["github.io", "*.github.io"]));
+    };
+    expect(await h.controller.connect("frankfurt-01")).toEqual({ ok: true });
+    expectKept([kept]);
+
+    await h.controller.updateSiteExclusions(4, true, [kept, ...next]);
+    expectKept([kept, ...next]);
+
+    await h.restart().initialize();
+    await h.controller.startupConnectionSettled();
+    expectKept([kept, ...next]);
   });
 });

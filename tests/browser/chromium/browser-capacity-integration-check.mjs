@@ -43,7 +43,10 @@ const germany = {
   country_code: "DE",
   display_name: "Frankfurt capacity fixture",
 };
+const HOUR = 3_600_000;
 const requests = [];
+/** How far from the time of the server the proof of each accepted or misdated request was. */
+const proofOffsets = [];
 const enrollmentKeys = [];
 const createdDevices = [];
 let catalog = [france, germany];
@@ -51,6 +54,10 @@ let mode = "server_full";
 let failRefreshAfterRefusal = false;
 let failNextCatalog = false;
 let sessionSequence = 0;
+/** How far the synthetic server is ahead of this machine. */
+let serverOffset = 0;
+/** The network is cut: no request reaches the synthetic server. */
+let offline = false;
 let context;
 let workerUrl;
 
@@ -127,6 +134,45 @@ async function stopWorker(page) {
     await cdp.detach();
   }
 }
+async function openPopup() {
+  const page = await context.newPage();
+  page.on("pageerror", (error) => report.pageErrors.push(String(error)));
+  await reportErrorEvents(page, (message) => report.pageErrors.push(message));
+  await page.goto(`chrome-extension://${workerUrl.split("/")[2]}/popup/popup.html`);
+  return page;
+}
+/**
+ * Imitates an alarm which stays silent: since Chrome 153, one which is set again once the
+ * clock was set back may not be delivered before the previous time comes round again.
+ */
+async function silenceReconnection(quiet) {
+  await quiet.evaluate(async (delay) => {
+    const name = "fuzevpn-proxy-reconnect";
+    const alarm = await chrome.alarms.get(name);
+    await chrome.alarms.create(name, { when: alarm.scheduledTime + delay });
+  }, 2 * HOUR);
+}
+/**
+ * What a stopped worker finds after its clock was set back: the time of its retry is later
+ * by as much. Neither clock of the browser is touched. The worker takes Date.now when it
+ * starts, so changing that function in a worker which runs would not reach it.
+ */
+async function setBackStoredRetry(quiet, milliseconds) {
+  await quiet.evaluate(async (back) => {
+    const key = "fuzevpnSecurityState";
+    const { [key]: state } = await chrome.storage.local.get(key);
+    await chrome.storage.local.set({ [key]: { ...state, nextRetryAt: state.nextRetryAt + back } });
+  }, milliseconds);
+}
+const pageLoads = (webPage, path) =>
+  webPage.evaluate(
+    (url) =>
+      fetch(url, { cache: "no-store" }).then(
+        (response) => response.ok,
+        () => false,
+      ),
+    path,
+  );
 
 try {
   context = await chromium.launchPersistentContext(createChromiumProfile(), {
@@ -158,6 +204,7 @@ try {
   await context.route("https://api.fuzevpn.com/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
+    if (offline) return route.abort("internetdisconnected");
     requests.push({ path, method });
     if (path === "/v1/auth/extension/token") {
       await assertSyntheticTokenRequest(context, route.request());
@@ -212,6 +259,17 @@ try {
       }
       if (mode === "capacity_unavailable")
         return reply(route, 503, { error: "capacity_unavailable" }, { "Retry-After": "120" });
+      const serverNow = Date.now() + serverOffset;
+      const proofOffset = route.request().postDataJSON().device_timestamp * 1000 - serverNow;
+      proofOffsets.push(proofOffset);
+      // The service accepts two minutes either way, and dates each answer.
+      if (Math.abs(proofOffset) > 120_000)
+        return reply(
+          route,
+          403,
+          { error: "device_proof_invalid" },
+          { Date: new Date(serverNow).toUTCString() },
+        );
       const id = `capacity-session-${++sessionSequence}`;
       return reply(route, 201, {
         id,
@@ -221,8 +279,8 @@ try {
         port: 443,
         username: id,
         password: "synthetic-proxy-password",
-        issued_at: new Date().toISOString(),
-        expires_at: new Date(Date.now() + 1_200_000).toISOString(),
+        issued_at: new Date(serverNow).toISOString(),
+        expires_at: new Date(serverNow + 1_200_000).toISOString(),
         refresh_after_seconds: 900,
       });
     }
@@ -237,10 +295,7 @@ try {
     context.serviceWorkers()[0] ??
     (await context.waitForEvent("serviceworker", { timeout: 15000 }));
   workerUrl = worker.url();
-  const page = await context.newPage();
-  page.on("pageerror", (error) => report.pageErrors.push(String(error)));
-  await reportErrorEvents(page, (message) => report.pageErrors.push(message));
-  await page.goto(`chrome-extension://${workerUrl.split("/")[2]}/popup/popup.html`);
+  let page = await openPopup();
   assert.equal((await command(page, { type: "web_login", disconnectFirst: false })).ok, true);
   await page.locator("#mainView").waitFor({ state: "visible" });
   await page.waitForFunction(
@@ -463,6 +518,77 @@ try {
   );
 
   await command(page, { type: "disconnect" });
+
+  // The clock of this machine is hours away from the server, in either direction.
+  mode = "healthy";
+  for (const offset of [3 * HOUR, -3 * HOUR]) {
+    serverOffset = offset;
+    const beforeRefusal = counts().creations;
+    const dated = await command(page, { type: "connect", locationId: france.id });
+    assert.equal(dated.ok, true, JSON.stringify(dated.commandError));
+    assert.equal(dated.snapshot.protected, true);
+    assert.equal(counts().creations, beforeRefusal + 2);
+    const [refused, accepted] = proofOffsets.slice(-2);
+    assert(Math.abs(refused + offset) < 60_000, String(refused));
+    // Without the Date header of the refusal, nothing could have dated the second proof.
+    assert(Math.abs(accepted) < 60_000, String(accepted));
+    assert.equal((await command(page, { type: "disconnect" })).ok, true);
+  }
+  serverOffset = 0;
+  record("The Date header of a refused proof is readable and dates the next one, once");
+
+  // No window of the extension is open from here on: a page is all that asks for anything.
+  const quiet = await context.newPage();
+  await quiet.goto(`chrome-extension://${workerUrl.split("/")[2]}/privacy-page/privacy.html`);
+  const waitingPage = await context.newPage();
+  await waitingPage.goto("https://probe.capacity.test/");
+  for (const stopped of [false, true]) {
+    offline = true;
+    const down = await command(page, { type: "connect", locationId: france.id });
+    assert.equal(down.commandError, "network_error");
+    assert.equal(down.snapshot.trafficBlocked, true);
+    assert(down.snapshot.nextRetryAt > Date.now());
+    await page.close();
+    if (stopped) {
+      await stopWorker(quiet);
+      await setBackStoredRetry(quiet, 2 * HOUR);
+    }
+    await silenceReconnection(quiet);
+    offline = false;
+    const beforePage = counts().creations;
+    if (!stopped) {
+      // A page asked for before the delay has passed is blocked, and hastens nothing.
+      assert.equal(await pageLoads(waitingPage, "/early"), false);
+      await new Promise((resolve) =>
+        setTimeout(resolve, down.snapshot.nextRetryAt - Date.now() + 1000),
+      );
+      assert.equal(counts().creations, beforePage);
+    }
+    assert.equal(await pageLoads(waitingPage, "/blocked"), false);
+    await waitForRead(
+      () => counts().creations,
+      (creations) => creations === beforePage + 1,
+      {
+        message: "The page which was blocked did not bring the connection back",
+      },
+    );
+    await waitForRead(() => pageLoads(waitingPage, "/again"), Boolean, {
+      message: "Pages did not open again",
+      intervalMs: 250,
+    });
+    assert.equal(counts().creations, beforePage + 1);
+    page = await openPopup();
+    assert.equal((await snapshot(page)).protected, true);
+    assert.equal((await command(page, { type: "disconnect" })).ok, true);
+    record(
+      stopped
+        ? "A blocked page starts a stopped worker whose clock was set back, and the connection returns"
+        : "A blocked page makes a reconnection which is due although its alarm stays silent",
+    );
+  }
+  await waitingPage.close();
+  await quiet.close();
+
   mode = "healthy";
   assert.equal((await command(page, { type: "connect", locationId: france.id })).ok, true);
   mode = "capacity_unavailable";

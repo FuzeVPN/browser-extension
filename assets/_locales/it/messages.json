@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Disconnetti"
   },
+  "disconnectSlow": {
+    "message": "Il browser tarda a rispondere. La disconnessione è ancora in corso. Se non cambia nulla, riavvia il browser."
+  },
   "subscription": {
     "message": "Abbonamento"
   },
@@ -303,16 +306,16 @@
     "message": "Protezione non disponibile — navigazione non bloccata"
   },
   "recoveryHelp": {
-    "message": "Riprova per riprendere la protezione. Disconnettere consente di navigare senza FuzeVPN."
+    "message": "Riprova per riprendere la protezione. «Disconnetti» consente di navigare senza FuzeVPN."
   },
   "sessionRefusedHelp": {
-    "message": "Accedi di nuovo al tuo account per riprendere la protezione. Disconnettere consente di navigare senza FuzeVPN."
+    "message": "Accedi di nuovo al tuo account per riprendere la protezione. «Disconnetti» consente di navigare senza FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Un’altra estensione gestisce già la connessione del browser"
   },
   "proxyConflictHelp": {
-    "message": "Il tuo browser consente a una sola estensione di gestire la sua connessione, e in questo momento la sta usando un’altra. Disattiva o rimuovi quell’estensione VPN o proxy dalle estensioni del browser, poi seleziona «$1»: FuzeVPN riprenderà subito la tua protezione."
+    "message": "Il tuo browser consente a una sola estensione di gestire la sua connessione, e in questo momento la sta usando un’altra. Disattiva o rimuovi quell’estensione VPN o proxy dalle estensioni del browser: FuzeVPN riprenderà automaticamente la tua protezione. Per mantenere l’altra estensione, seleziona «$1»."
   },
   "proxyConflictWhy": {
     "message": "Perché lo vedo adesso?"
@@ -522,7 +525,7 @@
     "message": "Applicazione delle eccezioni…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Modifica interrotta. Il blocco temporaneo resta attivo."
+    "message": "Modifica interrotta. Riprova."
   },
   "siteExclusionsSaveError": {
     "message": "Impossibile completare la modifica. Controlla le impostazioni e riprova."

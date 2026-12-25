@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { ApiError, type ApiService } from "../../src/core/api/client";
+import { ApiError, NetworkError, type ApiService } from "../../src/core/api/client";
 import { ProxyControlError } from "../../src/core/background/proxy-controller";
-import { ALARM_EXPIRY, ALARM_REFRESH } from "../../src/core/shared/config";
+import { ALARM_EXPIRY, ALARM_RECONNECT, ALARM_REFRESH } from "../../src/core/shared/config";
 import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import { normalizeSiteExclusion } from "../../src/core/shared/site-exclusions";
 import {
@@ -197,20 +197,28 @@ describe("a change of location when the session being left ends first", () => {
     });
   });
 
-  it("OK IP3 the answer to an interrupted change already names the location which stands", async () => {
-    // Interrupted by a stop, the previous location stays selected.
-    const stopped = await changing(100_000);
-    const stop = stopped.h.controller.disconnect();
-    stopped.finish();
-    expect(await stopped.change).toEqual(SUPERSEDED);
-    expect(stopped.h.controller.getSnapshot()).toMatchObject({ selectedLocationId: FIRST });
+  it("OK IP3 a change interrupted by a stop or an expiry leaves the requested location selected", async () => {
+    // Interrupted by a stop, the requested one waits for the next connection.
+    const { h: stopped, change: given, finish } = await changing(100_000);
+    const stop = stopped.controller.disconnect();
+    finish();
+    expect(await given).toEqual(SUPERSEDED);
     expect(await stop).toEqual({ ok: true });
-    await settle();
-    expect(stopped.h.controller.getSnapshot()).toMatchObject({
+    expect(stopped.controller.getSnapshot()).toMatchObject({
       status: "disconnected",
-      selectedLocationId: FIRST,
+      protectionRequested: false,
+      error: null,
+      selectedLocationId: SECOND,
     });
-    expect(stopped.h.storage.persisted.selectedLocationId).toBe(FIRST);
+    expect(stopped.storage.persisted).toMatchObject({
+      autoConnect: false,
+      selectedLocationId: SECOND,
+    });
+    expect(stopped.securityStorage.state).toMatchObject({
+      protectionRequested: false,
+      selectedLocationId: SECOND,
+    });
+    expect(stopped.proxy.active).toBeNull();
 
     // Interrupted by the expiry of the session being left, the requested one takes over.
     const h = await connected();
@@ -237,6 +245,39 @@ describe("a change of location when the session being left ends first", () => {
     expect(h.controller.getSnapshot()).toMatchObject({ selectedLocationId: SECOND });
     await expiry;
   });
+
+  it.each([
+    ["a stop", (h: Harness) => h.controller.disconnect()],
+    [
+      "an expiry",
+      (h: Harness) => {
+        h.setNow(NOW + 600_000);
+        return h.controller.handleAlarm(ALARM_EXPIRY);
+      },
+    ],
+  ] as [string, (h: Harness) => Promise<unknown>][])(
+    "OK IP3 a newer choice made in another window stands after %s",
+    async (_name, end) => {
+      const third = { ...LOCATIONS[1]!, id: "paris-01" };
+      const h = await connected(undefined, [...LOCATIONS, third]);
+      h.setNow(NOW + 590_000);
+      const answer = deferred();
+      h.api.createWait = answer.promise;
+      const sent = h.api.proofs.length;
+      const change = h.controller.changeLocation(SECOND);
+      await vi.waitFor(() => expect(h.api.proofs).toHaveLength(sent + 1));
+      expect(await h.controller.selectLocation(third.id)).toEqual({ ok: true });
+      const ended = end(h);
+      await settle();
+      h.api.createWait = null;
+      answer.resolve();
+      await Promise.all([change, ended]);
+      await settle();
+      expect(h.controller.getSnapshot()).toMatchObject({ selectedLocationId: third.id });
+      expect(h.storage.persisted.selectedLocationId).toBe(third.id);
+      expect(h.securityStorage.state?.selectedLocationId).toBe(third.id);
+    },
+  );
 
   it("keeps the previous location when the change itself fails", async () => {
     const h = await connected();
@@ -551,7 +592,21 @@ describe("the kill switch changed while the requested protection is down", () =>
 });
 
 describe("a location chosen while the protection is not displayed", () => {
-  it("OK G3 a choice made during a refused restoration replaces the session kept for it", async () => {
+  /** As in the worker: the location and its mode are stored in a single write. */
+  const preferences: NonNullable<Parameters<typeof createHarness>[0]>["preferences"] = {
+    matches: async () => true,
+    invalidate: () => undefined,
+    ready: () => true,
+    selectLocation: (_automatic, commit) =>
+      commit(
+        async () => undefined,
+        async () => undefined,
+      ),
+    adopt: async () => undefined,
+  };
+
+  /** A worker whose restoration another extension refuses: its session is kept meanwhile. */
+  async function refusedRestoration() {
     const kept = proxySession("kept", FIRST);
     const h = createHarness({
       persisted: authenticatedState({ autoConnect: true }),
@@ -570,17 +625,141 @@ describe("a location chosen while the protection is not displayed", () => {
       protected: false,
       error: "proxy_controlled_by_extension",
     });
+    const giveBack = async () => {
+      h.proxy.level = "controllable_by_this_extension";
+      configured.mockRestore();
+      await h.controller.handleProxyControlLost("controllable_by_this_extension");
+      await h.controller.startupConnectionSettled();
+    };
+    return { h, giveBack };
+  }
+
+  it("OK G3 a choice made during a refused restoration replaces the session kept for it", async () => {
+    const { h, giveBack } = await refusedRestoration();
     expect(await h.controller.selectLocation(SECOND)).toEqual({ ok: true });
-    h.proxy.level = "controllable_by_this_extension";
-    configured.mockRestore();
-    await h.controller.handleProxyControlLost("controllable_by_this_extension");
-    await h.controller.startupConnectionSettled();
+    await giveBack();
     expect(h.controller.getSnapshot()).toMatchObject({
       protected: true,
       activeLocationId: SECOND,
       selectedLocationId: SECOND,
     });
     expect(h.api.revoked).toContain("kept");
+  });
+
+  it.each([
+    ["the kill switch", false, true],
+    ["the WebRTC protection", true, false],
+  ])("it replaces that session too when %s retries the restoration", async (_name, kill, rtc) => {
+    const { h, giveBack } = await refusedRestoration();
+    const write = h.storage.writePersisted.bind(h.storage);
+    vi.spyOn(h.storage, "writePersisted").mockImplementationOnce(async (...args) => {
+      await settle();
+      await write(...args);
+    });
+    const setting = h.controller.updateSecurityPreferences(kill, rtc);
+    expect(await h.controller.selectLocation(SECOND)).toEqual({ ok: true });
+    await setting;
+    await giveBack();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protected: true,
+      activeLocationId: SECOND,
+      selectedLocationId: SECOND,
+      securityPreferences: { killSwitchEnabled: kill, webRtcProtectionEnabled: rtc },
+    });
+    expect(h.securityStorage.state?.selectedLocationId).toBe(SECOND);
+    expect(h.api.revoked).toContain("kept");
+  });
+
+  it.each([
+    ["an event of the browser", (h: Harness) => h.controller.handleProxyPermissionsChanged()],
+    ["a click", (h: Harness) => h.controller.retryConnection()],
+  ] as [string, (h: Harness) => Promise<unknown>][])(
+    "it replaces that session at any interval when %s retries the restoration",
+    async (_name, repair) => {
+      for (let steps = 0; steps < 120; steps += 1) {
+        const { h, giveBack } = await refusedRestoration();
+        const choice = h.controller.selectLocation(SECOND);
+        for (let step = 0; step < steps; step += 1) await Promise.resolve();
+        const [answer] = await Promise.all([choice, repair(h)]);
+        await giveBack();
+        const { activeLocationId, selectedLocationId } = h.controller.getSnapshot();
+        expect({ steps, answer, activeLocationId, selectedLocationId }).toEqual({
+          steps,
+          answer: { ok: true },
+          activeLocationId: SECOND,
+          selectedLocationId: SECOND,
+        });
+      }
+    },
+  );
+
+  it("it outlives an alarm which corrects its deadline while the choice is stored", async () => {
+    const time = vi.spyOn(performance, "now").mockReturnValue(50_000);
+    try {
+      const h = createHarness({
+        persisted: authenticatedState(),
+        preferences,
+      });
+      await h.controller.initialize();
+      await h.controller.refreshAccount();
+      vi.spyOn(h.api, "getSubscription").mockRejectedValueOnce(new NetworkError("network"));
+      expect(await h.controller.connect(FIRST)).toMatchObject({ commandError: "network_error" });
+      h.setNow(NOW - 3_600_000);
+      const writing = deferred();
+      const stored = deferred();
+      const write = h.storage.writePersisted.bind(h.storage);
+      vi.spyOn(h.storage, "writePersisted").mockImplementationOnce(async (...args) => {
+        writing.resolve();
+        await stored.promise;
+        await write(...args);
+      });
+      const choice = h.controller.selectLocation(SECOND, undefined, false);
+      await writing.promise;
+      const alarm = h.controller.handleAlarm(ALARM_RECONNECT);
+      await settle();
+      stored.resolve();
+      expect(await choice).toEqual({ ok: true });
+      await alarm;
+      expect(h.securityStorage.state).toMatchObject({
+        selectedLocationId: SECOND,
+        nextRetryAt: NOW - 3_600_000 + 30_000,
+      });
+      time.mockReturnValue(80_000);
+      h.setNow(NOW - 3_600_000 + 30_000);
+      await h.controller.handleAlarm(ALARM_RECONNECT);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        protected: true,
+        activeLocationId: SECOND,
+        selectedLocationId: SECOND,
+      });
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it("it is not stored over by a restoration which a busy browser refuses meanwhile", async () => {
+    const h = createHarness({ persisted: authenticatedState(), preferences });
+    vi.spyOn(h.safety, "suspend").mockRejectedValue(new Error("busy"));
+    await h.controller.initialize();
+    await h.controller.refreshAccount();
+    expect(h.controller.getSnapshot()).toMatchObject({ error: "unknown_error" });
+    const written = deferred();
+    const verified = deferred();
+    const write = h.securityStorage.write.bind(h.securityStorage);
+    vi.spyOn(h.securityStorage, "write").mockImplementationOnce(async (...args) => {
+      await write(...args);
+      written.resolve();
+      await verified.promise;
+    });
+    const choice = h.controller.selectLocation(SECOND, undefined, false);
+    await written.promise;
+    const repair = h.controller.retryConnection();
+    await settle();
+    verified.resolve();
+    expect(await choice).toEqual({ ok: true });
+    await repair;
+    // What the next worker reads.
+    expect(h.securityStorage.state?.selectedLocationId).toBe(SECOND);
   });
 
   it("OK G8 a choice made while an exclusion is applied moves the standing session", async () => {

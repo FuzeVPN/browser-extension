@@ -9,6 +9,8 @@ export interface ProxyAuthDependencies {
   wasUsedProxyChallenge(challenger: ProxyChallenger): Promise<boolean>;
   isSessionCurrent(session: ProxySession): boolean;
   onAuthenticationFailure?(session: ProxySession): Promise<void>;
+  /** Told of each request which starts, once its provenance is kept. Chromium only. */
+  onRequest?(): void;
   now(): number;
   restoreTimeoutMs?: number;
 }

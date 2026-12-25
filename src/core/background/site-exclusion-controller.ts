@@ -3,6 +3,7 @@
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
 import { boundedRead, NativeTimeoutError, withReadDeadline } from "../shared/read-deadline";
 import {
+  acceptsNewExclusions,
   effectiveExclusions,
   intersectExclusions,
   validateSiteExclusionPolicy,
@@ -93,11 +94,20 @@ export class SiteExclusionController {
     if (check) await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) => wait(check));
   }
 
+  /** The popup is not the only sender: a site too broad to be added is refused here too. */
+  private assertValid(target: SiteExclusionPolicy): void {
+    if (
+      !validateSiteExclusionPolicy(target) ||
+      !acceptsNewExclusions(this.record.saved.entries, target.entries)
+    )
+      throw new Error("invalid_site_exclusions");
+  }
+
   async stage(expectedRevision: number, enabled: boolean, entries: SiteExclusion[]): Promise<void> {
     if (!this.storage || this.pending || expectedRevision !== this.record.saved.revision)
       throw new Error("site_exclusion_revision_conflict");
     const target: SiteExclusionPolicy = { revision: expectedRevision + 1, enabled, entries };
-    if (!validateSiteExclusionPolicy(target)) throw new Error("invalid_site_exclusions");
+    this.assertValid(target);
     // Syntax and DNS length do not establish Chrome RE2 support. Preflight even
     // disabled entries, so enabling a saved policy cannot arm an impossible journal.
     await this.validateRules(entries);
@@ -137,7 +147,7 @@ export class SiteExclusionController {
     if (expectedRevision !== this.record.saved.revision)
       throw new Error("site_exclusion_revision_conflict");
     const target: SiteExclusionPolicy = { revision: expectedRevision + 1, enabled, entries };
-    if (!validateSiteExclusionPolicy(target)) throw new Error("invalid_site_exclusions");
+    this.assertValid(target);
     return target;
   }
 

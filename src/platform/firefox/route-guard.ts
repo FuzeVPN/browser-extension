@@ -2,7 +2,7 @@
 
 import { API_BASE_URL, ROUTE_GUARD_RESTORE_TIMEOUT_MS } from "../../core/shared/config";
 import { NativeTimeoutError } from "../../core/shared/read-deadline";
-import { normalizeSiteExclusion, type SiteExclusion } from "../../core/shared/site-exclusions";
+import { normalizeSavedExclusion, type SiteExclusion } from "../../core/shared/site-exclusions";
 import { requestUsesProxy } from "./proxy-controller";
 
 import type { RouteGuardDependencies, RouteGuardState } from "../contracts/route-guard";
@@ -126,8 +126,9 @@ function isOwnApiRequest(details: GuardedRequest, destination: URL, root: string
 function isExcluded(hostname: string, exclusions: SiteExclusion[]): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   return exclusions.some((entry) => {
-    // A corrupted or unvalidated read can never widen direct-route authorization.
-    const normalized = normalizeSiteExclusion(entry.domain, entry.includeSubdomains);
+    // A corrupted or unvalidated read can never widen direct-route authorization. A site
+    // which became a public suffix is neither: refusing it would cancel every page.
+    const normalized = normalizeSavedExclusion(entry.domain, entry.includeSubdomains);
     if (normalized.domain !== entry.domain) throw new Error("invalid_site_exclusions");
     return host === entry.domain || (entry.includeSubdomains && host.endsWith(`.${entry.domain}`));
   });

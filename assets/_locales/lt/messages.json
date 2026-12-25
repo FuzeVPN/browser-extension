@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Atjungti"
   },
+  "disconnectSlow": {
+    "message": "Naršyklė lėtai reaguoja. Atjungimas dar vyksta. Jei niekas nepasikeis, paleiskite naršyklę iš naujo."
+  },
   "subscription": {
     "message": "Prenumerata"
   },
@@ -312,7 +315,7 @@
     "message": "Naršyklės ryšį jau valdo kitas plėtinys"
   },
   "proxyConflictHelp": {
-    "message": "Jūsų naršyklė leidžia savo ryšį valdyti tik vienam plėtiniui, o šiuo metu juo naudojasi kitas. Išjunkite arba pašalinkite tą VPN arba tarpinio serverio plėtinį naršyklės plėtinių sąraše, tada pasirinkite „$1“: FuzeVPN iškart atnaujins jūsų apsaugą."
+    "message": "Jūsų naršyklė leidžia savo ryšį valdyti tik vienam plėtiniui, o šiuo metu juo naudojasi kitas. Išjunkite arba pašalinkite tą VPN arba tarpinio serverio plėtinį naršyklės plėtinių sąraše: FuzeVPN automatiškai atnaujins jūsų apsaugą. Jei norite pasilikti kitą plėtinį, pasirinkite „$1“."
   },
   "proxyConflictWhy": {
     "message": "Kodėl tai matau dabar?"
@@ -522,7 +525,7 @@
     "message": "Taikomos išimtys…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Pakeitimas nutrauktas. Laikinoji apsauga tebegalioja."
+    "message": "Pakeitimas nutrauktas. Bandykite dar kartą."
   },
   "siteExclusionsSaveError": {
     "message": "Nepavyko užbaigti pakeitimo. Patikrinkite nustatymus ir bandykite dar kartą."

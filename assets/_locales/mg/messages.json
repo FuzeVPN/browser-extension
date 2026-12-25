@@ -6,13 +6,13 @@
     "message": "Arovy ny fiainanao manokana ary hamafiso ny fiarovana anao amin'ny tsindry iray monja."
   },
   "siteExclusionsReloadRequired": {
-    "message": "Avereno ampidirina ny FuzeVPN avy amin'ny mpitantana fanitarana ao amin'ny mpitety mba hamitana ny fanavaozana sy hampiasana ny tranonkala maningana."
+    "message": "Avereno ampidirina ny FuzeVPN avy amin'ny mpitantana fanitarana ao amin'ny mpitety mba hamitana ny fanavaozana sy hampiasana ny lisitry ny tranonkala ivelan'ny VPN."
   },
   "extensionCommunicationError": {
     "message": "Tsy mamaly ny fanitarana. Akatony ity varavarankely ity, dia avereno ampidirina ny FuzeVPN avy amin'ny mpitantana fanitarana ao amin'ny mpitety."
   },
   "actionDisconnected": {
-    "message": "FuzeVPN — Tapaka"
+    "message": "FuzeVPN — Tsy mifandray"
   },
   "actionConnected": {
     "message": "FuzeVPN — Voaaro ity mpitety ity"
@@ -63,7 +63,7 @@
     "message": "Hanidy"
   },
   "statusDisconnected": {
-    "message": "Tapaka"
+    "message": "Tsy mifandray"
   },
   "statusConnecting": {
     "message": "Mifandray…"
@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Hanapaka"
   },
+  "disconnectSlow": {
+    "message": "Ela vao mamaly ny mpitety. Mbola mitohy ny fanapahana ny fifandraisana. Raha tsy misy miova, akatony ny mpitety dia sokafy indray."
+  },
   "subscription": {
     "message": "Famandrihana"
   },
@@ -126,13 +129,13 @@
     "message": "Tsy misy daty fahataperana"
   },
   "browserOnlyNotice": {
-    "message": "Ity mpitety ity ihany. Tsy voakasika ny rindranasa sy mpitety hafa."
+    "message": "Ho an'ity mpitety ity ihany ny fiarovana. Tsy voaaro ny rindranasa sy ny mpitety hafa."
   },
   "resendVerification": {
     "message": "Handefa indray ny mailaka"
   },
   "incognitoHelp": {
-    "message": "Ny fitetezana manokana dia mampiasa ny fiarovana mitovy raha toa ka navela hiasa amin'ny fomba manokana ao amin'ny fikiran'ny mpitety ny fanitarana ihany."
+    "message": "Tsy voaaro ny fitetezana manokana raha tsy avela hiasa amin'ny fomba manokana ny fanitarana ao amin'ny fikiran'ny mpitety."
   },
   "manageAccount": {
     "message": "Hitantana ny kaontiko"
@@ -312,7 +315,7 @@
     "message": "Fanitarana hafa no efa mitantana ny fifandraisan'ny mpitety"
   },
   "proxyConflictHelp": {
-    "message": "Fanitarana iray ihany no avelan'ny mpitetinao hitantana ny fifandraisany, ary misy hafa mampiasa azy amin'izao fotoana izao. Vonoy na esory ao amin'ny fanitaran'ny mpitety io fanitarana VPN na proxy io, avy eo safidio ny “$1”: haverin'ny FuzeVPN avy hatrany ny fiarovana anao."
+    "message": "Fanitarana iray ihany no avelan'ny mpitetinao hitantana ny fifandraisany, ary misy hafa mampiasa azy amin'izao fotoana izao. Vonoy na esory ao amin'ny fanitaran'ny mpitety io fanitarana VPN na proxy io: haverin'ny FuzeVPN ho azy ny fiarovana anao. Mba hitazonana ny fanitarana hafa, safidio ny “$1”."
   },
   "proxyConflictWhy": {
     "message": "Nahoana aho no mahita an'ity izao?"
@@ -339,7 +342,7 @@
     "message": "Sakana vonjy maika"
   },
   "killSwitchHelp": {
-    "message": "Manakana ny fangatahana tranonkala vaovao raha tapaka ny fifandraisana VPN. Mbola azo idirana ivelan'ny VPN ny tranonkala maningana."
+    "message": "Manakana ny fangatahana tranonkala vaovao raha tapaka ny fifandraisana VPN. Mbola azo idirana ny tranonkala ivelan'ny VPN."
   },
   "webRtcProtection": {
     "message": "Fiarovana WebRTC"
@@ -363,7 +366,7 @@
     "message": "Tsy mandeha ny famerana WebRTC"
   },
   "localNetworkHelp": {
-    "message": "Voasakana mandritra ny fiarovana ny adiresy IP eo an-toerana sy ny anarana eo an-toerana mahazatra. Mety mbola hanome fidirana amin'ny tambajotra eo an-toerana ny sehatra maningana. Tsy miova ny fikirana IPv6 an'ny rafitra."
+    "message": "Voasakana mandritra ny fiarovana ny adiresy IP eo an-toerana sy ny anarana eo an-toerana mahazatra. Mety mbola hanome fidirana amin'ny tambajotra eo an-toerana ny sehatra ivelan'ny VPN. Tsy miova ny fikirana IPv6 an'ny rafitra."
   },
   "securityLimits": {
     "message": "Momba ity fiarovana ity"
@@ -456,13 +459,13 @@
     "message": "Tsy vita ny fiovana. Mety efa voatahiry ny fikirana sasany. Hamarino ny safidy aseho alohan'ny hanandramana indray."
   },
   "siteExclusions": {
-    "message": "Tranonkala maningana"
+    "message": "Tranonkala ivelan'ny VPN"
   },
   "siteExclusionsHelp": {
     "message": "Mampiasa ny fifandraisanao tsy misy FuzeVPN ireo tranonkala ireo, na dia tapaka aza ny VPN."
   },
   "siteExclusionsEnabled": {
-    "message": "Hampandeha ny maningana"
+    "message": "Avelao ny tranonkala sasany tsy handalo amin'ny VPN"
   },
   "siteExclusionInput": {
     "message": "Sehatra na URL"
@@ -480,7 +483,7 @@
     "message": "Hanampy tranonkala"
   },
   "siteExclusionsEmpty": {
-    "message": "Tsy misy tranonkala maningana. Ampio fotsiny ireo tranonkala tianao hampiasaina tsy misy VPN."
+    "message": "Tsy misy tranonkala ivelan'ny VPN. Ampio fotsiny ireo tranonkala tianao hampiasaina tsy misy VPN."
   },
   "siteExclusionsCount": {
     "message": "Tranonkala $1 / $2"
@@ -495,7 +498,7 @@
     "message": "Hanala: $1"
   },
   "siteExclusionsDetails": {
-    "message": "Ahoana no fiasan'ny maningana?"
+    "message": "Ahoana no fiasan'ny lisitra ivelan'ny VPN?"
   },
   "siteExclusionsResources": {
     "message": "Mijanona ho voaaro ny loharano avy amin'ny sehatra hafa. Ny fanavahana pejy iray dia tsy manavaka ho azy ireo votoatiny hafa ao aminy."
@@ -504,25 +507,25 @@
     "message": "Avereno ampidirina ny tranonkala aorian'ny fiovana. Mety hitazona ny lalana teo aloha ny fifandraisana efa misy."
   },
   "siteExclusionsWebRtc": {
-    "message": "Mijanona ho fikirana ankapobeny ny fiarovana WebRTC, eny fa na ho an'ny tranonkala maningana aza."
+    "message": "Mijanona ho fikirana ankapobeny ny fiarovana WebRTC, eny fa na ho an'ny tranonkala ivelan'ny VPN aza."
   },
   "siteExclusionsLocal": {
     "message": "Voatahiry amin'ity mpitety ity ihany ary mijanona na dia efa nivoaka tamin'ny kaontinao aza ianao."
   },
   "siteExclusionsOn": {
-    "message": "Mandeha ny maningana"
+    "message": "Mandeha ny lisitra ivelan'ny VPN"
   },
   "siteExclusionsOff": {
-    "message": "Tsy mandeha ny maningana"
+    "message": "Tsy mandeha ny lisitra ivelan'ny VPN"
   },
   "siteExclusionsSummary": {
     "message": "Tranonkala ivelan'ny VPN: $1"
   },
   "siteExclusionsPending": {
-    "message": "Mampihatra ny maningana…"
+    "message": "Mampihatra ny lisitra ivelan'ny VPN…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Tapaka ny fiovana. Mbola mihatra ny fanakanana vonjimaika."
+    "message": "Tapaka ny fiovana. Andramo indray."
   },
   "siteExclusionsSaveError": {
     "message": "Tsy vita ny fiovana. Hamarino ny fikiranao dia andramo indray."
@@ -540,19 +543,19 @@
     "message": "Tratra ny fetra 100 tranonkala. Esory ny tranonkala iray hanampiana hafa."
   },
   "statusProtectedExceptions": {
-    "message": "VPN mandeha · maningana: $1"
+    "message": "VPN mandeha · ivelan'ny VPN: $1"
   },
   "statusBlockedExceptions": {
-    "message": "Ny tranonkala maningana ihany no mbola azo idirana"
+    "message": "Ny tranonkala ivelan'ny VPN ihany no mbola azo idirana"
   },
   "securityBlockedExceptions": {
-    "message": "Voasakana ny fitetezana afa-tsy ny tranonkala maningana"
+    "message": "Voasakana ny fitetezana afa-tsy ny tranonkala ivelan'ny VPN"
   },
   "securityBlockUnverified": {
     "message": "Tsy voamarina ny fanakanana"
   },
   "logoutLocalComplete": {
-    "message": "Vita ny fivoahana eo an-toerana."
+    "message": "Tafavoaka amin'ny kaontinao ianao amin'ity fitaovana ity."
   },
   "logoutApiSession": {
     "message": "Fotoam-pidirana amin'ny kaonty ankehitriny"
@@ -588,10 +591,10 @@
     "message": "Mbola miaro ity mpitety ity ny fifandraisanao ankehitriny. Mbola tsy nohamafisin'ny mpizara ny fanavaozana io fifandraisana io."
   },
   "siteExclusionsPreferencesReset": {
-    "message": "Naverina tamin'ny laoniny ny tranonkala maningana voatahiry satria tsy voavaky. Ampio indray ireo tranonkala tianao avahana."
+    "message": "Naverina tamin'ny laoniny ny lisitry ny tranonkala ivelan'ny VPN satria tsy voavaky. Ampio indray ireo tranonkala tianao hampiasaina tsy misy VPN."
   },
   "siteExclusionsConflict": {
-    "message": "Niova ny lisitry ny tranonkala maningana. Jereo izany, dia andramo indray ny fiovanao."
+    "message": "Niova ny lisitry ny tranonkala ivelan'ny VPN. Jereo izany, dia andramo indray ny fiovanao."
   },
   "unavailableLocation": {
     "message": "Tsy azo ampiasaina ny toerana"
@@ -621,7 +624,7 @@
     "message": "Ny angonao"
   },
   "diagnosticsPrivacy": {
-    "message": "Ny JSON an'ny tatitra dia misy toe-javatra ara-teknika sy kaody hadisoana, tsy misy tenimiafina, token, adiresy mailaka, adiresy IP, URL notsidihina na sehatra maningana. Voamarina ny fandefasana ary mampifandray ny tatitra amin'ny kaontinao. Jereo ny fampahafantarana momba ny angona tambajotra."
+    "message": "Ny JSON an'ny tatitra dia misy toe-javatra ara-teknika sy kaody hadisoana, tsy misy tenimiafina, token, adiresy mailaka, adiresy IP, URL notsidihina na sehatra ivelan'ny VPN. Voamarina ny fandefasana ary mampifandray ny tatitra amin'ny kaontinao. Jereo ny fampahafantarana momba ny angona tambajotra."
   },
   "diagnosticsAuto": {
     "message": "Handefa ho azy ny tatitry ny hadisoana lehibe"
@@ -777,7 +780,7 @@
     "message": "Mila ity alalana ity ny Firefox mba hanamboarana ny VPN, na dia amin'ny varavarankely tsotra aza. Sokafy ny about:addons → FuzeVPN, avelao hiasa amin'ny varavarankely manokana izy, dia andramo indray."
   },
   "error_host_permissions_required": {
-    "message": "Ao amin'ny Firefox, sokafy ny about:addons → FuzeVPN → Alalana ary omeo fidirana amin'ny tranonkala rehetra, dia andramo indray."
+    "message": "Ao amin'ny Firefox, sokafy ny about:addons → FuzeVPN → Alalana (Permissions) ary omeo fidirana amin'ny tranonkala rehetra, dia andramo indray."
   },
   "error_host_permissions_required_chromium": {
     "message": "Mila fidirana amin'ny tranonkala rehetra ny FuzeVPN. Tsindrio amin'ny bokotra havanan'ny totozy ny kisariny eo amin'ny bara fitaovan'ny mpitety, omeo fidirana amin'ny tranonkala rehetra, dia andramo indray."
@@ -912,7 +915,7 @@
     "message": "Angona voatahiry ao amin'ny mpitety"
   },
   "privacyNoticeLocal": {
-    "message": "Ny fitahirizan'ny mpitety dia mitazona ny fotoam-pidiranao, ny antsipirian'ny kaontinao, ny safidinao, ny tranonkala maningana ary ny famantarana ny fitaovana. Tazonina hatramin'ny 30 andro ny IP fivoahan'ny VPN farany norefesina ho an'ny toerana tsirairay, mba hanehoana azy raha vao mifandray indray ianao. Tazonina eo an-toerana mandritra ny 10 minitra ny diary ara-teknika, na dia maty aza ny fandefasana tatitra ho azy. Lany daty eo an-toerana aorian'ny 24 ora ny drafitra fanadihadiana sy ny tatitra miandry; atao ny fanadiovana rehefa afaka mandeha ny fanitarana."
+    "message": "Ny fitahirizan'ny mpitety dia mitazona ny fotoam-pidiranao, ny antsipirian'ny kaontinao, ny safidinao, ny lisitry ny tranonkala ivelan'ny VPN ary ny famantarana ny fitaovana. Tazonina hatramin'ny 30 andro ny IP fivoahan'ny VPN farany norefesina ho an'ny toerana tsirairay, mba hanehoana azy raha vao mifandray indray ianao. Tazonina eo an-toerana hatramin'ny 10 minitra ny diary ara-teknika, na dia maty aza ny fandefasana tatitra ho azy. Lany daty eo an-toerana aorian'ny 24 ora ny drafitra fanadihadiana sy ny tatitra miandry; atao ny fanadiovana rehefa afaka mandeha ny fanitarana."
   },
   "privacyNoticeIpTitle": {
     "message": "Fanamarinana IP ampahibemaso sy antoko fahatelo"
@@ -924,7 +927,7 @@
     "message": "Ny votoatin'ny tatitry ny fanadihadiana"
   },
   "privacyNoticeReports": {
-    "message": "Mety ahitana famantarana tatitra kisendrasendra, marika fotoana, dikan-tenin'ny fanitarana sy ny mpitety, fianakavian'ny rafitra fiasana sy ny maritrano, toetry ny fifandraisana sy ny fiarovana, kaody hadisoana, isa, faharetana ary valin'ny fanamarinana ny tatitra. Mety ahitana hetsika ara-teknika vao haingana ny tatitra feno. Ny JSON-ny dia tsy ahitana tenimiafina, token fanamarinana, adiresy mailaka, adiresy IP, URL notsidihina ary sehatra maningana. Afaka mijery sy manondrana tatitra feno ianao alohan'ny handefasana azy."
+    "message": "Mety ahitana famantarana tatitra kisendrasendra, marika fotoana, dikan-tenin'ny fanitarana sy ny mpitety, fianakavian'ny rafitra fiasana sy ny maritrano, toetry ny fifandraisana sy ny fiarovana, kaody hadisoana, isa, faharetana ary valin'ny fanamarinana ny tatitra. Mety ahitana hetsika ara-teknika vao haingana ny tatitra feno. Ny JSON-ny dia tsy ahitana tenimiafina, token fanamarinana, adiresy mailaka, adiresy IP, URL notsidihina ary sehatra ivelan'ny VPN. Afaka mijery sy manondrana tatitra feno ianao alohan'ny handefasana azy."
   },
   "privacyNoticeAccountTitle": {
     "message": "Mpandray sy fifandraisana amin'ny kaonty"

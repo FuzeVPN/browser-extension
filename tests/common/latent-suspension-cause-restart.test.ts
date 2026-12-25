@@ -166,7 +166,6 @@ const readsAndSettings = async ({ controller }: Harness) => {
 describe("the cause of suspended protection, for as long as it is suspended", () => {
   it("OK V6 keeps every refusal which the user must resolve through reads and restarts", async () => {
     for (const [code, status] of [
-      ["device_proof_invalid", 400],
       ["device_exists", 409],
       ["invalid_location", 422],
       ["subscription_required", 403],
@@ -216,6 +215,8 @@ describe("the cause of suspended protection, for as long as it is suspended", ()
         "device_proof_replayed",
         (h) => refuseCreation(h, new ApiError("device_proof_replayed", 409)),
       ],
+      // Its clock may be put right meanwhile: it is tried again too, a few times.
+      ["device_proof_invalid", (h) => refuseCreation(h, new ApiError("device_proof_invalid", 403))],
       ["unknown_error", (h) => refuseCreation(h, new ApiError("a_later_code", 418))],
       [
         "storage_unavailable",

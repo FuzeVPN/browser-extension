@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Katkesta ühendus"
   },
+  "disconnectSlow": {
+    "message": "Brauser vastab aeglaselt. Ühenduse katkestamine jätkub. Kui midagi ei muutu, taaskäivita brauser."
+  },
   "subscription": {
     "message": "Tellimus"
   },
@@ -312,7 +315,7 @@
     "message": "Brauseri ühendust haldab juba mõni teine laiendus"
   },
   "proxyConflictHelp": {
-    "message": "Sinu brauser lubab ühendust hallata ainult ühel laiendusel ja praegu kasutab seda teine. Lülita see VPN- või puhverserveri laiendus brauseri laienduste alt välja või eemalda see ning vali seejärel „$1“: FuzeVPN taastab sinu kaitse kohe."
+    "message": "Sinu brauser lubab ühendust hallata ainult ühel laiendusel ja praegu kasutab seda teine. Lülita see VPN- või puhverserveri laiendus brauseri laienduste alt välja või eemalda see: FuzeVPN taastab sinu kaitse automaatselt. Kui soovid teise laienduse alles jätta, vali „$1“."
   },
   "proxyConflictWhy": {
     "message": "Miks ma seda nüüd näen?"
@@ -522,7 +525,7 @@
     "message": "Erandite rakendamine…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Muudatus katkes. Ajutine kaitse jääb kehtima."
+    "message": "Muudatus katkes. Proovi uuesti."
   },
   "siteExclusionsSaveError": {
     "message": "Muudatust ei õnnestunud lõpetada. Kontrolli seadeid ja proovi uuesti."

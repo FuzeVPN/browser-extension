@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Uzish"
   },
+  "disconnectSlow": {
+    "message": "Brauzer sekin javob bermoqda. Uzish hali davom etmoqda. Hech narsa oʻzgarmasa, brauzerni qayta ishga tushiring."
+  },
   "subscription": {
     "message": "Obuna"
   },
@@ -312,7 +315,7 @@
     "message": "Brauzer ulanishini allaqachon boshqa kengaytma boshqarmoqda"
   },
   "proxyConflictHelp": {
-    "message": "Brauzeringiz ulanishini faqat bitta kengaytmaga boshqartiradi va hozir undan boshqa kengaytma foydalanmoqda. Oʻsha VPN yoki proksi kengaytmasini brauzer kengaytmalari boʻlimida oʻchirib qoʻying yoki olib tashlang, soʻng “$1” tugmasini tanlang: FuzeVPN himoyangizni darhol tiklaydi."
+    "message": "Brauzeringiz ulanishini faqat bitta kengaytmaga boshqartiradi va hozir boshqa kengaytma undan foydalanmoqda. Oʻsha VPN yoki proksi kengaytmasini brauzer kengaytmalari boʻlimida oʻchirib qoʻying yoki olib tashlang: FuzeVPN himoyangizni avtomatik ravishda tiklaydi. Boshqa kengaytmani saqlab qolish uchun “$1” tugmasini tanlang."
   },
   "proxyConflictWhy": {
     "message": "Nega buni hozir koʻryapman?"
@@ -522,7 +525,7 @@
     "message": "Istisnolar qoʻllanmoqda…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Oʻzgarish toʻxtatildi. Vaqtinchalik himoya oʻz kuchida qoladi."
+    "message": "Oʻzgarish toʻxtatildi. Qayta urinib koʻring."
   },
   "siteExclusionsSaveError": {
     "message": "Oʻzgarishni yakunlab boʻlmadi. Sozlamalaringizni tekshiring va qayta urinib koʻring."

@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Desconectar"
   },
+  "disconnectSlow": {
+    "message": "El navegador tarda en responder. La desconexión sigue en curso. Si nada cambia, reinicia el navegador."
+  },
   "subscription": {
     "message": "Suscripción"
   },
@@ -312,7 +315,7 @@
     "message": "Otra extensión ya gestiona la conexión del navegador"
   },
   "proxyConflictHelp": {
-    "message": "Tu navegador solo permite que una extensión gestione su conexión, y otra la está usando en este momento. Desactiva o elimina esa extensión de VPN o proxy desde las extensiones del navegador y luego selecciona «$1»: FuzeVPN reanudará tu protección de inmediato."
+    "message": "Tu navegador solo permite que una extensión gestione su conexión, y otra la está usando en este momento. Desactiva o elimina esa extensión de VPN o proxy desde las extensiones del navegador: FuzeVPN reanudará tu protección automáticamente. Para conservar la otra extensión, selecciona «$1»."
   },
   "proxyConflictWhy": {
     "message": "¿Por qué veo esto ahora?"
@@ -339,7 +342,7 @@
     "message": "Bloqueo de emergencia"
   },
   "killSwitchHelp": {
-    "message": "Bloquea nuevas solicitudes web si falla la conexión VPN. Los sitios excluidos siguen accesibles fuera del VPN."
+    "message": "Bloquea nuevas solicitudes web si falla la conexión VPN. Los sitios excluidos siguen accesibles fuera de la VPN."
   },
   "webRtcProtection": {
     "message": "Protección WebRTC"
@@ -522,7 +525,7 @@
     "message": "Aplicando excepciones…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Cambio interrumpido. El bloqueo temporal sigue activo."
+    "message": "Cambio interrumpido. Inténtalo de nuevo."
   },
   "siteExclusionsSaveError": {
     "message": "No se pudo completar el cambio. Revisa los ajustes e inténtalo de nuevo."

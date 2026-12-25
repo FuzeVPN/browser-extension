@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.13 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.14 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -22,6 +22,11 @@ commencé : le popup la renvoie une seule fois si le même compte reste affiché
 aucune commande plus récente n’y répond. Sinon, il annonce qu’elle n’a pas abouti.
 Une réponse perdue n’est jamais suivie d’un renvoi. L’arrêt explicite du VPN reste
 disponible sans contexte.
+
+La fermeture de session fait exception quand le compte de la vue vient de prendre fin,
+refusé par le serveur ou arrivé à échéance. Tant que personne n’est connecté ni en train
+de se connecter, il n’y a pas d’autre compte à fermer par erreur : la commande est menée
+à son terme, et la protection encore demandée est retirée avec le blocage.
 
 Pendant la déconnexion du compte, le premier état de fermeture peut encore porter
 le profil sortant. Le popup évite alors de relire son réglage de blocage publicitaire.
@@ -188,6 +193,11 @@ profil ne garde pas les exclusions du compte précédent, et leur retrait automa
 bloque plus le navigateur. « Réessayer » ne reprend qu'un changement en attente ou en
 échec : sur une politique réglée, rien n'est posé.
 
+Le retrait d'un compte refusé par le service attend la fin d'un démarrage en cours, et aucun
+autre ne commence avant la sienne : il efface la marque de la garde temporaire, que ce démarrage
+prendrait ensuite pour celle d'une connexion demandée. Si la protection était demandée, la
+raison du départ du compte est gardée et affichée tant que la navigation reste bloquée.
+
 Une modification arrêtée par un incident passager est reprise par une alarme, avec les délais
 et la limite des reprises automatiques. Sans connexion à refaire, l'alarme termine la
 modification et rétablit la session qu'elle suspendait. Quand une connexion est due, c'est
@@ -224,11 +234,24 @@ Lorsque le VPN est arrêté, le contrôleur confirme l’enregistrement de
 `fuzevpnTemporaryGuard` avant de poser une garde temporaire. Il retire le marqueur
 après avoir libéré la garde. Un redémarrage entre la validation de la préférence
 et cette libération permet de terminer le nettoyage en gardant le VPN à l’arrêt.
+Après un démarrage refusé, une modification des exclusions provoque des événements qui le
+relancent : il attend qu’elle finisse, comme pour un arrêt, sinon il prendrait sa garde pour
+celle d’une connexion demandée.
+Si elle a échoué alors que le VPN est demandé, ce démarrage lève d’abord la garde qu’elle a
+laissée, même quand la liste relue ne contient aucun changement en attente : aucune session ne
+peut être autorisée tant que cette garde est en place.
 
-When a new version refuses a destination of the saved list (public suffix, local name or
-reserved destination), only that entry is left out on reading. The reduced list is saved once
-`fuzevpnPreferenceOwner` is settled, since a pending reset knows the previous owner's list by
-its content. An interrupted change is not reduced: it stays closed until an explicit stop.
+Un site exclu reste tel que l'utilisateur l'a choisi, sous-domaines compris, même quand une
+nouvelle liste en fait un suffixe public. La règle des suffixes ne juge qu'un ajout qui couvre
+les sous-domaines ; l'adresse exacte d'un suffixe est acceptée. Le service de fond refuse
+lui-même un tel ajout, exceptions activées ou non, sauf si la liste enregistrée contient déjà ce
+domaine avec ses sous-domaines.
+
+Quand une nouvelle version refuse une autre destination de la liste enregistrée (nom local ou
+domaine réservé), seule cette entrée est écartée à la lecture. La liste réduite est enregistrée
+une fois `fuzevpnPreferenceOwner` réglé, car une remise à zéro encore due reconnaît la liste du
+compte précédent à son contenu. Une modification interrompue n'est pas réduite : elle reste
+fermée jusqu'à un arrêt explicite.
 
 ## Arrêt et reprise
 
@@ -249,7 +272,11 @@ L'ordre est noté dès sa réception dans la clé `fuzevpnStopOrder` (`disconnec
 `logout`), sans que l'arrêt attende cette écriture, et retiré après la dernière étape. Un
 worker qui la trouve au démarrage termine l'arrêt avant toute restauration : il relâche ce
 qui reste en place et, pour `logout`, ferme aussi le compte, même si la garde du trafic est
-refusée à ce worker (proxy tenu par une autre extension, par exemple). Tant qu'un ordre reste noté,
+refusée à ce worker (proxy tenu par une autre extension, par exemple). Il lit cet ordre pendant
+qu'il ferme la garde : les lectures natives sont alors écourtées dès les premières, et leur
+silence ne retient pas cet arrêt plus de cinq secondes. Une connexion demandée entre-temps retire
+l'ordre et rend à ces lectures leur délai normal ; la garde que ce délai écourté n'a pas pu
+fermer est fermée de nouveau avant elle. Tant qu'un ordre reste noté,
 une alarme ou un événement qui aurait reconnecté le VPN reprend l'arrêt. Une demande de
 connexion retire l'ordre, et n'enregistre la protection demandée qu'une fois ce retrait
 confirmé ; un compte qui se connecte n'hérite jamais de la fermeture du précédent. Un worker
@@ -265,6 +292,24 @@ navigation ; une confirmation tardive n'en est pas un. Chaque étape d'un arrêt
 borne vaut pour les autres écritures qu'un arrêt pourrait attendre : l'historique des points
 d'accès, dont le dépassement fait échouer la connexion, l'enregistrement de la session et la
 liste des emplacements récents.
+
+La lecture qui précède le retrait de la route, pour retenir le point d'accès, dure une seconde
+au plus et n'est pas refaite. Pendant un arrêt, son silence compte comme celui des autres : la
+lecture suivante n'attend plus que 0,1 s. Le retrait lui-même est attendu sans limite : tant que
+le navigateur ne l'a pas accepté, l'état reste « disconnecting ». S'il l'accepte sans pouvoir
+ensuite en confirmer l'effet, l'arrêt se termine et `confirmRouteReleased` relit le contrôle du
+proxy sans le presser. Si la route est encore à l'extension, qu'aucune protection n'est demandée
+et qu'aucune commande n'est arrivée depuis, l'arrêt est refait une seule fois ; un second refus
+est annoncé, sans bloquer la navigation.
+
+Le popup montre l'arrêt dès le clic (`requestStop`), sans attendre le worker : « Déconnexion… »
+et un bouton grisé, comme dans l'état que le worker publie en commençant. Cet affichage local
+dure jusqu'à la première publication de l'arrêt, qui prend le relais, ou jusqu'à une réponse, une
+erreur ou un changement de worker. Quatre secondes après le clic, ou après le premier état
+« disconnecting » reçu par un popup qui vient de s'ouvrir, `disconnectSlow` dit que le navigateur
+tarde à répondre. Si le worker n'a encore rien publié, le bouton redevient cliquable : un second clic
+rejoint l'arrêt en cours. Un blocage non vérifié garde le titre du panneau, dont seul le texte
+d'aide annonce l'arrêt.
 
 Si une déconnexion échoue avant même que le profil puisse être publié, une
 demande d’état du popup (`get_snapshot`) peut reprendre le nettoyage local.
@@ -289,17 +334,20 @@ plus toutes les `RESTORATION_RETRY_MS` ; un stockage illisible reste relu à cha
 Les reprises automatiques s'espacent d'un palier à l'autre, et ce palier n'est remis à zéro
 qu'après une connexion restée stable `STABLE_CONNECTION_MS` : une connexion qui tombe aussitôt
 ne ramène pas au délai le plus court. Chaque délai est décalé au hasard de `RETRY_SPREAD`,
-pour que des installations coupées ensemble ne reviennent pas ensemble. La cause d'une
+pour que des installations coupées ensemble ne reviennent pas ensemble. Un essai demandé par
+l'utilisateur avant la fin d'un délai ne le prolonge pas : s'il échoue, la reprise prévue
+garde son heure et son palier, sauf délai plus long imposé par le serveur. La cause d'une
 reprise en attente (`retryCause`) est conservée avec son échéance : elle reste affichée
 après un redémarrage du worker, et tant que la protection est demandée sans être établie,
 un changement de préférence ou d'emplacement ne l'efface pas.
 
-Un refus local (stockage, alarme, identité de l'appareil) ou une réponse inattendue du
-service est un incident passager : une session encore valable est gardée, et une connexion à
-faire est reprise avec les mêmes délais, `MAX_LIMITED_RETRIES` fois au plus. Ensuite, seule
-une demande de l'utilisateur relance les essais. Un navigateur qui ne répond plus en est un
-aussi, même pour la garde : la navigation reste bloquée jusqu'à la reprise. Un refus définitif
-ou un refus de la garde ne devient pas une reprise pour autant.
+Un refus local (stockage, alarme, identité de l'appareil), une réponse inattendue du service
+ou une preuve refusée, que l'horloge a pu mal dater, est un incident passager : une session
+encore valable est gardée, et une connexion à faire est reprise avec les mêmes délais,
+`MAX_LIMITED_RETRIES` fois au plus. Ensuite, seule une demande de l'utilisateur relance les
+essais. Un navigateur qui ne répond plus en est un aussi, même pour la garde : la navigation
+reste bloquée jusqu'à la reprise. Un refus définitif ou un refus de la garde ne devient pas
+une reprise pour autant.
 
 Un réglage ou une permission qui change pendant une demande de session remplace cette
 tentative sans la relancer. La fin de la demande, quelle qu'elle soit, règle la suite : la
@@ -326,6 +374,15 @@ horloge reculée, une alarme peut arriver en retard alors que le worker répond 
 première lecture de l'état (`ready()`) qui trouve la session expirée ou la reprise due fait
 alors ce que l'alarme aurait fait, une seule fois et sans attendre le réseau.
 
+Depuis Chrome 153, une alarme reposée après un recul de l'horloge peut rester muette jusqu'à
+l'heure d'avant. Sans fenêtre de l'extension ouverte, le vrai secours est alors la page
+demandée, même bloquée : elle démarre un worker arrêté, ou prévient celui qui tourne
+(`noteRequest()`, sur Chromium ; sur Firefox, chaque requête lit déjà l'état). Cette voie ne
+concerne que la reconnexion en attente. Elle ne touche jamais à une session en cours, ne
+relance aucun démarrage, regarde l'échéance une fois par seconde au plus et ne traite pas
+deux fois la même en moins de `RESTORATION_RETRY_MS`. L'alarme et la page qui arrivent
+ensemble ne font qu'une tentative.
+
 Le statut `blocked` est déduit à la lecture de l’état publié. Le statut enregistré
 reste intact. L’indication disparaît dès que la garde du trafic est relâchée.
 `retryAfterSeconds` indique le délai restant depuis la réception de la réponse.
@@ -351,19 +408,30 @@ la cible demandée tout en gardant la session précédente. Le lieu sélectionn�
 et le lieu actif peuvent alors différer. Si la vérification échoue après
 l’écriture, le contrôleur tente de rétablir les valeurs précédentes. La fin
 d’une ancienne sélection ne peut pas restaurer un compte déconnecté entre-temps.
+Une échéance corrigée pendant cette écriture, par une alarme par exemple, garde le
+lieu choisi. Une restauration refusée au même moment attend son tour pour noter sa
+reprise : elle ne réécrit pas l’ancien lieu.
 
 Un choix reste celui de l'utilisateur quand la session change d'état au même moment. Si la
 session quittée se termine avant le changement, la reconnexion suit l'emplacement demandé et
 son mode. Un choix fait pendant l'application d'une exclusion, d'un réglage ou d'un
 renouvellement déplace la session en place : la réponse n'est « ok » qu'une fois le tunnel
 arrivé là, et dit sinon qu'une autre commande a pris la suite. Fait pendant une restauration
-que la garde refuse, il remplace la session gardée pour elle. Fait alors qu'une modification
-des exclusions est interrompue, il la termine d'abord : aucune session n'est créée avant. Si
-elle ne peut pas l'être, la session en place est abandonnée et sa reprise mène à ce choix.
+que la garde refuse, il remplace la session gardée pour elle, même si un réglage ou un
+événement du navigateur relance cette restauration pendant qu'il s'enregistre. Fait alors
+qu'une modification des exclusions est interrompue, il la termine d'abord : aucune session
+n'est créée avant. Si elle ne peut pas l'être, la session en place est abandonnée et sa
+reprise mène à ce choix.
 Un réglage de protection ou un changement de permission reçu entre-temps n'abandonne pas cette
 session : elle attend, navigateur bloqué, que la modification soit terminée.
-Un changement interrompu par une autre commande laisse l'emplacement précédent, que la
-réponse et l'état publié indiquent.
+Une déconnexion reçue pendant un changement garde l'emplacement demandé et son mode : elle
+les enregistre ensemble une fois la protection retirée et l'arrêt noté, sans rien reconnecter,
+et la connexion suivante y mène. Elle n'attend pas plus de `SECONDARY_CALL_TIMEOUT_MS` son tour
+derrière les autres préférences : passé ce délai, ou si l'enregistrement est refusé, l'arrêt
+se termine avec l'emplacement précédent, que l'état publié indique et que le popup annonce.
+Un choix plus récent, fait depuis une autre fenêtre par exemple, l'emporte toujours. Un
+changement interrompu par une autre commande laisse l'emplacement précédent, que la réponse
+et l'état publié indiquent.
 
 Chaque ouverture du sélecteur possède sa propre génération (`locationDialogEpoch`).
 Une publication qui confirme le choix automatique peut fermer le dialogue initial
@@ -396,24 +464,38 @@ La vérification après un refus `not_found` examine aussi les identifiants des 
 masquées et conserve l'identité si un identifiant manque. Après inscription, une liste déjà
 chargée compte aussitôt le navigateur inscrit et ignore les lectures antérieures.
 
-`fuzevpnSecurityState` peut aussi porter cinq champs facultatifs liés aux reprises :
+`fuzevpnSecurityState` peut aussi porter six champs facultatifs liés aux reprises :
 `retryCause`, `backoffLevel` (le palier atteint), `connectedSince` (le début de la
-connexion en cours), `limitedRetries` (les reprises déjà faites après un incident passager)
-et `nextRetryAfterMs` (la durée de l'attente que `nextRetryAt` termine). Une version
-antérieure les ignore ; absents, le palier repart du nombre de tentatives, comme avant. Une session de compte en échec de renouvellement porte
+connexion en cours), `limitedRetries` (les reprises déjà faites après un incident passager
+ou après un réglage rendu), `heldSince` (depuis quand un réglage tenu par une autre extension
+est la seule cause de l'arrêt) et `nextRetryAfterMs` (la durée de l'attente que `nextRetryAt`
+termine). Une version antérieure les ignore ; absents, le palier repart du nombre de
+tentatives, comme avant, et un réglage rendu attend un clic. Une session de compte en échec de renouvellement porte
 un champ facultatif `failures` : le délai entre deux tentatives continue de croître d'un
-worker au suivant.
+worker au suivant. Le champ facultatif `unanswered` y indique que ce délai suit un essai
+resté sans réponse.
 
 Deux ajouts restent compatibles avec les données existantes. `fuzevpnSecurityState` peut
 porter un champ facultatif `suspensionCause` (refus du service, compte terminé, permission
 manquante ou panne locale qui n'est plus reprise) : la cause d'une protection suspendue reste
 affichée jusqu'à la tentative suivante, même après un redémarrage du worker. Une permission
-rendue lève sa suspension, y compris au démarrage, et la connexion demandée reprend. Un
-réglage tenu par une autre extension n'est gardé qu'en mémoire : son message disparaît quand
-le réglage revient, sans connexion automatique. Le refus du service qu'il recouvrait est
-alors affiché de nouveau, de même qu'une permission encore manquante. Dans Firefox, la
-préconnexion déjà désactivée par une autre extension, comme un bloqueur de publicités,
-convient à la protection ; une extension qui l'active empêche la connexion et bloque.
+rendue lève sa suspension, y compris au démarrage, et la connexion demandée reprend. Le nom
+d'un réglage tenu par une autre extension n'est gardé qu'en mémoire : son message disparaît
+quand le réglage revient. Quand elle tient à la fois le proxy et WebRTC, le message est
+celui du proxy, seul à dire quoi faire ; celui de WebRTC ne reste que s'il est seul tenu. Un
+navigateur qui met plus d'une seconde à répondre fait d'abord afficher celui de WebRTC. Si
+ce réglage était la seule cause de l'arrêt (`heldSince`), la connexion reprend alors
+d'elle-même : après une seconde, puis 30 secondes, 1, 2 et 5 minutes si des extensions se
+disputent le réglage, cinq fois au plus. Le compte repart de zéro après un clic, une
+connexion de cinq minutes ou une prise d'au moins cinq minutes. Le proxy doit être à FuzeVPN
+ou revenu à la valeur normale du navigateur : le niveau de contrôle ne dit pas qu'un autre
+VPN de moindre priorité fait déjà passer les pages, et cette reprise ne prend jamais sa
+place, pas même au démarrage qui suit une mise à jour. Une reprise après un échec ordinaire
+(réseau, serveur) ne fait pas cette vérification. Un refus du service que ce réglage
+recouvrait est affiché de nouveau et attend l'utilisateur, de même qu'une permission encore
+manquante. Dans Firefox, la préconnexion déjà désactivée par une autre extension,
+comme un bloqueur de publicités, convient à la protection ; une extension qui l'active
+empêche la connexion et bloque.
 Firefox la dit désactivée dès qu'un seul de ses trois mécanismes l'est (préchargement des
 liens, connexions spéculatives, préchargement DNS) : une préférence changée à la main sous une
 autre extension peut donc en laisser deux actifs sans que FuzeVPN le voie.
@@ -463,6 +545,9 @@ puisqu'aucune session ne vit plus longtemps. Une horloge avancée depuis ne se d
 du temps écoulé : l'échéance tombe alors plus tôt. Pendant la vie du worker, ces échéances
 et celle de la prochaine reprise suivent aussi une horloge monotone : un recul de l'horloge
 les ramène avec elle. Au démarrage, `nextRetryAfterMs` borne de même la prochaine reprise.
+Si l'heure lue dépasse cette borne, l'horloge a reculé et l'alarme reposée peut rester muette :
+la reprise est alors faite aussitôt, une fois par recul puisque sa nouvelle date est
+enregistrée. Un refus `rate_limited` et une création sans réponse gardent leur attente.
 Un délai imposé par le serveur n'est jamais raccourci.
 
 Le marqueur `proxyCleanupUncertain` signale qu'une session proxy a pu être créée sans que
@@ -487,11 +572,31 @@ renouvellement, sa fin et l'envoi de ses identifiants suivent alors l'heure de l
 Une session enregistrée sans ce champ par une version antérieure garde les dates du serveur.
 Quand l'horloge recule pendant la vie du worker, l'écart mesuré par l'horloge monotone
 s'ajoute à ce champ et les alarmes sont reposées. Un worker qui trouve une session émise
-plus tard que maintenant la renouvelle aussitôt.
+plus tard que maintenant la renouvelle aussitôt. En attendant, il la fait finir au plus tard
+comme si elle venait d'être émise. L'alarme de ce renouvellement peut rester muette : une
+lecture de l'état le lance si rien n'est venu après `REFRESH_RETRY_MS`.
+
+Le serveur refuse une preuve datée à plus de deux minutes de son heure
+(`device_proof_invalid`). L'en-tête `Date` de ce refus, s'il est présent et sans `Age`, donne
+l'heure du serveur (`ApiError.serverTime`). Quand elle s'écarte de la date de la preuve de plus
+de `PROOF_CLOCK_GAP_MS`, la demande est refaite une seule fois, signée à l'heure du serveur. La
+session reçue porte alors l'écart mesuré, négatif quand l'horloge avance. Cet écart ne sert
+qu'à cette demande et n'est gardé que par la session : son renouvellement date sa première
+preuve avec lui, pour ne pas dépenser une demande refusée à chaque fois, et toute autre
+demande part de l'heure locale. Un écart nul retire le champ, que le stockage refuse à zéro.
+
+Un renouvellement refusé de la sorte ne garde la session en cours que si le serveur a donné
+son heure : la fin de la session est d'abord recalée dessus. Ce recalage ne peut que
+l'avancer, car une date fausse ne doit pas prolonger une session. Sans cette heure, l'horloge ne
+peut pas dire si la session est finie : la protection s'arrête et les reprises limitées
+suivent. Une horloge fausse de quelques heures est ainsi suivie ; de plusieurs jours, la
+connexion chiffrée peut échouer avant toute réponse.
 
 Des identifiants refusés par le proxy suspendent les reprises. Si la connexion durait
 depuis au moins cinq minutes, ou si l'horloge a reculé depuis, la session est d'abord
-remplacée une seule fois, comme une session expirée.
+remplacée une seule fois, comme une session expirée. Il en va de même quand elle est finie
+d'après les dates du serveur lues sans l'écart enregistré : l'horloge qui avançait a pu être
+remise à l'heure avant le démarrage de ce worker.
 
 Les sites exclus et les préférences d’emplacement (favoris, récents, choix automatique)
 restent dans le profil du navigateur après la déconnexion pour que le même compte
@@ -532,6 +637,16 @@ relit donc toujours l'API. Un cache absent, illisible ou invalide revient au com
 précédent : une lecture de l'API au démarrage. Si la protection demandée attend (suspension
 ou reprise datée) et que ce cache ne peut pas être enregistré, cette lecture est laissée au
 popup : des workers successifs n'interrogent pas l'API à chaque réveil.
+Un démarrage refusé (proxy ou WebRTC tenu par une autre extension ou par l'administrateur,
+permission manquante) s'arrête avant cette lecture. Elle se fait alors à l'ouverture du popup
+et sur « Réessayer », jamais au démarrage, ni sur un événement du navigateur, ni à
+l'interrogation régulière du popup. Le refus, le blocage et la protection demandée n'en sont
+pas changés. Les essais de démarrage suivants gardent la liste reçue et publient toujours la
+cause qu'ils connaissent. Une session de compte expirée, ou dont le renouvellement attend une
+réponse, n'est pas utilisée : le popup dit que la liste n'a pas pu être lue, et le compte
+reste enregistré jusqu'à la restauration.
+Un réglage ou une permission rendus pendant ce démarrage peuvent arriver après sa lecture, et
+aucun autre événement ne les annonce : le démarrage est alors refait une fois.
 
 Un enregistrement `fuzevpnPendingProxyRevocations` illisible est remplacé lors d'une
 déconnexion ou d'une fermeture de session explicite, une fois le nettoyage inconnu
@@ -568,6 +683,12 @@ s'affiche comme une erreur réseau, sans laisser de création de session proxy d
 doute. Le compte ne prend fin que sur un refus du serveur, ou à l'échéance du droit de
 renouveler. Un serveur qui ne connaît pas la conversion répond `404` : la session
 classique continue et la conversion est redemandée un jour plus tard.
+
+Quand aucun serveur n'a répondu au dernier essai, la connexion suivante, demandée ou
+automatique, le renvoie sans attendre la fin de son délai (`hasten()`), mais jamais moins de
+deux secondes après le précédent. Un changement de lieu et le renouvellement de la session
+proxy en cours font de même. Un délai qui suit une réponse, quelle qu'elle soit, est toujours
+attendu en entier.
 
 Une conversion dont la réponse s'est perdue reste en attente, même si une répétition
 reçoit `404` ou `400` : pendant un déploiement, cette réponse peut venir d'une seule
@@ -748,14 +869,20 @@ ajuster (`openedHeight`) : l'ouvrir ne resserre rien d'autre, et la page défile
 faut.
 
 Un navigateur ne laisse qu'une extension régler son proxy. Lorsqu'une autre le tient
-(`proxy_controlled_by_extension`), FuzeVPN ne peut rien reprendre de lui-même, et
-réessayer échoue tant que l'autre extension est active. Le panneau de reprise dit alors ce
-qui se passe et quoi faire : désactiver ou supprimer l'autre extension, puis sélectionner
-« Réessayer », nommé par le libellé que ce bouton porte dans la langue affichée. Ce texte
-remplace celui du panneau et le bandeau d'erreur, qui le répéterait en moins de mots. Un
-volet « Pourquoi je vois ça maintenant ? », fermé par défaut, ajoute que l'autre extension
-vient le plus souvent d'être installée, activée ou mise à jour ; il se referme avec
-l'avertissement. Rien n'est reconnecté sans la demande de l'utilisateur.
+(`proxy_controlled_by_extension`), réessayer échoue tant que l'autre extension est active.
+Le panneau de reprise dit alors ce qui se passe et quoi faire : désactiver ou supprimer
+l'autre extension, et FuzeVPN reprend seul la protection, ou sélectionner « Déconnecter »,
+nommé par le libellé que ce bouton porte dans la langue affichée, pour la garder. Ce texte
+remplace celui du panneau et le bandeau d'erreur, qui le répéterait en moins de mots et ne
+revient pas non plus pendant l'arrêt qui suit. Si aucune protection n'est demandée, l'autre
+extension ne retient qu'une modification interrompue des sites exclus : l'aide parle de cette
+modification, sans promettre de protection. Un volet « Pourquoi je vois ça maintenant ? »,
+fermé par défaut, ajoute que l'autre extension vient le plus souvent d'être installée, activée
+ou mise à jour ; il se referme avec l'avertissement.
+
+Sans la coupure automatique, l'infobulle du bouton dit que la navigation n'est pas bloquée tant
+que la protection demandée n'est pas établie, après un échec comme pendant l'attente qui précède
+une reprise. Le popup dit alors la même chose.
 
 L'écriture arabe lie ses lettres : dans ces langues (arabe, persan, ourdou, pachto), les
 titres et les étiquettes gardent l'espacement du texte.

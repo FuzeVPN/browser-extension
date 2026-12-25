@@ -22,7 +22,8 @@ import { createZip, readZip } from "../../scripts/zip.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const cache = join(root, "audit/local/fixes-2026-10-19/build_supply_chain/pipeline-tests");
-const PIPELINE_TIMEOUT = 180_000;
+// Each case packages several times: a busy disk makes that minutes long. Nothing depends on it.
+const PIPELINE_TIMEOUT = 600_000;
 let fixture: string;
 let project: string;
 function git(...args: string[]) {

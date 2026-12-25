@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Bağlantını kəs"
   },
+  "disconnectSlow": {
+    "message": "Brauzer gec cavab verir. Bağlantının kəsilməsi davam edir. Heç nə dəyişməsə, brauzeri yenidən başladın."
+  },
   "subscription": {
     "message": "Abunə"
   },
@@ -312,7 +315,7 @@
     "message": "Brauzerin bağlantısını artıq başqa genişləndirmə idarə edir"
   },
   "proxyConflictHelp": {
-    "message": "Brauzeriniz bağlantısını yalnız bir genişləndirmənin idarə etməsinə icazə verir və hazırda ondan başqa genişləndirmə istifadə edir. Həmin VPN və ya proksi genişləndirməsini brauzerin genişləndirmələr bölməsində söndürün və ya silin, sonra «$1» seçin: FuzeVPN qorumanızı dərhal bərpa edəcək."
+    "message": "Brauzeriniz bağlantısını yalnız bir genişləndirmənin idarə etməsinə icazə verir və hazırda başqa genişləndirmə ondan istifadə edir. Həmin VPN və ya proksi genişləndirməsini brauzerin genişləndirmələr bölməsində söndürün və ya silin: FuzeVPN qorumanızı avtomatik olaraq bərpa edəcək. Digər genişləndirməni saxlamaq üçün «$1» seçin."
   },
   "proxyConflictWhy": {
     "message": "Bunu niyə indi görürəm?"
@@ -522,7 +525,7 @@
     "message": "İstisnalar tətbiq olunur…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Dəyişiklik yarımçıq qaldı. Müvəqqəti qoruma qüvvədə qalır."
+    "message": "Dəyişiklik yarımçıq qaldı. Yenidən cəhd edin."
   },
   "siteExclusionsSaveError": {
     "message": "Dəyişikliyi tamamlamaq mümkün olmadı. Parametrlərinizi yoxlayın və yenidən cəhd edin."

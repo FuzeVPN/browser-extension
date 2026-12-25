@@ -429,6 +429,20 @@ try {
   record(
     "An empty catalog keeps the selector available and protection disabled; unavailable favorites offer explicit removal and return starred unless removed, preserving the chosen filter and manual selection",
   );
+  const listTop = () =>
+    page.locator("#locationList").evaluate((list) => list.getBoundingClientRect().top);
+  const settledTop = await listTop();
+  await page.evaluate(() => window.fixture.publish({ locationsStatus: "loading" }));
+  await rendered(page);
+  assert.equal(
+    await page.locator("#locationLoadStatus").textContent(),
+    catalog.refreshingLocations.message,
+  );
+  assert(Math.abs((await listTop()) - settledTop) < 0.5, "A refresh moves the locations");
+  await page.evaluate(() => window.fixture.publish({ locationsStatus: "ready" }));
+  await rendered(page);
+  assert.equal(await page.locator("#locationLoadStatus").isVisible(), false);
+  record("A refresh is announced without moving the locations which are already listed");
   await page.locator("#locationSearch").fill("not-a-location");
   assert.equal(
     await page.locator("#locationEmpty").textContent(),

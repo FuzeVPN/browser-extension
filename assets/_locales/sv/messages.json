@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Koppla från"
   },
+  "disconnectSlow": {
+    "message": "Webbläsaren svarar långsamt. Frånkopplingen pågår fortfarande. Starta om webbläsaren om inget ändras."
+  },
   "subscription": {
     "message": "Prenumeration"
   },
@@ -312,7 +315,7 @@
     "message": "Ett annat tillägg hanterar redan webbläsarens anslutning"
   },
   "proxyConflictHelp": {
-    "message": "Din webbläsare låter bara ett tillägg hantera anslutningen, och just nu används den av ett annat. Stäng av eller ta bort det VPN- eller proxytillägget bland webbläsarens tillägg och välj sedan ”$1”: FuzeVPN återupptar ditt skydd direkt."
+    "message": "Din webbläsare låter bara ett tillägg hantera anslutningen, och just nu används den av ett annat. Stäng av eller ta bort det VPN- eller proxytillägget bland webbläsarens tillägg: FuzeVPN återupptar ditt skydd automatiskt. Välj ”$1” om du vill behålla det andra tillägget."
   },
   "proxyConflictWhy": {
     "message": "Varför ser jag det här nu?"
@@ -336,7 +339,7 @@
     "message": "Den här inställningen kunde inte läsas eller ändras. Öppna inställningarna igen för att försöka på nytt."
   },
   "killSwitch": {
-    "message": "Nödstopp"
+    "message": "Nödblockering"
   },
   "killSwitchHelp": {
     "message": "Blockerar nya webbförfrågningar om VPN-anslutningen bryts. Undantagna webbplatser förblir tillgängliga utan VPN."
@@ -522,7 +525,7 @@
     "message": "Tillämpar undantag…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Ändringen avbröts. Det tillfälliga skyddet är kvar."
+    "message": "Ändringen avbröts. Försök igen."
   },
   "siteExclusionsSaveError": {
     "message": "Det gick inte att slutföra ändringen. Kontrollera inställningarna och försök igen."

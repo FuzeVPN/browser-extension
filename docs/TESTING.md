@@ -114,10 +114,28 @@ complete with a readable report, at least one check and no failures or page erro
 During startup, a 503 from an account or device read must leave the connection
 in `connecting` until the attempt finishes. In the retryable outage fixture, the
 first `blocked` result must include a future deadline matching the native alarm.
-Check that deadline before moving the alarm beyond the screenshot window. Verify
-that the alarm stays unchanged across all 70 languages and clears after an
-explicit retry. The API assertion still covers all requests except the existing
-ad blocking read when opening Settings.
+Check the 70 languages between the planned retries, without moving the alarm: the
+connection retries by itself on a slow computer, and its requests are not those of a
+language. `checkBetweenRetries` in `tests/browser/observations.mjs` waits for the next
+retry before a window ends, and makes again, once and in full, a check which outlasted
+its window. Inside each window the alarm must not change, and no request may be sent
+except the existing ad blocking read when opening Settings. A catalogue which exceeds the
+1.5-second limit of the extension is asked for once more; any other refusal fails. The
+report records the windows, the repeated checks and the slow catalogues. The alarm must
+clear after an explicit retry.
+
+### Scheduled native suites
+
+`native.yml` runs the native suites on GitHub's
+computers, on demand and every Monday: Chrome, Edge and Firefox one after another on
+Windows, then Chrome on Ubuntu and macOS. It uses no secret and nothing waits for it. The
+preflight checks the installed versions before any browser starts. The evidence is kept 14
+days.
+
+A slow computer can cut a suite after its five minutes: compare the durations in
+`summary.json` with a local run before looking for a defect. These runs replace neither
+the release qualification nor the real-account test. A green result on Linux or macOS
+proves nothing about sleep or the real service.
 
 ## Firefox native prerequisites
 
@@ -167,6 +185,21 @@ The replacement key must match the one used before the quota refusal. Inspect
 counts, including the initial refusals. The device identity tests simulate a
 stalled IndexedDB reopen between enrollment and the first proof. They also
 check replacement of the connection after closure or a version change.
+
+## Test with a real account
+
+Before sending a release to the stores, follow the
+[test sheet](../tests/manual/ESSAI-REEL.fr.md), written in French for the owner. It covers
+what no fixture does: an update of the installed version, the browser closed and opened
+again, a restart of the computer, sleeps, more than an hour of use, a real competing VPN
+extension and the real service.
+
+Its witness, [`address-witness.html`](../tests/manual/address-witness.html), opens from the
+disk. It reads the visible IPv4 address every two seconds and turns red when the home
+address appears while protection is requested. Its journal survives a closed browser and
+shows the missing answers, the sleeps and the clock changes. Its content security policy
+allows no request but that reading. It checks neither IPv6, DNS nor WebRTC.
+`tests/common/address-witness.test.ts` runs its script without a browser.
 
 ## Release qualification
 
@@ -332,6 +365,8 @@ npm run validate:tests -- passing-refusal-retry.test.ts renewal-without-network.
 npm run validate:tests -- abandoned-creation.test.ts exclusion-change-lost-connection.test.ts legacy-device-identity.test.ts
 npm run validate:tests -- expired-session-reader.test.ts clock-set-back-retry.test.ts device-clock-behind.test.ts
 npm run validate:tests -- clock-set-back-session.test.ts kept-user-choices.test.ts popup-unread-settings.test.ts
+npm run validate:tests -- wrong-device-clock.test.ts refusal-server-time.test.ts page-request-reconnection.test.ts
+npm run validate:tests -- server-delay-sleep.test.ts
 ```
 
 - Disconnect or sign out during a preference update, permission change or location
@@ -360,8 +395,13 @@ npm run validate:tests -- clock-set-back-session.test.ts kept-user-choices.test.
   or with an unknown one, must start without a made-up reason.
 - Remove site access or private browsing access while protection is requested, then
   grant it again, both with the worker running and stopped. The connection must come
-  back. A WebRTC or proxy setting given back by another extension only withdraws its
-  message: nothing is connected without being asked for.
+  back.
+- Let another extension take the proxy, the WebRTC setting, or both, then give them back,
+  with and without the kill switch, the worker running or stopped. The connection must come
+  back once, by itself, after the last one. It must not come back after a disconnection, nor
+  hide an earlier refusal of the service. While the proxy of another VPN is in service under
+  the one which left, it must not take its place: only its message is withdrawn. Two
+  extensions which contend for a setting must stop the automatic retries after five.
 - Schedule a retry for a server delay or an unanswered creation. The popup must
   announce the date of the alarm, and the next worker the same one.
 - Refuse each write and read of local storage in turn. With an account open, the error
@@ -383,9 +423,21 @@ npm run validate:tests -- clock-set-back-session.test.ts kept-user-choices.test.
   of the state must do what the alarm would have done, once.
 - Set the clock back while a retry waits, in the same worker and before the next one
   starts. The retry must wait its delay at most once more, and never less than a delay
-  which the server imposed.
+  which the server imposed. After a network failure, the next worker must retry at once.
+- Do the same with the alarm kept silent and no window open, as Chrome 153 and later may do
+  with an alarm which is set again. A page asked for once the delay has passed must bring
+  the connection back, with one attempt. Pages must never disturb a connection in use, even
+  with the clock hours ahead, nor begin a start-up while storage cannot be read.
+- Impose a delay from the server, then sleep, with a browser counter which stops during the
+  sleep as on macOS and Linux. The wait after the wake must never exceed that delay, and
+  nothing may claim protection meanwhile.
 - Run with a clock which is minutes behind the server. Each session must be renewed
   before the server ends it, after a worker restart as well.
+- Run with a clock which is hours behind or ahead of the server, then put it right, with and
+  without a worker restart. Sessions must follow the time which the server gives with its
+  refusal, at the cost of one more request, and the difference must be forgotten once the
+  clock is right. If the server does not give its time, the protection must not be shown
+  after the end of the session, and must be retried a few times.
 - Set the clock back while a session is in use, in the same worker and before the next
   one starts. The session must be renewed before the server ends it. Credentials which
   the proxy refuses after they have served are replaced once, never twice in a row.
@@ -444,9 +496,14 @@ catalogs concurrently and can render a changed account while translations load.
 A command of the user which another change interrupts is never dropped in silence. The
 main banner, or the dialog the command came from, says so until the state holds what was
 asked, the account changes or a new command answers it (`src/ui/popup/abandoned-command.ts`).
-A connection given up for a disconnection is not announced. A location given up for one
-is: the previous location is kept. `popup-abandoned-command.test.ts` runs these cases
-against the real controller.
+A connection given up for a disconnection is not announced. A disconnection keeps the
+location which was being changed to; where it could not, the popup says that the previous
+one stands. `popup-abandoned-command.test.ts` runs these cases against the real controller,
+and `stop-during-location-change.test.ts` stops the real worker at each step of a change.
+
+A disconnection shows at the click and is said to be slow after four seconds, counted from
+the click or from the opening of the popup. `popup-stop-feedback.test.ts` runs these states,
+and the two `native-read-deadlines.test.ts` stop a worker whose browser is late or silent.
 
 A control which leaves the page with its state hands the keyboard focus to what replaces
 it: the button of the recovery panel, or the status. The main button never takes it, so
@@ -462,9 +519,9 @@ Replay these Chromium suites after changing the popup or assistance page.
   disconnecting. `web-auth-integration` cancels a real sign-in window from the
   popup and starts a second attempt. On Firefox, closing the native window tests
   cancellation separately.
-- `site-exclusions-ui` follows focus after keyboard removal and checks letter
-  spacing in Arabic, Persian, Urdu and Pashto. `diagnostics` checks the same
-  languages on the assistance page.
+- `site-exclusions-ui` follows focus after keyboard removal, types again a listed
+  site which became a public suffix and checks letter spacing in Arabic, Persian,
+  Urdu and Pashto. `diagnostics` checks the same languages on the assistance page.
 - `proxy-conflict` uses a second test extension to take and release proxy control.
   Verify the warning, retry while the conflict remains and recovery afterwards.
   Firefox repeats the scenario in `proxy-conflict-only` and checks the warning
@@ -507,6 +564,14 @@ The native `capacity-integration` suite exercises an HTTP 503 with a 120-second
 `Retry-After`. An explicit stop cancels the reconnect alarm. An early click must
 create no session. The fixture waits for the actual deadline without changing
 the clock, then checks that the next click creates exactly one session.
+
+The same suite shifts the synthetic server by three hours in each direction and requires that
+the `Date` header of the refusal dates the next proof. It then keeps the reconnection alarm
+silent with the popup closed, and requires that a blocked page brings the connection back,
+through a worker which runs and through a stopped one whose retry was dated before the clock
+went back. It never moves a clock of the browser: a real correction of the system clock has
+to be tried by hand, once, in a virtual machine. The native Firefox suite checks that the
+`Date` header of a refusal is readable there too.
 
 The same suite stops the worker over a live connection, lets
 an ordinary page send a request every ten milliseconds for a second and a half, and
@@ -559,3 +624,7 @@ The check rejects inconsistent reports and blocks high or critical advisories
 unless a current exception covers the affected package.
 [Exceptions](../scripts/dependency-audit-exceptions.json) specify an advisory,
 package, reason and last accepted date. Unit tests use a simulated registry.
+
+In CI the audit has its own job, which fails without holding back the packages: an
+advisory on a development tool must not delay a release which does not contain it. Look at
+that job before publishing all the same.

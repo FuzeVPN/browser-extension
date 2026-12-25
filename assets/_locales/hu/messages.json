@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Kapcsolat bontása"
   },
+  "disconnectSlow": {
+    "message": "A böngésző lassan válaszol. A kapcsolat bontása még folyamatban van. Ha nem változik semmi, indítsa újra a böngészőt."
+  },
   "subscription": {
     "message": "Előfizetés"
   },
@@ -312,7 +315,7 @@
     "message": "Egy másik bővítmény már kezeli a böngésző kapcsolatát"
   },
   "proxyConflictHelp": {
-    "message": "A böngészője egyszerre csak egy bővítménynek engedi a kapcsolata kezelését, és most egy másik használja. Kapcsolja ki vagy távolítsa el azt a VPN- vagy proxybővítményt a böngésző bővítményei között, majd válassza a(z) „$1” lehetőséget: a FuzeVPN azonnal folytatja a védelmet."
+    "message": "A böngészője egyszerre csak egy bővítménynek engedi a kapcsolata kezelését, és most egy másik használja. Kapcsolja ki vagy távolítsa el azt a VPN- vagy proxybővítményt a böngésző bővítményei között: a FuzeVPN automatikusan visszaállítja a védelmet. Ha a másik bővítményt szeretné megtartani, válassza a „$1” lehetőséget."
   },
   "proxyConflictWhy": {
     "message": "Miért látom ezt most?"
@@ -522,7 +525,7 @@
     "message": "Kivételek alkalmazása…"
   },
   "siteExclusionsInterrupted": {
-    "message": "A módosítás megszakadt. Az ideiglenes védelem érvényben marad."
+    "message": "A módosítás megszakadt. Próbálja újra."
   },
   "siteExclusionsSaveError": {
     "message": "Nem sikerült befejezni a módosítást. Ellenőrizze a beállításokat, és próbálja újra."

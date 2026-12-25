@@ -5,6 +5,7 @@ import { AccountSessions, RenewingApi } from "../../src/core/background/account-
 import { AppController } from "../../src/core/background/state-machine";
 import {
   ALARM_RECONNECT,
+  ALARM_REFRESH,
   API_TIMEOUT_MS,
   STARTUP_PREFLIGHT_TIMEOUT_MS,
 } from "../../src/core/shared/config";
@@ -31,6 +32,7 @@ import {
   FakeRenewalServer,
   HOUR,
   MemorySessionStorage,
+  MINUTE,
 } from "./session-renewal-fixture";
 
 /** A signed-in account whose classic session the server can convert. */
@@ -906,3 +908,142 @@ it.each(["alarme transitoire", "alarme durable", "stockage transitoire", "stocka
     expect(f.alarms.reconnectAt).toBeNull();
   },
 );
+
+describe("a renewal which no server answers", () => {
+  const SECOND = 1_000;
+
+  /** Protected, then two hours of sleep: every token has expired, and no server answers. */
+  async function outage() {
+    const f = setup();
+    const { controller } = f.worker();
+    f.issue("before");
+    expect(await controller.connect("frankfurt-01")).toEqual({ ok: true });
+    f.clock.now += 2 * HOUR;
+    const locations = vi
+      .spyOn(f.fake, "getLocations")
+      .mockRejectedValue(new NetworkError("network"));
+    const sent = f.server.rotations.length;
+    return {
+      ...f,
+      controller,
+      /** The renewals sent since the network was lost. */
+      renewals: () => f.server.rotations.length - sent,
+      /** An attempt of the user while the server gives that answer. */
+      async click(answer: Error) {
+        f.server.faults.splice(0, Infinity, answer);
+        expect(await controller.retryConnection()).toMatchObject({ ok: false });
+        f.server.faults.length = 0;
+      },
+      online() {
+        locations.mockRestore();
+        f.issue("after");
+      },
+    };
+  }
+
+  it("is sent again by the user's next attempt, once the network is back", async () => {
+    const f = await outage();
+    for (let click = 1; click <= 6; click++) {
+      await f.click(new NetworkError("network"));
+      expect(f.renewals()).toBe(click);
+      f.clock.now += 15 * SECOND;
+    }
+
+    f.online();
+    expect(await f.controller.retryConnection()).toEqual({ ok: true });
+    expect(f.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+  });
+
+  it("is not sent more often than its shortest delay allows, however often the user asks", async () => {
+    const f = await outage();
+    for (let click = 0; click < 40; click++) {
+      await f.click(new NetworkError("timeout"));
+      f.clock.now += 100;
+    }
+    expect(f.renewals()).toBe(2);
+  });
+
+  it.each([
+    ["a delay", new ApiError("rate_limited", 429, 240)],
+    ["a refusal without a delay", new ApiError("session_renewal_unavailable", 503)],
+    ["an answer which cannot be read", new NetworkError("invalid_response")],
+  ])("waits for its whole delay once the server gave %s", async (_, answer) => {
+    const f = await outage();
+    for (let click = 0; click < 4; click++) {
+      await f.click(new NetworkError("network"));
+      f.clock.now += 15 * SECOND;
+    }
+    await f.click(answer);
+    const answered = f.renewals();
+    f.online();
+    for (let elapsed = 0; elapsed < 60; elapsed += 10) {
+      f.clock.now += 10 * SECOND - 1;
+      expect(await f.controller.retryConnection()).toMatchObject({ ok: false });
+      expect(f.controller.getSnapshot().protected).toBe(false);
+    }
+    expect(f.renewals()).toBe(answered);
+  });
+
+  it("leaves the reconnection which was due before those attempts where it was", async () => {
+    const f = await outage();
+    await f.click(new NetworkError("network"));
+    const due = f.alarms.reconnectAt!;
+    for (let click = 0; click < 4; click++) {
+      f.clock.now += 5 * SECOND;
+      await f.click(new NetworkError("network"));
+      expect(f.alarms.reconnectAt).toBe(due);
+    }
+
+    f.online();
+    f.clock.now = due;
+    await f.controller.handleAlarm(ALARM_RECONNECT);
+    expect(f.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+  });
+
+  describe("while its connection is still in place", () => {
+    /** Protected; the access token expired during an outage which lasted four attempts. */
+    async function back() {
+      const f = setup();
+      const { controller, sessions } = f.worker();
+      f.issue("first");
+      expect(await controller.connect("frankfurt-01")).toEqual({ ok: true });
+      f.clock.now += HOUR - 6 * MINUTE;
+      f.issue("second");
+      expect(await controller.connect("frankfurt-01")).toEqual({ ok: true });
+      f.clock.now += 6 * MINUTE;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        f.clock.now += 16 * SECOND;
+        f.server.faults.push(new NetworkError("network"));
+        await expect(sessions.credential(AUTH.accessToken)).rejects.toThrow();
+      }
+      f.clock.now += 2 * SECOND;
+      expect(controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+      return { ...f, controller };
+    }
+
+    it("is sent again by a change of location", async () => {
+      const f = await back();
+      f.fake.sessions = [
+        proxySession(
+          "moved",
+          "frankfurt-02",
+          new Date(f.clock.now).toISOString(),
+          new Date(f.clock.now + 10 * MINUTE).toISOString(),
+        ),
+      ];
+      expect(await f.controller.changeLocation("frankfurt-02")).toEqual({ ok: true });
+      expect(f.controller.getSnapshot()).toMatchObject({
+        protected: true,
+        activeLocationId: "frankfurt-02",
+      });
+    });
+
+    it("is sent again by the renewal of that connection", async () => {
+      const f = await back();
+      f.issue("renewed");
+      await f.controller.handleAlarm(ALARM_REFRESH);
+      expect(f.controller.getSnapshot()).toMatchObject({ status: "connected", error: null });
+      expect(f.proxy.active?.id).toBe("renewed");
+    });
+  });
+});

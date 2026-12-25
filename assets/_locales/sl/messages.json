@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Prekini povezavo"
   },
+  "disconnectSlow": {
+    "message": "Brskalnik se odziva počasi. Prekinjanje povezave še poteka. Če se nič ne spremeni, znova zaženite brskalnik."
+  },
   "subscription": {
     "message": "Naročnina"
   },
@@ -312,7 +315,7 @@
     "message": "Povezavo brskalnika že upravlja druga razširitev"
   },
   "proxyConflictHelp": {
-    "message": "Vaš brskalnik dovoli upravljanje svoje povezave samo eni razširitvi, trenutno pa jo uporablja druga. Izklopite ali odstranite to razširitev VPN ali proxy med razširitvami brskalnika in nato izberite „$1“: FuzeVPN bo takoj nadaljeval vašo zaščito."
+    "message": "Vaš brskalnik dovoli upravljanje svoje povezave samo eni razširitvi, trenutno pa jo uporablja druga. Izklopite ali odstranite to razširitev VPN ali proxy med razširitvami brskalnika: FuzeVPN bo samodejno znova vzpostavil vašo zaščito. Če želite obdržati drugo razširitev, izberite „$1“."
   },
   "proxyConflictWhy": {
     "message": "Zakaj to vidim zdaj?"
@@ -522,7 +525,7 @@
     "message": "Uveljavljanje izjem…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Sprememba je bila prekinjena. Začasna zaščita ostaja v veljavi."
+    "message": "Sprememba je bila prekinjena. Poskusite znova."
   },
   "siteExclusionsSaveError": {
     "message": "Spremembe ni bilo mogoče dokončati. Preverite nastavitve in poskusite znova."

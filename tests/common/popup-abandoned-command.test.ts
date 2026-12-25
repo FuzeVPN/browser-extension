@@ -454,7 +454,10 @@ describe("a change of the settings or a disconnection during another action", ()
     }
   });
 
-  it("OK IP3 the popup says that a disconnection left the location unchanged", async () => {
+  it.each([
+    ["shows the location which a disconnection kept, without a message", true],
+    ["says that a disconnection could not keep the location asked for", false],
+  ] as const)("OK IP3 the popup %s", async (_what, kept) => {
     for (const reopened of [false, true]) {
       let p: ReturnType<typeof serve> | undefined;
       const change = await changingLocation(
@@ -468,13 +471,25 @@ describe("a change of the settings or a disconnection during another action", ()
       await change.start();
       p ??= serve(change.h);
       p.publish();
+      if (!kept) {
+        const { storage } = change.h;
+        const write = storage.writePersisted.bind(storage);
+        vi.spyOn(storage, "writePersisted").mockImplementation(async (state) => {
+          if (state.selectedLocationId === "frankfurt-02") throw new Error("storage");
+          await write(state);
+        });
+      }
       p.elements.protectButton!.click();
       change.answer();
       await vi.waitFor(() => expect(change.h.controller.getSnapshot().status).toBe("disconnected"));
       await settle();
       p.publish();
-      expect(change.h.controller.getSnapshot().selectedLocationId).toBe("frankfurt-01");
-      expect.soft([reopened, banner(p)]).toEqual([reopened, "previousLocationKept"]);
+      expect(change.h.controller.getSnapshot()).toMatchObject({
+        protectionRequested: false,
+        error: null,
+        selectedLocationId: kept ? "frankfurt-02" : "frankfurt-01",
+      });
+      expect.soft([reopened, banner(p)]).toEqual([reopened, kept ? "" : "previousLocationKept"]);
     }
   });
 

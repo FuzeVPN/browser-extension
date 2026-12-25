@@ -50,6 +50,12 @@ function setup() {
     sessions: worker(),
     stored: () => storage.value as Stored,
     record: () => (storage.value as Stored).sessions.find((entry) => entry.handle === HANDLE),
+    /** The delay which storage holds for that session. */
+    wait: () =>
+      (storage.value as Stored).sessions.find((entry) => entry.handle === HANDLE) as unknown as {
+        retryAt: number;
+        retryDelay: number;
+      },
   };
 }
 
@@ -1159,6 +1165,92 @@ describe("the delay before a rotation is sent again", () => {
       expect(await f.worker().credential(HANDLE)).not.toBe(HANDLE);
       expect(f.server.rotations).toHaveLength(2);
     }
+  });
+
+  describe("when a connection is about to be tried", () => {
+    /** Signed in for two hours, then an answer or a silence for each renewal of an expired token. */
+    async function failing(faults: Error[]) {
+      const f = setup();
+      await f.sessions.credential(HANDLE);
+      f.clock.now += 2 * HOUR;
+      for (const fault of faults) {
+        f.server.faults.push(fault);
+        await expect(f.sessions.credential(HANDLE)).rejects.toThrow(SessionRenewalUnavailableError);
+        f.clock.now = f.wait().retryAt;
+      }
+      f.clock.now -= f.wait().retryDelay - 2_000;
+      return { ...f, sent: f.server.rotations.length };
+    }
+    const silences = (count: number) =>
+      Array.from({ length: count }, () => new NetworkError("network"));
+
+    it("does not outlast two seconds after a request which no server answered", async () => {
+      const f = await failing(silences(5));
+      f.clock.now -= 1;
+      f.sessions.hasten(HANDLE);
+      await expect(f.sessions.credential(HANDLE)).rejects.toThrow(SessionRenewalUnavailableError);
+      expect(f.server.rotations).toHaveLength(f.sent);
+
+      f.clock.now += 1;
+      expect(f.server.accepts(await f.sessions.credential(HANDLE))).toBe(true);
+    });
+
+    it("is shortened for a later worker as well", async () => {
+      const f = await failing(silences(5));
+      const next = f.worker();
+      await next.initialize();
+      next.hasten(HANDLE);
+      expect(f.server.accepts(await next.credential(HANDLE))).toBe(true);
+    });
+
+    it("does not grow with the requests which were not due yet", async () => {
+      const f = await failing(silences(3));
+      expect(f.wait().retryDelay).toBe(15_000);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        f.sessions.hasten(HANDLE);
+        f.sessions.hasten(HANDLE);
+        f.server.faults.push(new NetworkError("timeout"));
+        await expect(f.sessions.credential(HANDLE)).rejects.toThrow(SessionRenewalUnavailableError);
+        expect(f.server.rotations).toHaveLength(f.sent + attempt + 1);
+        expect(f.wait().retryDelay).toBe(15_000);
+        f.clock.now += 2_000;
+      }
+    });
+
+    it.each([
+      ["asked for it", new ApiError("rate_limited", 429, 60)],
+      ["failed", new ApiError("server_error", 502)],
+      ["gave an answer which cannot be read", new NetworkError("invalid_response")],
+    ])("is waited for in full after a server %s", async (_, answer) => {
+      const f = await failing([...silences(3), answer]);
+      for (const worker of [f.sessions, f.worker()]) {
+        await worker.initialize();
+        worker.hasten(HANDLE);
+        await expect(worker.credential(HANDLE)).rejects.toThrow(SessionRenewalUnavailableError);
+      }
+      expect(f.server.rotations).toHaveLength(f.sent);
+      f.clock.now += 58_000;
+      expect(f.server.accepts(await f.sessions.credential(HANDLE))).toBe(true);
+    });
+
+    it("is waited for in full when an earlier version stored it", async () => {
+      const f = await failing(silences(5));
+      delete (f.record() as unknown as { unanswered?: boolean }).unanswered;
+      const next = f.worker();
+      await next.initialize();
+      next.hasten(HANDLE);
+      await expect(next.credential(HANDLE)).rejects.toThrow(SessionRenewalUnavailableError);
+      expect(f.server.rotations).toHaveLength(f.sent);
+    });
+
+    it("changes nothing for an account without a session or a failure", async () => {
+      const f = setup();
+      f.sessions.hasten(HANDLE);
+      await f.sessions.credential(HANDLE);
+      f.sessions.hasten(HANDLE);
+      await f.sessions.credential(HANDLE);
+      expect(f.server.rotations).toHaveLength(1);
+    });
   });
 
   it.each([0, -5, "soon"])("ignores a stored duration which is none (%s)", async (duration) => {

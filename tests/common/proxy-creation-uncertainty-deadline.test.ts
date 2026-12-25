@@ -94,6 +94,21 @@ describe("an unanswered session creation suspends automatic retries until its de
     expect(h.securityStorage.state).not.toHaveProperty("proxyCreationUncertainUntil");
   });
 
+  it("is not postponed by a user who tries again just before it", async () => {
+    const h = await unansweredConnection();
+    vi.spyOn(h.api, "getProfile").mockRejectedValue(new NetworkError("network"));
+    for (const early of [20_000, 5_000]) {
+      h.setNow(DEADLINE - early);
+      expect(await h.controller.retryConnection()).toMatchObject({ ok: false });
+      expect(h.securityStorage.state).toMatchObject({
+        proxyCreationUncertainUntil: DEADLINE,
+        nextRetryAt: DEADLINE,
+      });
+      expect(h.alarms.reconnectAt).toBe(DEADLINE);
+    }
+    expect(h.api.proofs).toHaveLength(1);
+  });
+
   it("asks to be woken again when the end of the suspension cannot be stored", async () => {
     const h = await unansweredConnection();
     h.setNow(DEADLINE);

@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "断开连接"
   },
+  "disconnectSlow": {
+    "message": "浏览器响应缓慢。仍在断开连接。如果没有变化，请重启浏览器。"
+  },
   "subscription": {
     "message": "订阅"
   },
@@ -312,7 +315,7 @@
     "message": "另一个扩展程序已在管理浏览器的连接"
   },
   "proxyConflictHelp": {
-    "message": "您的浏览器只允许一个扩展程序管理其连接，而目前另一个扩展程序正在使用它。请在浏览器的扩展程序中停用或移除该 VPN 或代理扩展程序，然后选择“$1”：FuzeVPN 会立即恢复对您的保护。"
+    "message": "您的浏览器只允许一个扩展程序管理其连接，而目前另一个扩展程序正在使用它。请在浏览器的扩展程序中停用或移除该 VPN 或代理扩展程序，FuzeVPN 会自动恢复对您的保护。如需保留另一个扩展程序，请选择“$1”。"
   },
   "proxyConflictWhy": {
     "message": "为什么我现在会看到此消息？"
@@ -498,7 +501,7 @@
     "message": "例外情况如何运作？"
   },
   "siteExclusionsResources": {
-    "message": "来自其他域的资源受到保护。排除页面不会自动排除其其他内容。"
+    "message": "来自其他域的资源仍受保护。排除某个页面并不会自动排除该页面中的其他内容。"
   },
   "siteExclusionsReload": {
     "message": "更改后重新加载网站。现有连接可能会保留其先前的路线。"
@@ -522,7 +525,7 @@
     "message": "正在应用例外..."
   },
   "siteExclusionsInterrupted": {
-    "message": "更改已中断。临时阻止仍然有效。"
+    "message": "更改已中断。再试一次。"
   },
   "siteExclusionsSaveError": {
     "message": "无法完成更改。检查您的设置并重试。"

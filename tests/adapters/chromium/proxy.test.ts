@@ -55,6 +55,32 @@ describe("Chrome proxy", () => {
     },
   );
 
+  it.each([
+    [true, "controllable_by_this_extension", { mode: "system" }],
+    [true, "controllable_by_this_extension", { mode: "direct" }],
+    [true, "controllable_by_this_extension", { mode: "auto_detect" }],
+    [true, "controlled_by_this_extension", proxyConfig(proxySession())],
+    // The control level says the same of an extension of lower priority which is in service.
+    [false, "controllable_by_this_extension", { mode: "fixed_servers" }],
+    [false, "controllable_by_this_extension", { mode: "pac_script" }],
+    [false, "controlled_by_other_extensions", { mode: "system" }],
+    [false, "not_controllable", { mode: "direct" }],
+  ])("says whether the setting is free (%s: %s, %j)", async (free, levelOfControl, value) => {
+    const usual = { levelOfControl: "controllable_by_this_extension", value: { mode: "system" } };
+    for (const incognito of [false, true]) {
+      vi.stubGlobal("chrome", {
+        extension: { isAllowedIncognitoAccess: async () => true },
+        proxy: {
+          settings: {
+            get: async (details: { incognito: boolean }) =>
+              details.incognito === incognito ? { levelOfControl, value } : usual,
+          },
+        },
+      });
+      await expect(new PlatformProxyService().isFree()).resolves.toBe(free);
+    }
+  });
+
   it("does not provide credentials after another extension takes control", async () => {
     let checks = 0;
     const handler = new ProxyAuthHandler({

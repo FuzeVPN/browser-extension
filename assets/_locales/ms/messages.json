@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Putuskan sambungan"
   },
+  "disconnectSlow": {
+    "message": "Pelayar lambat bertindak balas. Pemutusan sambungan masih berjalan. Jika tiada perubahan, mulakan semula pelayar."
+  },
   "subscription": {
     "message": "Langganan"
   },
@@ -312,7 +315,7 @@
     "message": "Sambungan pelayar lain sudah mengurus kesambungan pelayar ini"
   },
   "proxyConflictHelp": {
-    "message": "Pelayar anda hanya membenarkan satu sambungan pelayar mengurus kesambungannya, dan sambungan pelayar lain sedang menggunakannya sekarang. Matikan atau alih keluar sambungan pelayar VPN atau proksi itu daripada senarai sambungan pelayar, kemudian pilih “$1”: FuzeVPN akan segera meneruskan perlindungan anda."
+    "message": "Pelayar anda hanya membenarkan satu sambungan pelayar mengurus kesambungannya, dan sambungan pelayar lain sedang menggunakannya sekarang. Matikan atau alih keluar sambungan pelayar VPN atau proksi itu daripada senarai sambungan pelayar: FuzeVPN akan memulihkan perlindungan anda secara automatik. Untuk mengekalkan sambungan pelayar yang lain itu, pilih “$1”."
   },
   "proxyConflictWhy": {
     "message": "Mengapa saya melihat ini sekarang?"
@@ -522,7 +525,7 @@
     "message": "Menggunakan pengecualian…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Perubahan terganggu. Penyekatan sementara kekal aktif."
+    "message": "Perubahan terganggu. Cuba lagi."
   },
   "siteExclusionsSaveError": {
     "message": "Tidak dapat menyelesaikan perubahan. Semak tetapan anda dan cuba lagi."

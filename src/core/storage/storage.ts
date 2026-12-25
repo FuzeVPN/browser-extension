@@ -302,6 +302,7 @@ function isProxySession(value: unknown): value is ProxySession {
     (value.clockLagMs === undefined ||
       (typeof value.clockLagMs === "number" &&
         Number.isSafeInteger(value.clockLagMs) &&
-        value.clockLagMs > 0))
+        // Negative on a clock which is ahead of the server.
+        value.clockLagMs !== 0))
   );
 }
