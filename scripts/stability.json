@@ -1871,5 +1871,62 @@
     "tests": [
       "OK VEILLE1 the wait after the wake never exceeds that delay, and nothing claims protection"
     ]
+  },
+  {
+    "baseline": "1.1.14",
+    "id": "ATT1",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ATT1 a session is renewed on time while a clock set back keeps its alarms silent",
+      "OK ATT1 nothing changes when the clock goes forward by mistake",
+      "OK ATT1 a page begins the watch of a session whose alarms the browser keeps silent",
+      "OK ATT1 a worker which starts after the clock was set back begins the watch by itself"
+    ]
+  },
+  {
+    "baseline": "1.1.14",
+    "id": "ATT2",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ATT2 a session request cut for a moment is sent again with the same proof",
+      "OK ATT2 a request sent again never leads to a second session",
+      "OK ATT2 the connection resumes within seconds once the session left behind is ended",
+      "OK ATT2 the connection resumes once a lost request can no longer be accepted",
+      "OK ATT2 no second session is asked for while the first request may still arrive",
+      "OK ATT2 a renewal left without an answer is made again without a cut",
+      "OK ATT2 an older session left behind does not settle the request",
+      "OK ATT2 what the service says of a request does not settle the next one"
+    ]
+  },
+  {
+    "baseline": "1.1.14",
+    "id": "ATT3",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK ATT3 comes back by itself to a location which its maintenance took off the list",
+      "OK ATT3 waits for the user when the location which was chosen stays off the list",
+      "OK ATT3 comes back to a server which closed just as the connection was asked for",
+      "OK ATT3 a click during the maintenance never ends the retry which waits",
+      "OK ATT3 sends no creation after the last attempt either when the whole service is down",
+      "OK ATT3 sends no creation to a service which is down for a moment"
+    ]
+  },
+  {
+    "baseline": "1.1.14",
+    "id": "ATT4",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ATT4 a worker stopped while it waits for the answer leaves an alarm",
+      "OK ATT4 a retry is shown as a connection in progress, without the last error",
+      "OK ATT4 the next worker tells why the connection waits after two of them"
+    ]
   }
 ]

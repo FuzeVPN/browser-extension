@@ -26,9 +26,11 @@ import {
   ALARM_RECONNECT,
   API_TIMEOUT_MS,
   CLOCK_TOLERANCE_MS,
+  CREATION_CHECK_MS,
   EXPIRY_RECONNECT_DELAY_MS,
   MAX_REFRESH_ATTEMPTS,
   PROOF_CLOCK_GAP_MS,
+  PROOF_VALIDITY_MS,
   PROXY_CREATION_UNCERTAINTY_MS,
   PROXY_EXPIRY_MARGIN_MS,
   REFRESH_RETRY_MS,
@@ -56,7 +58,12 @@ import {
 } from "../storage/storage";
 import type { DeviceIdentityService } from "../device/device-identity";
 import { type ProxyControlLevel, ProxyControlError, type ProxyService } from "./proxy-controller";
-import { AlarmNotScheduledError, computeRefreshAt, type AlarmService } from "./session-refresh";
+import {
+  AlarmNotScheduledError,
+  computeRefreshAt,
+  renewalDate,
+  type AlarmService,
+} from "./session-refresh";
 import {
   DEFAULT_SECURITY_STATE,
   isLimitedRetryCause,
@@ -389,7 +396,11 @@ export class AppController {
   private creationSequence = 0;
   private creationMarkerOwner = 0;
   /** The deadline of the marker which the creation owning it found: an earlier unknown's. */
-  private creationMarkerPrevious: { sequence: number; until: number | undefined } | null = null;
+  private creationMarkerPrevious: {
+    sequence: number;
+    until: number | undefined;
+    signedAt: number | undefined;
+  } | null = null;
   /**
    * A failure since the last creation marker suspended automatic retries for a cause of
    * its own, not only for that marker: settling the creation must not resume them.
@@ -429,6 +440,8 @@ export class AppController {
   private undatedSession: { session: ProxySession; readAt: number } | null = null;
   /** Its renewal, which a reader found late. */
   private renewalRelief: Promise<void> | null = null;
+  /** When that was last begun, on the monotonic clock. */
+  private renewalRelievedAt = -Infinity;
   private logoutSequence = 0;
   private logoutInProgress: Promise<CommandResult> | null = null;
   private logoutLocalCleanupPending = false;
@@ -922,8 +935,10 @@ export class AppController {
    * alarm before the time it was set for, however far the clock is set back. A worker may
    * then go on living on the requests and the popup reads it answers while its alarms are
    * late by as much: a reader has done what the alarm would, and waits for none of it.
+   *
+   * A renewal leaves its alarm the time to come, unless the alarms are known to be `silent`.
    */
-  private relieveLateAlarms(): void {
+  private relieveLateAlarms(silent = false): void {
     const session = this.activeSession;
     if (!session) {
       this.relieveReconnection();
@@ -931,19 +946,54 @@ export class AppController {
     }
     if (!this.alarmsRelievable()) return;
     const moved = this.followSessionClock(session);
-    const undated = this.undatedSession?.session === session ? this.undatedSession : null;
     if (this.isProxyExpired(session)) {
       if (!this.expiryRelief) void this.replaceExpiredSession().catch(() => undefined);
-    } else if (undated && this.monotonicNow() - undated.readAt >= REFRESH_RETRY_MS) {
-      // Its alarm was due at once, and may be one which Chrome keeps silent. A renewal which
-      // has to wait only sets it again.
-      undated.readAt = this.monotonicNow();
+    } else if (this.renewalOverdue(session, silent ? 0 : REFRESH_RETRY_MS)) {
+      // Its alarm may be one which Chrome keeps silent. A renewal which has to wait only sets
+      // it again.
       this.renewalRelief ??= this.actOnAlarm(ALARM_REFRESH, undefined, false)
         .catch(() => undefined)
         .finally(() => {
           this.renewalRelief = null;
         });
     } else if (moved) void this.rescheduleSession(session).catch(() => undefined);
+  }
+
+  /**
+   * Whether the alarm of a renewal is late by that much. Readers call this often: a renewal
+   * which leaves its date as it was is not begun twice within the same time.
+   */
+  private renewalOverdue(session: ProxySession, patience: number): boolean {
+    const at = this.monotonicNow();
+    const undated = this.undatedSession?.session === session ? this.undatedSession : null;
+    if (undated) {
+      if (at - undated.readAt < patience) return false;
+      undated.readAt = at;
+      return true;
+    }
+    const now = this.dependencies.now();
+    const due = this.renewalDueAt(session, now);
+    if (due === null || now - due < patience || at - this.renewalRelievedAt < patience)
+      return false;
+    this.renewalRelievedAt = at;
+    return true;
+  }
+
+  /** The time which scheduleRetainedSession() sets an alarm for. Null when nothing is due. */
+  private renewalDueAt(session: ProxySession, now: number): number | null {
+    const renewal = this.sessionRenewals.get(session) ?? { refreshAttempts: 0 };
+    const resumeAt = this.refreshResumeAt(session, renewal);
+    return resumeAt === null ? null : Math.max(renewalDate(session, now), resumeAt);
+  }
+
+  /** Whether a session counts on its alarms: see SilentAlarmWatch. */
+  isSessionInUse(): boolean {
+    return this.activeSession !== null;
+  }
+
+  /** For a worker which knows that the browser delivers no alarm: it acts in their place. */
+  relieveSilentAlarms(): Promise<void> {
+    return this.initialize().then(() => this.relieveLateAlarms(true));
   }
 
   /** Protection is requested, and nothing in progress already does what its alarms would. */
@@ -1734,6 +1784,11 @@ export class AppController {
     if (!manual && this.security.capacityBlockedLocationId)
       return { ok: false, commandError: "server_full" };
     const scheduled = manual ? this.reconnectDueAt() : null;
+    // A location which is off the list may be back for the next attempt: an attempt made by
+    // itself counts, and a click never ends the one which waits for the same location.
+    const again = manual
+      ? scheduled !== null && this.security.selectedLocationId === requestedLocationId
+      : this.security.reconnectAttempts < MAX_LIMITED_RETRIES;
     const operation = this.startOperation(observer);
     this.connectionAttempt = operation.id;
     this.publish({ status: "connecting", protected: false, error: null, retryAfterSeconds: null });
@@ -1832,7 +1887,7 @@ export class AppController {
         throw new LocalError(code);
       }
       const retainedLocation = automatic === undefined ? requestedLocation : undefined;
-      this.assertCanConnect(locationId, retainedLocation, operation.trace);
+      this.assertCanConnect(locationId, retainedLocation, operation.trace, again);
       await this.dependencies.proxy.assertControllable();
       created = await this.createSignedProxySession(
         locationId,
@@ -3616,7 +3671,10 @@ export class AppController {
     const nextRetryAt =
       proxyCreationUncertain && until === undefined
         ? null
-        : Math.max(this.security.retryNotBefore ?? 0, until ?? 0);
+        : Math.max(
+            this.security.retryNotBefore ?? 0,
+            until === undefined ? 0 : this.creationRetryAt(until),
+          );
     this.security = { ...this.security, nextRetryAt };
     if (nextRetryAt !== null) this.security.retryCause = "rate_limited";
     await persistently(async () => {
@@ -4207,14 +4265,28 @@ export class AppController {
       if (this.security.proxyCreationUncertain) {
         const until = this.security.proxyCreationUncertainUntil;
         if (until === undefined || !this.security.protectionRequested) return;
-        if (until > this.dependencies.now()) {
-          const due = Math.max(until, this.reconnectDueAt() ?? 0);
-          await persistently(() => this.dependencies.alarms.scheduleReconnect(due));
-          return;
+        const early = until > this.dependencies.now();
+        if (early) {
+          const scheduled = this.reconnectDueAt() ?? 0;
+          if (!this.creationVerifiable() || scheduled > this.dependencies.now()) {
+            const due = this.creationVerifiable() ? scheduled : Math.max(until, scheduled);
+            await persistently(() => this.dependencies.alarms.scheduleReconnect(due));
+            return;
+          }
+          if (!(await this.settleUnansweredCreation())) return;
+          const session = this.activeSession;
+          if (session) {
+            // Its renewal was suspended meanwhile. It is due when it is what got no answer:
+            // after a change of location, it is only set again.
+            const due = this.renewalDueAt(session, this.dependencies.now()) ?? 0;
+            if (due > this.dependencies.now()) await this.rescheduleSession(session);
+            else await this.actOnAlarm(ALARM_REFRESH, observer, false);
+            return;
+          }
         }
-        const lapsed = await this.withStateMutation(() =>
-          this.lapseCreationUncertainty(!this.activeSession),
-        );
+        const lapsed =
+          early ||
+          (await this.withStateMutation(() => this.lapseCreationUncertainty(!this.activeSession)));
         if (!lapsed) {
           // Storage refused the end of the suspension, or a request is still unanswered.
           // The alarm which fired was the last one set: without another, nothing would
@@ -6431,11 +6503,8 @@ export class AppController {
       });
       if (manual && !(await this.allowExplicitDeviceRecovery())) return supersededCommand();
       if (manual) await this.clearCapacityBlock(operation.id);
-      const canWait =
-        !manual &&
-        attempts === 0 &&
-        this.dependencies.now() + REFRESH_RETRY_MS < localExpiry(previous) - 10_000;
-      await this.assertServerReachable(canWait, operation.signal);
+      const lastStart = manual ? null : localExpiry(previous) - 10_000;
+      await this.assertServerReachable(lastStart, attempts, operation.signal);
       this.assertCurrent(operation.id);
       // What this session knows of the clock dates the first proof: left to a refusal, a
       // clock which stays wrong would spend a second request at each renewal.
@@ -6599,7 +6668,10 @@ export class AppController {
     );
   }
 
-  private refreshResumeAt(session: ProxySession, transient: TransientState): number | null {
+  private refreshResumeAt(
+    session: ProxySession,
+    transient: Pick<TransientState, "refreshAttempts" | "refreshRetryAt">,
+  ): number | null {
     if (this.security.proxyCreationUncertain) return null;
     if (this.security.capacityBlockedLocationId === session.locationId) return null;
     if (transient.refreshAttempts >= MAX_REFRESH_ATTEMPTS) return null;
@@ -6912,7 +6984,9 @@ export class AppController {
       if (!confirmed || !(error instanceof StorageRefusedError)) throw error;
     }
     this.assertCurrent(id);
-    await this.dependencies.alarms.clearReconnect();
+    // A renewal of this session, or another choice, may have been left without an answer.
+    if (this.creationVerifiable()) await this.scheduleCreationCheck();
+    else await this.dependencies.alarms.clearReconnect();
     this.assertCurrent(id);
     await this.dependencies.proxy.assertControllable();
     this.assertCurrent(id);
@@ -7106,13 +7180,20 @@ export class AppController {
         {
           ...this.security,
           reconnectAttempts:
-            shouldRetry && !immediate
+            shouldRetry && !immediate && !kept
               ? this.security.reconnectAttempts + 1
               : this.security.reconnectAttempts,
           nextRetryAt: shouldRetry
             ? Math.max(retryAt, retryNotBefore ?? 0)
             : deferredUntil !== null
-              ? Math.max(retryAt, retryNotBefore ?? 0, deferredUntil)
+              ? Math.max(
+                  retryNotBefore ?? 0,
+                  this.creationRetryAfter(
+                    deferredUntil,
+                    // The server is only asked what became of that creation.
+                    this.creationVerifiable() && cause === "proxy_creation_uncertain" ? 0 : retryAt,
+                  ),
+                )
               : null,
           retrySuspended: !shouldRetry,
           retryNotBefore,
@@ -7133,8 +7214,10 @@ export class AppController {
       else delete failed.retryCause;
       // What lifts the suspension, a permission or a setting given back, then needs the
       // deadline of the marker.
-      if (deferredUntil === null && !isPermissionError(cause) && !onlyHeld)
+      if (deferredUntil === null && !isPermissionError(cause) && !onlyHeld) {
         delete failed.proxyCreationUncertainUntil;
+        delete failed.proxyCreationSignedAt;
+      }
       this.security = failed;
       this.settingHeld = held;
       this.unrecordedFailure = null;
@@ -8064,20 +8147,47 @@ export class AppController {
    * A renewal creates a session as its first request, and a creation which gets no answer
    * suspends the next ones until that session would have ended. The browser reports a
    * request which never left in the same way: a public read, with no credential, goes
-   * first. Without a network it fails in its place and leaves nothing in doubt. Whatever
-   * else it answers decides nothing.
+   * first. Without a network it fails in its place and leaves nothing in doubt. So does a
+   * service which is down for a moment, as long as another attempt can follow in time. On
+   * the last one, a second read tells a service which is down from a list which fails alone:
+   * only the latter leaves a creation its chance. Whatever else they answer decides nothing.
    *
    * What the browser says of its network can be wrong for as long as it runs. It only
    * makes a renewal which can still wait do so, once: the next attempt asks the server.
+   *
+   * `lastStart` is the time by which a renewal must begin, or null when a user asked for it.
    */
-  private async assertServerReachable(canWait: boolean, signal?: AbortSignal): Promise<void> {
-    if (canWait) assertOnline();
+  private async assertServerReachable(
+    lastStart: number | null,
+    attempts: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const canWait = (delay: number) =>
+      lastStart !== null && this.dependencies.now() + delay < lastStart;
+    const trustsBrowser = attempts === 0 && canWait(REFRESH_RETRY_MS);
+    if (trustsBrowser) assertOnline();
     try {
       await this.dependencies.api.getLocations(signal);
     } catch (error) {
       if (error instanceof NetworkError && error.kind !== "invalid_response") throw error;
+      if (lastStart !== null && isServerFailure(error)) {
+        const delay = Math.max(REFRESH_RETRY_MS, this.serverDelayRemaining(error));
+        // The next attempt needs the time of a slow answer too.
+        if (canWait(delay + API_TIMEOUT_MS)) throw error;
+        await this.assertServiceNotDown(signal);
+      }
     }
-    if (canWait) assertOnline();
+    if (trustsBrowser) assertOnline();
+  }
+
+  private async assertServiceNotDown(signal?: AbortSignal): Promise<void> {
+    const token = this.persisted.auth?.accessToken;
+    if (!token) return;
+    try {
+      await this.dependencies.api.getProxySessions?.(token, signal);
+    } catch (error) {
+      if (isServerFailure(error)) throw error;
+    }
   }
 
   private assertCreationDue(): void {
@@ -8153,7 +8263,11 @@ export class AppController {
         // A marker already set belongs to an earlier unknown creation: its deadline
         // applies again if this request is refused and leaves only that one unknown.
         this.creationMarkerPrevious = this.security.proxyCreationUncertain
-          ? { sequence, until: this.security.proxyCreationUncertainUntil }
+          ? {
+              sequence,
+              until: this.security.proxyCreationUncertainUntil,
+              signedAt: this.security.proxyCreationSignedAt,
+            }
           : null;
         // Until a failure says otherwise, only this marker suspends automatic retries.
         this.failureSuspendedRetries = false;
@@ -8165,11 +8279,14 @@ export class AppController {
           // A session this request creates without its answer arriving has expired by
           // then: the marker suspends automatic retries until that time, not for ever.
           proxyCreationUncertainUntil: this.dependencies.now() + PROXY_CREATION_UNCERTAINTY_MS,
+          ...(this.dependencies.api.getProxySessions ? { proxyCreationSignedAt: signedAt } : {}),
           proxyCleanupUncertain: true,
           retrySuspended: true,
         };
-        // A worker interrupted during the POST must not replay it at startup.
+        // A worker interrupted during the POST must not replay it at startup. Without any
+        // answer it may be, after thirty seconds: this alarm then has what follows done.
         await this.writeSecurity();
+        if (this.creationVerifiable()) await this.scheduleCreationCheck();
       });
       if (signal) assertNotAborted(signal);
       sent = true;
@@ -8177,7 +8294,7 @@ export class AppController {
       // Cancelling the user's intent must not throw away a committed session ID.
       requestedAt = this.dependencies.now();
       const session = withClockLag(
-        await this.dependencies.api.createProxySession(token, locationId, proof),
+        await this.dependencies.api.createProxySession(token, locationId, proof, undefined, signal),
         requestedAt,
         this.dependencies.now(),
         clock.lag !== 0,
@@ -8280,14 +8397,15 @@ export class AppController {
    * suspends automatic retries: a session it created has expired, so another creation
    * duplicates nothing. The cleanup marker keeps its own time, which ends no earlier.
    * With `resume`, a retry which nothing else scheduled is due at once. Returns whether
-   * the marker ended.
+   * the marker ended. Once the server has `settled` what became of it, the deadline no
+   * longer matters.
    */
-  private async lapseCreationUncertainty(resume: boolean): Promise<boolean> {
+  private async lapseCreationUncertainty(resume: boolean, settled = false): Promise<boolean> {
     const until = this.security.proxyCreationUncertainUntil;
     if (
       !this.security.proxyCreationUncertain ||
       until === undefined ||
-      until > this.dependencies.now() ||
+      (until > this.dependencies.now() && !settled) ||
       // A request still in flight settles its own marker.
       this.proxyCreations.size > 0
     )
@@ -8326,13 +8444,207 @@ export class AppController {
   private async scheduleCreationDeadline(): Promise<void> {
     const { proxyCreationUncertain, proxyCreationUncertainUntil: until } = this.security;
     if (!proxyCreationUncertain || until === undefined) return;
-    const due = Math.max(until, this.reconnectDueAt() ?? 0);
+    const scheduled = this.reconnectDueAt();
+    const due = !this.creationVerifiable()
+      ? Math.max(until, scheduled ?? 0)
+      : // A check which came due while no worker ran is not put off again by the one it starts.
+        scheduled && scheduled < until
+        ? scheduled
+        : Math.max(this.creationRetryAt(until), this.retryAllowedAt());
     if (!this.security.capacityBlockedLocationId && this.security.nextRetryAt !== due) {
       this.security = { ...this.security, nextRetryAt: due };
       // The next worker finds the same date again from the marker.
       await this.writeSecurity().catch(() => undefined);
     }
-    await this.dependencies.alarms.scheduleReconnect(due);
+    await this.scheduleCreationAlarm(due);
+  }
+
+  /** An alarm set in the past may ring before the browser is asked whether it exists. */
+  private scheduleCreationAlarm(due: number): Promise<void> {
+    return this.dependencies.alarms.scheduleReconnect(
+      Math.max(due, this.dependencies.now() + 1_000),
+    );
+  }
+
+  /** Whether the server can be asked what became of the creation which got no answer. */
+  private creationVerifiable(): boolean {
+    return (
+      this.security.proxyCreationUncertain &&
+      this.security.proxyCreationSignedAt !== undefined &&
+      this.dependencies.api.getProxySessions !== undefined
+    );
+  }
+
+  /** When that creation is next looked at: soon if the server is asked, else once it is over. */
+  private creationRetryAt(until: number): number {
+    return this.creationVerifiable()
+      ? Math.min(until, this.dependencies.now() + CREATION_CHECK_MS)
+      : until;
+  }
+
+  /**
+   * The same after a failure of another cause, whose own retry is due at retryAt. Asking the
+   * server never makes the connection wait for longer than the deadline alone would.
+   */
+  private creationRetryAfter(until: number, retryAt: number): number {
+    const due = Math.max(retryAt, this.creationRetryAt(until));
+    return this.creationVerifiable() && until > this.dependencies.now() + 1_000
+      ? Math.min(due, until)
+      : due;
+  }
+
+  /** Beside a session in use, which goes on: no retry is announced, only this alarm is set. */
+  private async scheduleCreationCheck(): Promise<void> {
+    const until = this.security.proxyCreationUncertainUntil;
+    if (until === undefined) return;
+    await this.scheduleCreationAlarm(this.creationRetryAt(until)).catch(() => undefined);
+  }
+
+  /**
+   * Has the server tell what became of a creation which got no answer, in place of waiting
+   * until a session which it may have left has expired. Returns whether its suspension
+   * ended: the connection, or the renewal of the session in use, is then due. Otherwise the
+   * next check is set, or the deadline is left to stand when the server cannot tell.
+   */
+  private async settleUnansweredCreation(): Promise<boolean> {
+    const id = this.operationId;
+    const signedAt = this.security.proxyCreationSignedAt;
+    const verdict = await this.verifyUnansweredCreation(signedAt);
+    return this.withStateMutation(async () => {
+      const until = this.security.proxyCreationUncertainUntil;
+      if (
+        !this.security.protectionRequested ||
+        until === undefined ||
+        this.security.proxyCreationSignedAt !== signedAt ||
+        this.proxyCreations.size > 0
+      )
+        return false;
+      // What a newer command is doing goes first: it may ask for a session itself.
+      const superseded =
+        !this.isCurrent(id) || (this.ownsBusyStatus() && this.snapshot.status !== "refreshing");
+      if (verdict === "settled" && !superseded && (await this.endUnansweredCreation())) return true;
+      const wait = typeof verdict === "number" ? verdict : CREATION_CHECK_MS;
+      if (verdict === null) delete this.security.proxyCreationSignedAt;
+      const due = Math.max(
+        verdict === null ? until : Math.min(until, this.dependencies.now() + wait),
+        this.retryAllowedAt(),
+      );
+      if (!this.activeSession && !superseded && !this.security.capacityBlockedLocationId) {
+        this.security = { ...this.security, nextRetryAt: due };
+        this.publish({});
+      }
+      await this.writeSecurity().catch(() => undefined);
+      await persistently(() => this.scheduleCreationAlarm(due));
+      return false;
+    });
+  }
+
+  /**
+   * Caller holds stateMutation. The connection is due at once, the first time. A server which
+   * keeps leaving creations without an answer is then asked less and less often, though never
+   * later than the deadline of the creation which this ends.
+   */
+  private async endUnansweredCreation(): Promise<boolean> {
+    const now = this.dependencies.now();
+    const { connectedSince, backoffLevel, reconnectAttempts } = this.security;
+    const lasted = connectedSince !== undefined && now - connectedSince >= STABLE_CONNECTION_MS;
+    const level = lasted ? 0 : (backoffLevel ?? reconnectAttempts);
+    const previous = this.security;
+    const retryAt =
+      level === 0
+        ? now
+        : Math.min(
+            now + this.retryDelay(level - 1),
+            Math.max(now, previous.proxyCreationUncertainUntil ?? Infinity),
+          );
+    const session = this.activeSession;
+    this.security = {
+      ...previous,
+      backoffLevel: level + 1,
+      nextRetryAt:
+        session || previous.capacityBlockedLocationId
+          ? null
+          : Math.max(retryAt, this.retryAllowedAt()),
+    };
+    // What the next worker tells of this wait, unless a more precise cause is known.
+    if (!session && retryAt > now) this.security.retryCause ??= "request_timeout";
+    if (!(await this.lapseCreationUncertainty(!session, true))) {
+      this.security = previous;
+      return false;
+    }
+    if (session)
+      await this.writeTransient({
+        proxySession: session,
+        ...(retryAt > now
+          ? { refreshAttempts: 1, refreshRetryAt: retryAt }
+          : { refreshAttempts: 0 }),
+        retiredSessions: this.retiredSessions,
+      });
+    return true;
+  }
+
+  /**
+   * "settled" when that creation leaves no session behind and can no longer create one, a
+   * delay when it is too soon to tell, null when the server cannot.
+   *
+   * The server gives the credentials of a session once, to the request which creates it. A
+   * session of this device which this browser does not know can therefore serve nobody: it is
+   * the one whose answer was lost, and it is revoked. When there is none, the request may
+   * still be on its way for as long as its proof is accepted. The server dates the sessions
+   * and its answer by its own clock: that of this device decides nothing. A proof which a
+   * clock running far ahead dated was refused as well, and is not accepted any time soon.
+   */
+  private async verifyUnansweredCreation(
+    signedAt: number | undefined,
+  ): Promise<"settled" | number | null> {
+    const token = this.persisted.auth?.accessToken;
+    const userId = this.persisted.profile?.userId;
+    if (signedAt === undefined || !token || !userId) return null;
+    if (this.proxyCreations.size > 0 || !this.hasValidApiSession()) return CREATION_CHECK_MS;
+    try {
+      const deviceId = await this.dependencies.identity.getDeviceId(userId);
+      const listing = await this.dependencies.api.getProxySessions?.(
+        token,
+        this.accountAbort.signal,
+      );
+      if (!deviceId || !listing) return null;
+      // A command asked for a session meanwhile: the list may show it before its answer.
+      if (this.proxyCreations.size > 0) return CREATION_CHECK_MS;
+      const own = listing.sessions.filter((session) => session.deviceId === deviceId);
+      const lost = own.filter(
+        ({ id, active }) => active && !this.isKnownSession(token, userId, id),
+      );
+      const revoked = await Promise.all(lost.map(({ id }) => this.revokeRemoteSession(token, id)));
+      if (revoked.some((result) => result !== "confirmed")) return CREATION_CHECK_MS;
+      const answered = lost.some(
+        ({ issuedAt }) =>
+          Math.abs(Date.parse(issuedAt) - signedAt) <= PROOF_VALIDITY_MS + CLOCK_TOLERANCE_MS,
+      );
+      if (answered) return "settled";
+      // A list without any session of this device may be one which leaves them out.
+      if (own.length === 0 || listing.serverTime === null) return null;
+      const age = listing.serverTime - signedAt;
+      return age > PROOF_VALIDITY_MS + API_TIMEOUT_MS || age < -2 * PROOF_VALIDITY_MS
+        ? "settled"
+        : CREATION_CHECK_MS;
+    } catch (error) {
+      if (error instanceof ApiError)
+        return error.status >= 500 || error.status === 429
+          ? Math.max(REFRESH_RETRY_MS, this.serverDelayRemaining(error))
+          : null;
+      if (error instanceof NetworkError && error.kind === "invalid_response") return null;
+      return CREATION_CHECK_MS;
+    }
+  }
+
+  /** Whether this browser still has a use for that session, or already sees to its end. */
+  private isKnownSession(token: string, userId: string, id: string): boolean {
+    return (
+      this.activeSession?.id === id ||
+      this.retiredSessions.some(({ sessionId }) => sessionId === id) ||
+      this.cleanup.forAccount(userId).some(({ sessionId }) => sessionId === id) ||
+      (this.remoteSessions.get(token)?.get(id)?.sequence ?? 0) > 0
+    );
   }
 
   /** The POST may have created an ID which no ledger record or revocation settles. */
@@ -8417,6 +8729,8 @@ export class AppController {
     const next = { ...state };
     if (previous.until === undefined) delete next.proxyCreationUncertainUntil;
     else next.proxyCreationUncertainUntil = previous.until;
+    if (previous.signedAt === undefined) delete next.proxyCreationSignedAt;
+    else next.proxyCreationSignedAt = previous.signedAt;
     return next;
   }
 
@@ -8816,28 +9130,35 @@ export class AppController {
     });
   }
 
+  /**
+   * The catalogue leaves out a server for the minutes which its maintenance lasts. The
+   * connection is therefore tried again a few times before the user is asked for another
+   * location: nothing else would bring it back.
+   */
   private assertCanConnect(
     locationId: string,
     retainedLocation: Location | undefined,
     trace: ConnectionRecorder,
+    again = false,
   ): void {
     if (!this.persisted.subscription?.hasAccess) throw new LocalError("subscription_required");
     if (
       !this.snapshot.locations.some((location) => location.id === locationId) &&
       retainedLocation?.id !== locationId
     ) {
+      const code = again ? "proxy_unavailable" : "invalid_location";
       this.traceConnection(
         {
           event: "failure",
           source: "local",
           reason: "catalog_missing",
-          error: "invalid_location",
+          error: code,
           count: this.snapshot.locations.length,
           requestedPresent: false,
         },
         trace,
       );
-      throw new LocalError("invalid_location");
+      throw new LocalError(code);
     }
   }
 
@@ -9372,6 +9693,8 @@ export class AppController {
       this.security.proxyCreationUncertain &&
       this.suspendedFailure() === "proxy_creation_uncertain" &&
       this.snapshot.error === null &&
+      // The connection asked for meanwhile is what is shown, until it ends.
+      this.snapshot.status !== "connecting" &&
       this.proxyCreations.size === 0 &&
       this.pendingSessions.size === 0
     )
@@ -9554,6 +9877,11 @@ class SelectionSupersededError extends DOMException {
 function selectLocation(selected: string | null, locations: Location[]): string | null {
   if (selected && locations.some((location) => location.id === selected)) return selected;
   return locations[0]?.id ?? null;
+}
+
+/** The service, or what stands before it, failed: this says nothing of the request itself. */
+function isServerFailure(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status >= 500;
 }
 
 function isCapacityApiError(

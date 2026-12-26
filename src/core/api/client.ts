@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { API_BASE_URL, API_TIMEOUT_MS } from "../shared/config";
+import {
+  API_BASE_URL,
+  API_TIMEOUT_MS,
+  CREATION_REPEAT_DELAYS_MS,
+  CREATION_REPEAT_WINDOW_MS,
+} from "../shared/config";
 import {
   decodeAdBlocking,
   decodeApiError,
@@ -10,6 +15,7 @@ import {
   decodeLocations,
   decodeProfile,
   decodeProxySession,
+  decodeProxySessionList,
   decodeRenewableSession,
   decodeSubscription,
   type AdBlockingChoice,
@@ -22,6 +28,7 @@ import {
   type Location,
   type Profile,
   type ProxySession,
+  type ProxySessionListing,
   type RenewableSession,
 } from "./types";
 
@@ -62,7 +69,8 @@ export function isDefinitiveProxyCreationRejection(error: unknown): boolean {
     error instanceof ApiError &&
     ((error.status >= 400 && error.status < 500) ||
       // Only a complete JSON rejection can establish that no session was created.
-      (error.status === 503 && error.code === "capacity_unavailable"))
+      (error.status === 503 &&
+        (error.code === "capacity_unavailable" || error.code === "proxy_unavailable")))
   );
 }
 
@@ -77,12 +85,19 @@ export interface ApiService {
   getProfile(token: string, signal?: AbortSignal): Promise<Profile>;
   getSubscription(token: string, signal?: AbortSignal): Promise<BillingSubscription>;
   getLocations(signal?: AbortSignal): Promise<Location[]>;
+  /**
+   * A request which gets no answer is sent again with the same proof, as long as the session
+   * is `wanted`. `signal` gives up the request itself.
+   */
   createProxySession(
     token: string,
     locationId: string,
     proof: DeviceProof,
     signal?: AbortSignal,
+    wanted?: AbortSignal,
   ): Promise<ProxySession>;
+  /** The sessions of the account, the latest ones first. */
+  getProxySessions?(token: string, signal?: AbortSignal): Promise<ProxySessionListing>;
   enrollBrowserDevice(
     token: string,
     name: string,
@@ -117,6 +132,7 @@ export class ApiClient implements ApiService, SessionRenewalService {
     fetchImpl: typeof fetch = globalThis.fetch,
     private readonly baseUrl = API_BASE_URL,
     private readonly timeoutMs = API_TIMEOUT_MS,
+    private readonly creationRepeatDelays = CREATION_REPEAT_DELAYS_MS,
   ) {
     this.fetchImpl = (input, init) => fetchImpl.call(globalThis, input, init);
   }
@@ -183,27 +199,53 @@ export class ApiClient implements ApiService, SessionRenewalService {
     locationId: string,
     proof: DeviceProof,
     signal?: AbortSignal,
+    wanted?: AbortSignal,
   ): Promise<ProxySession> {
     if (signal?.aborted) throw new DOMException("Operation cancelled", "AbortError");
-    try {
-      return await this.request("/v1/proxy/sessions", {
-        method: "POST",
-        token,
-        body: {
-          location_id: locationId,
-          device_id: proof.deviceId,
-          device_timestamp: proof.deviceTimestamp,
-          device_nonce: proof.deviceNonce,
-          device_signature: proof.deviceSignature,
-        },
-        expectedStatus: 201,
-        decoder: decodeProxySession,
-        signal,
-      });
-    } catch (error) {
-      if (isDefinitiveProxyCreationRejection(error)) throw error;
-      throw new ProxyCreationUncertainError();
+    const startedAt = performance.now();
+    for (let repeats = 0; ; repeats += 1) {
+      try {
+        return await this.request("/v1/proxy/sessions", {
+          method: "POST",
+          token,
+          body: {
+            location_id: locationId,
+            device_id: proof.deviceId,
+            device_timestamp: proof.deviceTimestamp,
+            device_nonce: proof.deviceNonce,
+            device_signature: proof.deviceSignature,
+          },
+          expectedStatus: 201,
+          decoder: decodeProxySession,
+          signal,
+        });
+      } catch (error) {
+        // A refusal says what became of the request which it answers, not of an earlier one:
+        // a proof already used even tells that this one had created its session.
+        if (repeats === 0 && isDefinitiveProxyCreationRejection(error)) throw error;
+        const delay = this.creationRepeatDelays[repeats];
+        if (
+          !(error instanceof NetworkError) ||
+          error.kind === "invalid_response" ||
+          delay === undefined ||
+          performance.now() - startedAt + delay > CREATION_REPEAT_WINDOW_MS ||
+          !(await stillWantedAfter(delay, wanted))
+        )
+          throw new ProxyCreationUncertainError();
+      }
     }
+  }
+
+  getProxySessions(token: string, signal?: AbortSignal): Promise<ProxySessionListing> {
+    return this.fetchAndRead(
+      "/v1/proxy/sessions",
+      { method: "GET", token, expectedStatus: 200, signal },
+      async (response) => {
+        const sessions = decodeProxySessionList(await safeJson(response));
+        if (sessions === null) throw new NetworkError("invalid_response");
+        return { sessions, serverTime: answeredAt(response) ?? null };
+      },
+    );
   }
 
   enrollBrowserDevice(
@@ -436,12 +478,28 @@ function retryAfterSeconds(
   return validRetryDelay(requested, now) ?? validRetryDelay(fallback, now);
 }
 
-/** An answer with an Age was kept by a cache: its date is not the one of this refusal. */
 function refusedAt(response: Response): number | undefined {
+  return response.status < 400 || response.status >= 500 ? undefined : answeredAt(response);
+}
+
+/** A copy kept on the way carries an age, and the date of another answer. */
+function answeredAt(response: Response): number | undefined {
   const date = response.headers.get("Date")?.trim();
-  if (!date || response.status < 400 || response.status >= 500 || response.headers.has("Age"))
-    return undefined;
-  return httpDate(date, Date.now());
+  return !date || response.headers.has("Age") ? undefined : httpDate(date, Date.now());
+}
+
+/** Waits, unless what is waited for is given up meanwhile. */
+function stillWantedAfter(delay: number, wanted?: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (wanted?.aborted) return resolve(false);
+    const end = () => {
+      clearTimeout(timer);
+      wanted?.removeEventListener("abort", end);
+      resolve(!wanted?.aborted);
+    };
+    const timer = setTimeout(end, delay);
+    wanted?.addEventListener("abort", end);
+  });
 }
 
 function validRetryDelay(value: number | undefined, now: number): number | undefined {

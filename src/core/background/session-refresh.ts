@@ -78,9 +78,14 @@ async function createVerifiedAlarm(name: string, when: number): Promise<void> {
   }
 }
 
-export function computeRefreshAt(session: ProxySession, now: number): number {
+/** When a session is to be renewed, be that time past. */
+export function renewalDate(session: ProxySession, now: number): number {
   const delay = session.refreshAfterSeconds * 1_000;
   // From now at the latest, whatever a session dated by another clock says.
   const requested = Math.min(localIssue(session), now) + delay;
-  return Math.max(now + 1_000, Math.min(requested, localExpiry(session) - REFRESH_RETRY_MS));
+  return Math.min(requested, localExpiry(session) - REFRESH_RETRY_MS);
+}
+
+export function computeRefreshAt(session: ProxySession, now: number): number {
+  return Math.max(now + 1_000, renewalDate(session, now));
 }

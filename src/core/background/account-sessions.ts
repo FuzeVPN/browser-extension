@@ -13,6 +13,7 @@ import type {
   Location,
   Profile,
   ProxySession,
+  ProxySessionListing,
   RenewableSession,
 } from "../api/types";
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
@@ -832,10 +833,11 @@ export class RenewingApi implements ApiService {
     locationId: string,
     proof: DeviceProof,
     signal?: AbortSignal,
+    wanted?: AbortSignal,
   ): Promise<ProxySession> {
     try {
       return await this.renewed(token, signal, (credential) =>
-        this.api.createProxySession(credential, locationId, proof, signal),
+        this.api.createProxySession(credential, locationId, proof, signal, wanted),
       );
     } catch (error) {
       // No creation was accepted with a credential which could not be renewed: a
@@ -877,6 +879,13 @@ export class RenewingApi implements ApiService {
     return this.authorized(token, signal, (credential) =>
       this.api.setAdBlocking(credential, enabled, signal),
     );
+  }
+
+  async getProxySessions(token: string, signal?: AbortSignal): Promise<ProxySessionListing> {
+    return this.authorized(token, signal, (credential) => {
+      if (!this.api.getProxySessions) throw new NetworkError("invalid_response");
+      return this.api.getProxySessions(credential, signal);
+    });
   }
 
   revokeProxySession(token: string, sessionId: string): Promise<void> {

@@ -261,6 +261,11 @@ try {
         kind: "browser_extension",
         created_at: new Date().toISOString(),
       });
+    if (path === "/v1/proxy/sessions" && method === "GET") {
+      // This service does not list its sessions.
+      order.push("sessions_requested");
+      return reply(route, 404, { error: "not_found" });
+    }
     if (path === "/v1/proxy/sessions" && method === "POST") {
       order.push("creation_requested");
       const status = createStatus;
@@ -541,20 +546,23 @@ try {
   }));
   assert.equal(security.settings.proxyCreationUncertain, true);
   assert.equal(security.settings.retrySuspended, true);
-  // The retry waits for the deadline of the marker. A session lasts ten minutes: one
-  // which this request created has expired by then, and nothing is replayed before.
+  // The marker ends with its deadline at the latest. A session lasts ten minutes: one
+  // which this request created has expired by then.
   const uncertainUntil = security.settings.proxyCreationUncertainUntil;
   assert(Number.isSafeInteger(uncertainUntil));
   assert(uncertainUntil > ambiguousSentAt + 10 * 60_000);
   assert(uncertainUntil <= Date.now() + 11 * 60_000);
-  assert.equal(ambiguous.snapshot.nextRetryAt, uncertainUntil);
+  // Well before, the service is asked what became of that request.
+  const askedAt = ambiguous.snapshot.nextRetryAt;
+  assert(askedAt >= ambiguousSentAt + 15_000);
+  assert(askedAt <= Date.now() + 15_000);
   assert.deepEqual(
     security.alarms.filter((alarm) => alarm.name === "fuzevpn-proxy-reconnect"),
-    [{ name: "fuzevpn-proxy-reconnect", scheduledTime: uncertainUntil }],
+    [{ name: "fuzevpn-proxy-reconnect", scheduledTime: askedAt }],
   );
   assert(!security.alarms.some((alarm) => alarm.name === "fuzevpn-proxy-refresh"));
   record(
-    "A JSON 503 from session creation leaves a durable uncertainty marker and defers the automatic retry to its deadline",
+    "A JSON 503 from session creation leaves a durable uncertainty marker and has the service asked about it soon",
   );
   async function restartWorker() {
     const cdp = await context.newCDPSession(page);
@@ -601,7 +609,23 @@ try {
   const requestsBeforeRestart = order.filter((event) => event === "creation_requested").length;
   const restarted = await restartWorker();
   assert.equal(restarted.error, "proxy_creation_uncertain");
-  assert.equal(restarted.nextRetryAt, uncertainUntil);
+  // A slow machine may already have asked.
+  assert([askedAt, uncertainUntil].includes(restarted.nextRetryAt));
+  assert.equal(
+    order.filter((event) => event === "creation_requested").length,
+    requestsBeforeRestart,
+  );
+  record("A real worker restart preserves creation uncertainty without sending another POST");
+  // Only the alarm asks: a snapshot of a connection which waits does nothing by itself.
+  const answerDeadline = Date.now() + 60_000;
+  let waiting = restarted;
+  while (waiting.nextRetryAt !== uncertainUntil) {
+    assert(Date.now() < answerDeadline, "The service was not asked about the lost request");
+    await new Promise((done) => setTimeout(done, 500));
+    waiting = await snapshot(page);
+  }
+  assert.equal(waiting.error, "proxy_creation_uncertain");
+  assert(order.includes("sessions_requested"));
   assert.deepEqual(
     await page.evaluate(
       async () => (await chrome.alarms.get("fuzevpn-proxy-reconnect"))?.scheduledTime ?? null,
@@ -612,7 +636,7 @@ try {
     order.filter((event) => event === "creation_requested").length,
     requestsBeforeRestart,
   );
-  record("A real worker restart preserves creation uncertainty without sending another POST");
+  record("A service which cannot tell leaves the retry to the deadline, without another POST");
   createStatus = 201;
   const retried = await command(page, { type: "retry_connection" });
   assert.equal(retried.snapshot.protected, true);

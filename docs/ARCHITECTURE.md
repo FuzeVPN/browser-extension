@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.14 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.15 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -345,7 +345,11 @@ Un refus local (stockage, alarme, identité de l'appareil), une réponse inatten
 ou une preuve refusée, que l'horloge a pu mal dater, est un incident passager : une session
 encore valable est gardée, et une connexion à faire est reprise avec les mêmes délais,
 `MAX_LIMITED_RETRIES` fois au plus. Ensuite, seule une demande de l'utilisateur relance les
-essais. Un navigateur qui ne répond plus en est un aussi, même pour la garde : la navigation
+essais. Un emplacement choisi que la liste ne contient plus suit la même règle : le service
+retire un serveur en maintenance, pour quelques minutes en général. Les reprises automatiques
+annoncent alors un serveur temporairement indisponible (`proxy_unavailable`), puis la dernière
+demande de choisir un autre emplacement (`invalid_location`). Un clic pendant l'attente ne
+compte pas et garde la reprise prévue ; sans reprise prévue, il l'apprend aussitôt. Un navigateur qui ne répond plus en est un aussi, même pour la garde : la navigation
 reste bloquée jusqu'à la reprise. Un refus définitif ou un refus de la garde ne devient pas
 une reprise pour autant.
 
@@ -382,6 +386,20 @@ concerne que la reconnexion en attente. Elle ne touche jamais à une session en 
 relance aucun démarrage, regarde l'échéance une fois par seconde au plus et ne traite pas
 deux fois la même en moins de `RESTORATION_RETRY_MS`. L'alarme et la page qui arrivent
 ensemble ne font qu'une tentative.
+
+Ce silence touche alors toutes les alarmes de l'extension, y compris celles d'une session en
+cours : Chrome retient l'heure de la dernière alarme livrée et n'en livre plus aucune tant que
+l'horloge ne l'a pas repassée. `SilentAlarmWatch` note donc l'heure de chaque alarme reçue, en
+stockage de session, qui dure aussi longtemps que cette règle. Au démarrage du worker, à une
+requête de page ou à un changement d'état, une horloge en retard sur cette heure fait
+commencer une veille : toutes les `SILENT_ALARM_CHECK_MS`, ce que les alarmes auraient fait est
+fait s'il est temps. Une session en cours est ainsi renouvelée à l'heure tant que des pages
+sont demandées, au lieu d'expirer. La veille ne garde pas le worker en vie : Chrome réserve
+cette pratique aux appareils gérés. Quand plus rien ne l'occupe, le worker s'arrête, et la
+première page demandée recommence la veille ; si la session a pris fin entre-temps, cette page
+peut échouer une fois. La veille s'arrête dès que l'horloge a repassé la dernière alarme ou
+que plus aucune session n'est en cours : une session ordinaire n'en coûte rien.
+Firefox n'a pas cette règle et n'a pas cette veille.
 
 Le statut `blocked` est déduit à la lecture de l’état publié. Le statut enregistré
 reste intact. L’indication disparaît dès que la garde du trafic est relâchée.
@@ -518,7 +536,9 @@ autre commande a pris la suite pendant son application.
 l'heure à laquelle une création de session restée sans réponse cesse de suspendre les
 reprises automatiques, soit `PROXY_CREATION_UNCERTAINTY_MS` après son envoi. Cette durée
 doit couvrir la durée de vie d'une session proxy : passé ce délai, la session que la demande
-a pu créer a expiré et la reconnexion reprend seule. Avant ce délai, rien n'est rejoué. Pour
+a pu créer a expiré et la reconnexion reprend seule. C'est une limite : les deux moyens
+ci-dessous y mettent presque toujours fin bien avant. Aucune autre demande n'est signée tant
+que la première peut encore créer une session, sauf si l'utilisateur réessaie lui-même. Pour
 qu'une simple coupure du réseau ne mène pas là, un renouvellement lit d'abord la liste des
 emplacements, sans identifiant : si cette lecture échoue faute de réseau, aucune création
 n'est partie et aucun marqueur n'est posé. Toute autre issue de cette lecture laisse le
@@ -530,6 +550,42 @@ décide jamais seul. Une demande de l'utilisateur et une reconnexion n'en tienne
 et la réponse du serveur aux lectures ci-dessus vaut preuve de réseau. Il ne fait que
 retarder, une fois, un renouvellement automatique qui a encore le temps d'attendre : l'essai
 suivant, `REFRESH_RETRY_MS` plus tard, interroge le serveur quoi que dise le navigateur.
+Une erreur `5xx` de cette lecture retarde de même un renouvellement automatique, tant qu'un
+autre essai peut suivre à temps, délai imposé par le serveur compris : une création envoyée à
+un service arrêté pour un instant resterait sans réponse sûre. Au dernier essai, la liste des
+sessions est lue à son tour. Si elle échoue aussi, le service est en panne : rien n'est
+envoyé, et la reconnexion part de la fin de la session. Sinon, la création a sa chance.
+
+D'abord, une demande sans réponse est renvoyée telle quelle, avec la même preuve, après chaque
+délai de `CREATION_REPEAT_DELAYS_MS` et pendant `CREATION_REPEAT_WINDOW_MS` au plus. Le
+serveur enregistre le numéro unique de la preuve et la session dans une même transaction, et
+refuse ce numéro ensuite : toutes ces demandes ensemble créent une session au plus. Le refus
+d'un renvoi ne dit rien de la première demande, qui reste sans réponse. Une réponse reçue mais
+illisible, une erreur du serveur ou une session qui n'est plus voulue ne sont pas renvoyées.
+
+Ensuite, le serveur est interrogé toutes les `CREATION_CHECK_MS` sur les sessions du compte
+(`GET /v1/proxy/sessions`). Le champ facultatif `proxyCreationSignedAt`, la date de la preuve,
+accompagne pour cela le marqueur. Une session active de cet appareil que ce navigateur ne
+connaît pas est celle dont la réponse s'est perdue : ses identifiants sont perdus avec elle,
+elle est révoquée, et la connexion reprend. S'il n'y en a pas, la connexion reprend dès que
+l'heure du serveur, lue dans l'en-tête `Date`, dépasse `PROOF_VALIDITY_MS` et
+`API_TIMEOUT_MS` après la preuve : le serveur n'accepte alors plus cette demande, où qu'elle
+soit restée. Une preuve datée d'au moins deux fois `PROOF_VALIDITY_MS` en avance sur le
+serveur a été refusée elle aussi.
+L'heure de l'appareil ne décide de rien. Une session en cours continue pendant ce
+temps. Son renouvellement est refait avant sa fin si la session perdue est retrouvée ; sinon,
+la connexion revient en général environ une minute après cette fin. Une révocation non confirmée ou un
+serveur injoignable font attendre le contrôle suivant. Un serveur en panne ou qui limite les
+demandes est interrogé moins souvent. Aucune panne rencontrée entre-temps ne repousse la
+reprise au-delà de `proxyCreationUncertainUntil`.
+
+Quand le serveur ne peut pas répondre (route absente, liste illisible, heure absente, aucune
+session de cet appareil dans la liste, ce qui peut vouloir dire qu'elle les omet), le champ est
+retiré et l'attente entière s'applique. Chaque suspension ainsi levée compte pour un palier des
+reprises : un serveur qui ne répond jamais est interrogé de moins en moins souvent, et son
+quota de demandes n'est pas épuisé. Une version antérieure ignore ce champ. L'alarme de ce
+contrôle est posée avec le marqueur, avant l'envoi : un worker arrêté pendant l'attente laisse
+ainsi de quoi reprendre.
 
 Un marqueur enregistré sans le champ `proxyCreationUncertainUntil`, par une version antérieure
 ou après un refus qui suspend les reprises pour sa propre cause, suspend jusqu'à son

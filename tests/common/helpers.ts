@@ -179,6 +179,7 @@ export class FakeApi implements ApiService {
     locationId: string,
     proof: DeviceProof,
     signal?: AbortSignal,
+    _wanted?: AbortSignal,
   ): Promise<ProxySession> {
     this.proofs.push(proof);
     if (this.replayProofOnce) {

@@ -69,6 +69,38 @@ describe("the API with a renewable account session", () => {
     expect(f.fake.adBlockingCalls).toEqual(["read", true]);
   });
 
+  it("lists the sessions of the account, with a token renewed when it is refused", async () => {
+    const f = setup();
+    const listing = { sessions: [], serverTime: START };
+    let refusals = 1;
+    Object.assign(f.fake, {
+      getProxySessions: async () => {
+        if (refusals-- > 0) throw new ApiError("unauthorized", 401);
+        return listing;
+      },
+    });
+    await f.api.getProfile(HANDLE);
+    f.clock.now += 10 * MINUTE;
+    await expect(f.api.getProxySessions(HANDLE)).resolves.toEqual(listing);
+    expect(f.presented).toHaveLength(3);
+    expect(f.presented).not.toContain(HANDLE);
+  });
+
+  it("says that a server which cannot list them gave no usable answer", async () => {
+    const f = setup();
+    await expect(f.api.getProxySessions(HANDLE)).rejects.toEqual(
+      new NetworkError("invalid_response"),
+    );
+  });
+
+  it("passes on whether the session it asks for is still wanted", async () => {
+    const f = setup();
+    const create = vi.spyOn(f.fake, "createProxySession");
+    const wanted = new AbortController().signal;
+    await f.api.createProxySession(HANDLE, "frankfurt-01", PROOF, undefined, wanted);
+    expect(create.mock.calls[0]?.slice(3)).toEqual([undefined, wanted]);
+  });
+
   it("leaves the routes without account token alone", async () => {
     const f = setup();
     await f.api.getLocations();

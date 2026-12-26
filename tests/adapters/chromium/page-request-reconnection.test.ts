@@ -76,15 +76,17 @@ describe("the requests of pages in a browser without a window of the extension",
     vi.unstubAllGlobals();
   });
 
-  async function startWorker() {
+  async function startWorker(kept: Record<string, unknown> = {}) {
     vi.resetModules();
+    const { AppController } = await import("../../../src/core/background/state-machine");
+    const watchedSession = vi.spyOn(AppController.prototype, "relieveSilentAlarms");
     const harness = createHarness({ persisted: authenticatedState() });
     shared.harness = harness;
     let page: ((details: { requestId: string; tabId: number }) => unknown) | undefined;
+    let alarm: ((alarm: { name: string; scheduledTime: number }) => void) | undefined;
     const event = () => ({ addListener: vi.fn(), removeListener: vi.fn() });
-    const area = () => {
-      const values: Record<string, unknown> = {};
-      return watched({
+    const area = (values: Record<string, unknown> = {}) =>
+      watched({
         get: async (key: string) => ({ [key]: structuredClone(values[key]) }),
         set: async (written: Record<string, unknown>) => {
           Object.assign(values, structuredClone(written));
@@ -94,7 +96,6 @@ describe("the requests of pages in a browser without a window of the extension",
         },
         setAccessLevel: async () => undefined,
       });
-    };
     const setting = () => ({
       get: async () => ({ value: {}, levelOfControl: "controllable_by_this_extension" }),
       onChange: event(),
@@ -108,12 +109,13 @@ describe("the requests of pages in a browser without a window of the extension",
         onStartup: event(),
         onInstalled: event(),
         sendMessage: async () => undefined,
+        getPlatformInfo: async () => ({ os: "win", arch: "x86-64" }),
       },
       i18n: { getUILanguage: () => "fr", getMessage: (key: string) => key },
-      storage: { local: area(), session: area() },
+      storage: { local: area(), session: area(kept) },
       // Set again as often as may be, this alarm is never delivered.
       alarms: {
-        onAlarm: event(),
+        onAlarm: { addListener: (listener: typeof alarm) => (alarm = listener) },
         create: async () => undefined,
         get: async () => undefined,
         clear: async () => true,
@@ -150,6 +152,11 @@ describe("the requests of pages in a browser without a window of the extension",
     );
     return {
       harness,
+      watchedSession,
+      async deliver(name: string) {
+        alarm!({ name, scheduledTime: now });
+        await settleWorker();
+      },
       async start() {
         await import("../../../src/core/background/service-worker");
         await settleWorker();
@@ -197,5 +204,72 @@ describe("the requests of pages in a browser without a window of the extension",
     await request(3);
     expect(h.proxy.active?.id).toBe("resumed");
     expect(h.api.proofs).toHaveLength(1);
+  });
+
+  it("OK ATT1 a page begins the watch of a session whose alarms the browser keeps silent", async () => {
+    const { harness: h, start, request, deliver, watchedSession } = await startWorker();
+    const issued = (id: string) =>
+      proxySession(
+        id,
+        "frankfurt-01",
+        new Date(NOW + elapsed).toISOString(),
+        new Date(NOW + elapsed + 600 * SECOND).toISOString(),
+      );
+    h.identity.deviceId = "browser-device-1";
+    h.securityStorage.state = {
+      ...DEFAULT_SECURITY_STATE,
+      protectionRequested: true,
+      selectedLocationId: "frankfurt-01",
+    };
+    h.api.sessions = [issued("first")];
+    await start();
+    expect(h.proxy.active?.id).toBe("first");
+    const pass = (seconds: number) => {
+      now += seconds * SECOND;
+      elapsed += seconds * SECOND;
+    };
+    // Any alarm of the extension counts, whatever it was for.
+    pass(60);
+    await deliver("fuzevpn-anything");
+    pass(60);
+    await request(1);
+    expect(watchedSession).not.toHaveBeenCalled();
+
+    now -= HOUR;
+    await request(2);
+    expect(watchedSession).toHaveBeenCalledTimes(1);
+    expect(h.api.proofs).toHaveLength(1);
+    await request(3);
+    expect(watchedSession).toHaveBeenCalledTimes(1);
+
+    // An alarm which comes nonetheless ends the watch: they are silent no more.
+    await deliver("fuzevpn-anything");
+    await request(4);
+    expect(watchedSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("OK ATT1 a worker which starts after the clock was set back begins the watch by itself", async () => {
+    // What the worker before it noted, an hour from now by the clock which was set back.
+    const kept: Record<string, unknown> = { fuzevpnLastAlarm: NOW + HOUR };
+    const { harness: h, start, deliver, watchedSession } = await startWorker(kept);
+    h.identity.deviceId = "browser-device-1";
+    h.securityStorage.state = {
+      ...DEFAULT_SECURITY_STATE,
+      protectionRequested: true,
+      selectedLocationId: "frankfurt-01",
+    };
+    h.api.sessions = [
+      proxySession(
+        "first",
+        "frankfurt-01",
+        new Date(NOW).toISOString(),
+        new Date(NOW + 600 * SECOND).toISOString(),
+      ),
+    ];
+    await start();
+    expect(h.proxy.active?.id).toBe("first");
+    expect(watchedSession).toHaveBeenCalledTimes(1);
+    await deliver("fuzevpn-anything");
+    expect(kept.fuzevpnLastAlarm).toBe(NOW);
   });
 });

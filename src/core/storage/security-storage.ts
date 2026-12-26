@@ -179,6 +179,12 @@ function sanitize(value: unknown): SecurityState {
     value.proxyCreationUncertainUntil > 0
       ? { proxyCreationUncertainUntil: value.proxyCreationUncertainUntil }
       : {}),
+    ...(value.proxyCreationUncertain === true &&
+    typeof value.proxyCreationSignedAt === "number" &&
+    Number.isSafeInteger(value.proxyCreationSignedAt) &&
+    value.proxyCreationSignedAt > 0
+      ? { proxyCreationSignedAt: value.proxyCreationSignedAt }
+      : {}),
     // The same holds for the time at which the cleanup marker ends.
     ...(value.proxyCleanupUncertain === true &&
     typeof value.proxyCleanupUncertainUntil === "number" &&

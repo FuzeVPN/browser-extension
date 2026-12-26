@@ -102,6 +102,20 @@ export function localExpiry(session: Pick<ProxySession, "expiresAt" | "clockLagM
   return Date.parse(session.expiresAt) - (session.clockLagMs ?? 0);
 }
 
+/** What the server says of a session which it created. It never returns its credentials. */
+export interface ListedProxySession {
+  id: string;
+  deviceId: string | null;
+  active: boolean;
+  issuedAt: string;
+}
+
+export interface ProxySessionListing {
+  sessions: ListedProxySession[];
+  /** When the server answered, by its own clock. Null when it did not say. */
+  serverTime: number | null;
+}
+
 export interface BrowserDeviceEnrollment {
   deviceId: string;
   name: string;
@@ -399,6 +413,32 @@ export function decodeDeviceList(value: unknown): DeviceList | null {
     devices,
     ...(omittedDeviceIds.length ? { omittedDeviceIds } : {}),
   };
+}
+
+/** One row which cannot be read could be the one looked for: the list then says nothing. */
+export function decodeProxySessionList(value: unknown): ListedProxySession[] | null {
+  const root = object(value);
+  if (!root || !Array.isArray(root.sessions)) return null;
+  const sessions: ListedProxySession[] = [];
+  for (const item of root.sessions) {
+    const data = object(item);
+    if (
+      !data ||
+      !nonEmptyString(data.id) ||
+      !nonEmptyString(data.status) ||
+      !dateString(data.issued_at)
+    )
+      return null;
+    const device = data.device_id;
+    if (device !== undefined && device !== null && !string(device)) return null;
+    sessions.push({
+      id: data.id,
+      deviceId: nonEmptyString(device) ? device : null,
+      active: data.status === "active",
+      issuedAt: data.issued_at,
+    });
+  }
+  return sessions;
 }
 
 export function decodeApiError(value: unknown): ApiErrorPayload | null {

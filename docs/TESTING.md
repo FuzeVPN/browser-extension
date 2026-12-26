@@ -413,6 +413,12 @@ npm run validate:tests -- server-delay-sleep.test.ts
   itself. A refusal which lasts must end the automatic retries after a few attempts.
 - Cut the network before a renewal. No session may be asked for, and the renewal must
   succeed once the network is back, without the eleven minutes of an unanswered request.
+- Cut the network for a few seconds while a session request is in flight. The same request
+  must be sent again and create one session. Lose only its answer: the session which the
+  server kept must be ended and the connection must come back within a minute. Lose the
+  request itself: it must come back within three minutes, and no second session may be asked
+  for before the server refuses the first proof. Do the same with a renewal: the session in
+  use must go on. When the server cannot list the sessions, the eleven minutes must stand.
 - Change a setting or a permission while a session request is in flight, then end that
   request in every way. The connection must resume, or its failure must be reported. It
   must not resume after an explicit stop, nor ask for a second session while the first
@@ -428,6 +434,16 @@ npm run validate:tests -- server-delay-sleep.test.ts
   with an alarm which is set again. A page asked for once the delay has passed must bring
   the connection back, with one attempt. Pages must never disturb a connection in use, even
   with the clock hours ahead, nor begin a start-up while storage cannot be read.
+- Set the clock back while a session is in use, with every alarm of the extension kept silent
+  until the clock has caught up, as Chrome 153 and later do. While pages are requested, the
+  session must be renewed on time, again and again, with no window open. The worker must stop
+  as usual when nothing uses it, and the first page after that must bring the connection back.
+- Take the chosen location off the list while protection is on, as its maintenance does. The
+  connection must come back by itself when the location returns, and must ask for another
+  one after a few attempts when it does not.
+- Answer the read which precedes a renewal with a server error. No session may be asked for
+  while the renewal can still wait, and the session must be renewed before it ends when only
+  that read fails.
 - Impose a delay from the server, then sleep, with a browser counter which stops during the
   sleep as on macOS and Linux. The wait after the wake must never exceed that delay, and
   nothing may claim protection meanwhile.

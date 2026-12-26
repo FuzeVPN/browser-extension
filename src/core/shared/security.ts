@@ -16,6 +16,11 @@ export interface SecurityState {
    * settled, as it does once a failure has suspended them for a cause of its own.
    */
   proxyCreationUncertainUntil?: number;
+  /**
+   * The date of the proof which that creation carries, by which the server can tell what
+   * became of it. Absent once it could not, or when an earlier version stored the marker.
+   */
+  proxyCreationSignedAt?: number;
   proxyCleanupUncertain: boolean;
   /**
    * When every session the cleanup marker may stand for has expired: nothing is left to
@@ -145,7 +150,10 @@ export function withSuspensionCause(state: SecurityState, cause: unknown): Secur
 /** The state with its creation marker set or settled; the deadline never outlives the marker. */
 export function withCreationUncertainty(state: SecurityState, uncertain: boolean): SecurityState {
   const next = { ...state, proxyCreationUncertain: uncertain };
-  if (!uncertain) delete next.proxyCreationUncertainUntil;
+  if (!uncertain) {
+    delete next.proxyCreationUncertainUntil;
+    delete next.proxyCreationSignedAt;
+  }
   return next;
 }
 

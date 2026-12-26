@@ -31,18 +31,28 @@ describe("API redirect boundary", () => {
   );
 
   it.each([307, 308])(
-    "keeps proxy creation uncertain without replaying the proof after HTTP %i",
+    "keeps proxy creation uncertain and the proof from the destination of HTTP %i",
     async (status) => {
-      await withRedirect(status, async (client) => {
-        await expect(
-          client.createProxySession("synthetic-token", "synthetic-location", proof),
-        ).rejects.toBeInstanceOf(ProxyCreationUncertainError);
-      });
+      await withRedirect(
+        status,
+        async (client) => {
+          await expect(
+            client.createProxySession("synthetic-token", "synthetic-location", proof),
+          ).rejects.toBeInstanceOf(ProxyCreationUncertainError);
+          // The browser reports a redirection which it does not follow like a lost request,
+          // which is sent again: to the server of the account only.
+        },
+        2,
+      );
     },
   );
 });
 
-async function withRedirect(status: number, run: (client: ApiClient) => Promise<void>) {
+async function withRedirect(
+  status: number,
+  run: (client: ApiClient) => Promise<void>,
+  expectedRequests = 1,
+) {
   let destinationRequests = 0;
   let originRequests = 0;
   const destination = await localServer((_request, response) => {
@@ -63,8 +73,8 @@ async function withRedirect(status: number, run: (client: ApiClient) => Promise<
       response.end();
     });
     expect(new URL(origin.url).origin).not.toBe(new URL(destination.url).origin);
-    await run(new ApiClient(fetch, origin.url, 1_000));
-    expect(originRequests).toBe(1);
+    await run(new ApiClient(fetch, origin.url, 1_000, [0]));
+    expect(originRequests).toBe(expectedRequests);
     expect(destinationRequests).toBe(0);
   } finally {
     await origin?.close();

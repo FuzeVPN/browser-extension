@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { extensionApi, registerPlatformEvents, inspectWebRtc } from "@platform/bridge";
+import {
+  ALARMS_CAN_BE_SILENT,
+  extensionApi,
+  registerPlatformEvents,
+  inspectWebRtc,
+} from "@platform/bridge";
 import { ApiClient } from "../api/client";
 import { ExtensionWebAuthService } from "../auth/web-auth";
 import { IndexedDbDeviceIdentityService } from "../device/device-identity";
@@ -26,6 +31,7 @@ import { AccountSessions, RenewingApi } from "./account-sessions";
 import { ProxyAuthHandler } from "./proxy-auth";
 import { PlatformProxyService } from "./proxy-controller";
 import { ExtensionAlarmService } from "./session-refresh";
+import { SilentAlarmWatch } from "./silent-alarms";
 import { AppController, failedCommand } from "./state-machine";
 import { PlatformNetworkSafetyService } from "./network-safety";
 import { PlatformRouteGuard, type RouteGuardState } from "./route-guard";
@@ -210,6 +216,25 @@ const controller = new AppController({
     return (requestedMode ?? preferences.automatic) ? preferences.recommendedLocationId : undefined;
   },
 });
+const LAST_ALARM_KEY = "fuzevpnLastAlarm";
+const silentAlarms = ALARMS_CAN_BE_SILENT
+  ? new SilentAlarmWatch({
+      storage: {
+        async read() {
+          return (await extensionApi.storage.session.get(LAST_ALARM_KEY))[LAST_ALARM_KEY];
+        },
+        async write(at) {
+          await extensionApi.storage.session.set({ [LAST_ALARM_KEY]: at });
+        },
+      },
+      inUse: () => controller.isSessionInUse(),
+      relieve: () => {
+        noteWorkerActivity();
+        return controller.relieveSilentAlarms();
+      },
+      now: Date.now,
+    })
+  : null;
 new PlatformRouteGuard({
   readState: readRouteGuardState,
   extensionRoot: () => extensionApi.runtime.getURL(""),
@@ -404,6 +429,8 @@ new ProxyAuthHandler({
   },
   onRequest: () => {
     if (controller.noteRequest()) noteWorkerActivity();
+    // The clock may just have been set back.
+    silentAlarms?.check();
   },
   now: Date.now,
   restoreTimeoutMs: PROXY_AUTH_RESTORE_TIMEOUT_MS,
@@ -488,6 +515,7 @@ function carryOut(
 }
 
 extensionApi.alarms.onAlarm.addListener((alarm) => {
+  silentAlarms?.delivered();
   if (alarm.name === DIAGNOSTIC_HISTORY_ALARM) {
     // Due before this worker existed: the purge started it, and nothing else has.
     if (alarm.scheduledTime <= workerStartedAt && !workerActivity && !purgeOnlyWorker) {
@@ -540,6 +568,7 @@ registerPlatformEvents({
   },
 });
 
+void silentAlarms?.restore();
 runBackgroundEvent("initialize", async () => {
   try {
     await controller.initialize();
@@ -1079,6 +1108,7 @@ function publishSnapshot(snapshot: AppSnapshot): void {
     /* Diagnostics cannot interrupt state publication. */
   }
   network.observe(snapshot);
+  silentAlarms?.check();
   if (
     snapshot.profile &&
     preferenceOwner.isSettled(snapshot.profile.userId) &&
