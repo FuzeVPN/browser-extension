@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Non è stato possibile leggere o modificare questa impostazione. Riapri le impostazioni per riprovare."
   },
+  "adBlockerLevel": {
+    "message": "Livello di blocco"
+  },
+  "adBlockerLight": {
+    "message": "Leggero"
+  },
+  "adBlockerMedium": {
+    "message": "Equilibrato"
+  },
+  "adBlockerHard": {
+    "message": "Rigoroso"
+  },
+  "adBlockerRecommended": {
+    "message": "Consigliato"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blocca le pubblicità e i sistemi di tracciamento più comuni senza interferire con i siti."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blocca di più. In rari casi, una funzione di un sito potrebbe smettere di funzionare."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blocca il più possibile. Alcuni siti potrebbero non funzionare bene: accesso al tuo account sul sito, video, CAPTCHA più frequenti."
+  },
+  "adBlockerLevelTip": {
+    "message": "Un sito non funziona più? Torna a «Leggero», poi ricarica la pagina."
+  },
+  "adBlockerAccountWide": {
+    "message": "Questa scelta vale per tutti i dispositivi del tuo account."
+  },
   "killSwitch": {
     "message": "Blocco di emergenza"
   },

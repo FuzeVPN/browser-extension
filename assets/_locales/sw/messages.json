@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Mpangilio huu haukuweza kusomwa wala kubadilishwa. Fungua tena mipangilio ili ujaribu tena."
   },
+  "adBlockerLevel": {
+    "message": "Kiwango cha uzuiaji"
+  },
+  "adBlockerLight": {
+    "message": "Nyepesi"
+  },
+  "adBlockerMedium": {
+    "message": "Wastani"
+  },
+  "adBlockerHard": {
+    "message": "Kali"
+  },
+  "adBlockerRecommended": {
+    "message": "Inapendekezwa"
+  },
+  "adBlockerLightHelp": {
+    "message": "Huzuia matangazo na vifuatiliaji vya kawaida zaidi bila kutatiza tovuti."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Huzuia zaidi. Mara chache, kipengele cha tovuti kinaweza kuacha kufanya kazi."
+  },
+  "adBlockerHardHelp": {
+    "message": "Huzuia kadiri inavyowezekana. Baadhi ya tovuti huenda zisifanye kazi vizuri: kuingia kwenye akaunti yako ya tovuti husika, video, CAPTCHA za mara kwa mara zaidi."
+  },
+  "adBlockerLevelTip": {
+    "message": "Je, tovuti haifanyi kazi tena? Rudi kwenye kiwango cha “Nyepesi”, kisha pakia upya ukurasa."
+  },
+  "adBlockerAccountWide": {
+    "message": "Chaguo hili linatumika kwa vifaa vyote vya akaunti yako."
+  },
   "killSwitch": {
     "message": "Swichi ya dharura"
   },

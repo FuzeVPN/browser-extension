@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "No se pudo leer ni cambiar este ajuste. Vuelve a abrir los ajustes para intentarlo de nuevo."
   },
+  "adBlockerLevel": {
+    "message": "Nivel de bloqueo"
+  },
+  "adBlockerLight": {
+    "message": "Ligero"
+  },
+  "adBlockerMedium": {
+    "message": "Equilibrado"
+  },
+  "adBlockerHard": {
+    "message": "Estricto"
+  },
+  "adBlockerRecommended": {
+    "message": "Recomendado"
+  },
+  "adBlockerLightHelp": {
+    "message": "Bloquea los anuncios y rastreadores más comunes sin interferir en los sitios."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Bloquea más. En raras ocasiones, alguna función de un sitio puede dejar de funcionar."
+  },
+  "adBlockerHardHelp": {
+    "message": "Bloquea todo lo posible. Algunos sitios podrían no funcionar bien: inicio de sesión en tu cuenta del sitio, vídeos, CAPTCHA más frecuentes."
+  },
+  "adBlockerLevelTip": {
+    "message": "¿Un sitio ha dejado de funcionar? Vuelve a «Ligero» y recarga la página."
+  },
+  "adBlockerAccountWide": {
+    "message": "Esta elección se aplica a todos los dispositivos de tu cuenta."
+  },
   "killSwitch": {
     "message": "Bloqueo de emergencia"
   },

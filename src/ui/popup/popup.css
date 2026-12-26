@@ -2084,12 +2084,9 @@ h3,
 .settings-row {
   padding: 12px 14px;
 }
-.settings-row + .settings-row {
-  border-top: 1px solid var(--wash);
-}
 /* A row which is not shown separates nothing. */
-.settings-row.hidden + .settings-row {
-  border-top: 0;
+.settings-row:not(.hidden) ~ .settings-row {
+  border-top: 1px solid var(--wash);
 }
 /* What the reader must know of a setting just now, beside its standing description. */
 .settings-panel .settings-note {
@@ -2170,6 +2167,106 @@ h3,
 }
 .settings-action-control:disabled + svg {
   opacity: 0.48;
+}
+/* The choice which the dialog of the row holds, at the end of its line. The name wraps
+   between its words; the choice goes below when the longest of them needs the room. */
+.settings-action-control:has(.setting-value) {
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+.setting-name {
+  flex: 1 1 min-content;
+  overflow-wrap: break-word;
+}
+.setting-value {
+  max-width: 100%;
+  margin-inline-start: auto;
+  color: var(--signal-deep);
+  text-align: end;
+}
+.settings-action-control:hover:not(:disabled) .setting-value {
+  color: inherit;
+}
+
+/* The levels of the ad blocker: each card says what its choice costs. */
+.level-options {
+  display: grid;
+  gap: 8px;
+}
+.level-option {
+  display: flex;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+.level-option:hover:not(:has(input:disabled), :has(input:checked)) {
+  background: var(--wash);
+}
+.level-option:has(input:checked) {
+  border-color: var(--signal-deep);
+  background: var(--signal-soft);
+}
+.level-option:has(input:disabled) {
+  cursor: default;
+}
+.level-option input {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--ink);
+  cursor: inherit;
+}
+/* The ring of the keyboard surrounds the card, which is what gets chosen. */
+.level-option input:focus-visible {
+  outline: 0;
+}
+.level-option:has(input:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 1px;
+}
+.level-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.level-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.level-badge {
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  color: var(--prose);
+  font-size: 11px;
+  font-weight: 650;
+}
+.level-help {
+  display: block;
+  margin-top: 3px;
+  color: var(--prose);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.level-note,
+.level-foot {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.level-note {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-weight: 650;
 }
 .external-icon {
   stroke: currentColor;

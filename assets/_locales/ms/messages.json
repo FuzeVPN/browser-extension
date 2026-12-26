@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Tetapan ini tidak dapat dibaca atau diubah. Buka semula tetapan untuk mencuba lagi."
   },
+  "adBlockerLevel": {
+    "message": "Tahap sekatan"
+  },
+  "adBlockerLight": {
+    "message": "Ringan"
+  },
+  "adBlockerMedium": {
+    "message": "Seimbang"
+  },
+  "adBlockerHard": {
+    "message": "Ketat"
+  },
+  "adBlockerRecommended": {
+    "message": "Disyorkan"
+  },
+  "adBlockerLightHelp": {
+    "message": "Menyekat iklan dan penjejak yang paling lazim tanpa mengganggu tapak."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Menyekat lebih banyak. Walaupun jarang berlaku, salah satu ciri tapak mungkin berhenti berfungsi."
+  },
+  "adBlockerHardHelp": {
+    "message": "Menyekat sebanyak mungkin. Sesetengah tapak mungkin tidak berfungsi dengan baik: log masuk ke akaun anda di tapak itu, video, CAPTCHA yang lebih kerap muncul."
+  },
+  "adBlockerLevelTip": {
+    "message": "Ada tapak yang tidak lagi berfungsi? Tukar semula kepada “Ringan”, kemudian muat semula halaman."
+  },
+  "adBlockerAccountWide": {
+    "message": "Pilihan ini berkuat kuasa untuk semua peranti dalam akaun anda."
+  },
   "killSwitch": {
     "message": "Suis pemutus sambungan"
   },

@@ -221,7 +221,7 @@ describe("a signed-out popup whose first snapshot request failed", () => {
     const view = {
       ...signedIn(1),
       accountContext: "first-view",
-      adBlocking: { enabled: false, available: true },
+      adBlocking: { enabled: false, level: "light" as const, available: true },
     };
     expect(subject.render(view, true)).toBe(true);
     elements.protectButton!.click();
@@ -266,7 +266,7 @@ describe("a signed-out popup whose first snapshot request failed", () => {
     const view = {
       ...signedIn(1),
       accountContext: "first-view",
-      adBlocking: { enabled: false, available: true },
+      adBlocking: { enabled: false, level: "light" as const, available: true },
     };
     subject.render(view, true);
     elements.settingsButton!.click();
@@ -803,10 +803,10 @@ describe("the exclusion editor when a popup stays open", () => {
 describe("the ad blocker of the account", () => {
   const choice = (
     revision: number,
-    adBlocking: { enabled: boolean | null; available: boolean },
+    adBlocking: NonNullable<AppSnapshot["adBlocking"]>,
   ): AppSnapshot => ({ ...signedIn(revision), adBlocking });
-  const off = { enabled: false, available: true };
-  const on = { enabled: true, available: true };
+  const off = { enabled: false, level: "light" as const, available: true };
+  const on = { enabled: true, level: "light" as const, available: true };
 
   it("waits for the first account before logout or reading the already open settings", async () => {
     const popup = setup();
@@ -1024,7 +1024,7 @@ describe("the ad blocker of the account", () => {
 
   it("says when the service has turned the blocker off, the choice staying changeable", () => {
     const popup = setup();
-    popup.subject.render(choice(1, { enabled: true, available: false }), true);
+    popup.subject.render(choice(1, { ...on, available: false }), true);
     expect(shown(popup)).toEqual({
       checked: true,
       disabled: false,
@@ -1072,6 +1072,307 @@ describe("the ad blocker of the account", () => {
     await answer(popup, 1, { ok: true, snapshot: choice(4, on) });
     expect(shown(popup).checked).toBe(false);
   });
+
+  describe("its level", () => {
+    const hard = { ...on, level: "hard" as const };
+    const medium = { ...on, level: "medium" as const };
+    const OPTIONS = {
+      light: "adBlockingLightOption",
+      medium: "adBlockingMediumOption",
+      hard: "adBlockingHardOption",
+    } as const;
+    type Level = keyof typeof OPTIONS;
+    const levels = Object.keys(OPTIONS) as Level[];
+
+    /** The reader chooses an option, as a click or an arrow key does. */
+    function pick(popup: ReturnType<typeof setup>, level: Level) {
+      for (const each of levels) popup.elements[OPTIONS[each]]!.checked = each === level;
+      popup.elements[OPTIONS[level]]!.dispatch("change");
+    }
+    function offered(popup: ReturnType<typeof setup>) {
+      const note = popup.elements.adBlockingLevelNote!;
+      return {
+        row: popup.elements.adBlockingLevelRow!.visible,
+        value: popup.elements.adBlockingLevelValue!.textContent,
+        chosen: levels.filter((each) => popup.elements[OPTIONS[each]]!.checked),
+        disabled: levels.some((each) => popup.elements[OPTIONS[each]]!.disabled),
+        note: note.visible ? note.textContent : null,
+      };
+    }
+    function openLevels(popup: ReturnType<typeof setup>) {
+      popup.elements.settingsPanel!.open = true;
+      popup.elements.adBlockingLevelButton!.click();
+    }
+    function closeLevels(popup: ReturnType<typeof setup>) {
+      popup.elements.adBlockingLevelDialog!.open = false;
+      popup.elements.adBlockingLevelDialog!.dispatch("close");
+    }
+
+    it("is offered while the blocker is on, and only then", () => {
+      const popup = setup();
+      popup.subject.render(signedOut(1), true);
+      expect(offered(popup).row).toBe(false);
+      popup.subject.render(signedIn(2), true);
+      expect(offered(popup)).toMatchObject({ row: false, chosen: [], disabled: true });
+      popup.subject.render(choice(3, { ...hard, enabled: false }));
+      expect(offered(popup).row).toBe(false);
+      popup.subject.render(choice(4, hard));
+      expect(offered(popup)).toEqual({
+        row: true,
+        value: "adBlockerHard",
+        chosen: ["hard"],
+        disabled: false,
+        note: null,
+      });
+      // A worker of an earlier version knows the switch alone.
+      popup.subject.render(choice(5, { ...on, level: null }));
+      expect(offered(popup)).toMatchObject({ row: false, disabled: true });
+      expect(shown(popup)).toMatchObject({ checked: true, disabled: false });
+    });
+
+    it("appears as soon as the blocker is turned on, and leaves with it", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, off), true);
+      flip(popup);
+      expect(offered(popup)).toMatchObject({ row: true, value: "adBlockerLight" });
+      await answer(popup, 0, {
+        ok: false,
+        commandError: "network_error",
+        snapshot: choice(2, off),
+      });
+      expect(offered(popup).row).toBe(false);
+    });
+
+    it("opens on the level in use and returns to its row in the settings", () => {
+      const popup = setup();
+      popup.subject.render(choice(1, medium), true);
+      openLevels(popup);
+      expect(popup.elements.settingsPanel!.open).toBe(false);
+      expect(popup.elements.adBlockingLevelDialog!.open).toBe(true);
+      expect(popup.elements.adBlockingMediumOption!.focus).toHaveBeenCalledOnce();
+      popup.elements.closeAdBlockingLevelButton!.click();
+      expect(popup.elements.adBlockingLevelDialog!.open).toBe(false);
+      closeLevels(popup);
+      expect(popup.elements.settingsPanel!.open).toBe(true);
+      expect(popup.elements.adBlockingLevelButton!.focus).toHaveBeenCalledOnce();
+      // Nothing failed: what the settings read when they opened still holds.
+      expect(popup.sent()).toEqual([]);
+    });
+
+    it("shows the level asked for while it is recorded, then what the service holds", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      openLevels(popup);
+      pick(popup, "hard");
+      expect(popup.pending[0]!.message).toEqual({ type: "set_ad_blocking_level", level: "hard" });
+      popup.subject.render(choice(2, on));
+      // The options stay usable: a disabled one would lose the focus of the keyboard.
+      expect(offered(popup)).toMatchObject({ chosen: ["hard"], disabled: false });
+      await answer(popup, 0, { ok: true, snapshot: choice(3, hard) });
+      expect(offered(popup)).toMatchObject({
+        value: "adBlockerHard",
+        chosen: ["hard"],
+        note: null,
+      });
+      expect(popup.elements.adBlockingLevelDialog!.open).toBe(true);
+      expect(popup.sent()).toEqual(["set_ad_blocking_level"]);
+    });
+
+    it("sends every level at once, as the popup may close, and shows the last one", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      popup.elements.settingsButton!.click();
+      pick(popup, "medium");
+      pick(popup, "hard");
+      expect(popup.pending.map((each) => each.message)).toEqual([
+        { type: "refresh_ad_blocking" },
+        { type: "set_ad_blocking_level", level: "medium" },
+        { type: "set_ad_blocking_level", level: "hard" },
+      ]);
+      // Neither the earlier replies nor their failures take the place of the last choice.
+      await answer(popup, 0, { ok: false, commandError: "network_error", snapshot: choice(2, on) });
+      expect(offered(popup)).toMatchObject({
+        chosen: ["hard"],
+        value: "adBlockerHard",
+        note: null,
+      });
+      await answer(popup, 1, { ok: false, superseded: true, snapshot: choice(3, on) });
+      expect(offered(popup)).toMatchObject({ chosen: ["hard"], note: null });
+      expect(shown(popup).busy).toBe("true");
+      await answer(popup, 2, { ok: true, snapshot: choice(4, hard) });
+      expect(offered(popup)).toMatchObject({ chosen: ["hard"], note: null });
+      expect(shown(popup)).toMatchObject({ busy: "false", disabled: false });
+      expect(popup.sent()).toHaveLength(3);
+    });
+
+    it("cannot be opened while the switch is on its way", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, off), true);
+      flip(popup);
+      expect(popup.elements.adBlockingLevelButton!.disabled).toBe(true);
+      await answer(popup, 0, { ok: true, snapshot: choice(2, on) });
+      expect(popup.elements.adBlockingLevelButton!.disabled).toBe(false);
+    });
+
+    it("ends on a level whose reply was lost but whose state was published", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      pick(popup, "hard");
+      popup.subject.render(choice(2, hard), true);
+      popup.pending[0]!.reject(new Error("worker_unreachable"));
+      await settle();
+      expect(offered(popup)).toMatchObject({ chosen: ["hard"], disabled: false, note: null });
+    });
+
+    it("cannot be used while the worker does not answer, and the dialog says why", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      openLevels(popup);
+      popup.elements.logoutButton!.click();
+      popup.pending[0]!.reject(new Error("worker_unreachable"));
+      await settle();
+      expect(popup.elements.adBlockingLevelButton!.disabled).toBe(true);
+      expect(offered(popup)).toMatchObject({
+        chosen: ["light"],
+        disabled: true,
+        note: "extensionCommunicationError",
+      });
+      popup.subject.render(choice(2, on), true);
+      expect(offered(popup)).toMatchObject({ disabled: false, note: null });
+    });
+
+    it("returns to the recorded level and says so in the dialog when the change fails", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      openLevels(popup);
+      pick(popup, "hard");
+      await answer(popup, 0, { ok: false, commandError: "rate_limited", snapshot: choice(2, on) });
+      expect(offered(popup)).toEqual({
+        row: true,
+        value: "adBlockerLight",
+        chosen: ["light"],
+        disabled: false,
+        note: "adBlockerFailed",
+      });
+      expect(popup.elements.errorBanner!.visible).toBe(false);
+      // The note says that the settings, opened again, try again.
+      closeLevels(popup);
+      expect(popup.sent()).toEqual(["set_ad_blocking_level", "refresh_ad_blocking"]);
+      await answer(popup, 1, { ok: true, snapshot: choice(3, on) });
+      expect(offered(popup).note).toBeNull();
+    });
+
+    it("says in the dialog that the service has turned the blocker off for everyone", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, { ...on, available: false }), true);
+      expect(offered(popup)).toMatchObject({ row: true, disabled: false, note: "adBlockerPaused" });
+      pick(popup, "hard");
+      await answer(popup, 0, { ok: true, snapshot: choice(2, { ...hard, available: false }) });
+      expect(offered(popup)).toMatchObject({ chosen: ["hard"], note: "adBlockerPaused" });
+    });
+
+    it("asks the service what it holds when the worker abandoned a change", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      pick(popup, "hard");
+      await answer(popup, 0, { ok: false, superseded: true, snapshot: choice(2, on) });
+      expect(popup.sent()).toEqual(["set_ad_blocking_level", "refresh_ad_blocking"]);
+      expect(offered(popup).note).toBeNull();
+      await answer(popup, 1, { ok: true, snapshot: choice(3, on) });
+      // The change did not happen: the dialog which asked for it says so.
+      expect(offered(popup)).toMatchObject({ chosen: ["light"], note: "commandInterrupted" });
+    });
+
+    it("says nothing of an abandoned change which the service recorded all the same", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      pick(popup, "hard");
+      await answer(popup, 0, { ok: false, superseded: true, snapshot: choice(2, on) });
+      await answer(popup, 1, { ok: true, snapshot: choice(3, hard) });
+      expect(offered(popup)).toMatchObject({ chosen: ["hard"], note: null });
+    });
+
+    it("closes when another device turned the blocker off, and returns to its switch", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      openLevels(popup);
+      popup.subject.render(choice(2, off));
+      expect(popup.elements.adBlockingLevelDialog!.open).toBe(false);
+      closeLevels(popup);
+      expect(popup.elements.settingsPanel!.open).toBe(true);
+      expect(popup.elements.adBlockingEnabled!.focus).toHaveBeenCalledOnce();
+      await settle();
+    });
+
+    it("stays open while a new worker reads the choice again", async () => {
+      const popup = setup();
+      popup.subject.render({ ...choice(1, hard), accountContext: "first-view" }, true);
+      openLevels(popup);
+      const restarted = {
+        ...signedIn(1),
+        accountContext: "second-view",
+        snapshotVersion: { workerId: "worker-b", revision: 1 },
+      };
+      popup.subject.render(restarted, true);
+      expect(popup.elements.adBlockingLevelDialog!.open).toBe(true);
+      expect(offered(popup)).toMatchObject({ chosen: [], disabled: true });
+      expect(popup.sent()).toEqual(["refresh_ad_blocking"]);
+      await answer(popup, 0, {
+        ok: true,
+        snapshot: {
+          ...restarted,
+          snapshotVersion: { workerId: "worker-b", revision: 2 },
+          adBlocking: hard,
+        },
+      });
+      expect(offered(popup)).toMatchObject({ chosen: ["hard"], disabled: false });
+    });
+
+    it("shows another account its own level, and never sends it the choice of the first", async () => {
+      const popup = setup();
+      popup.subject.render({ ...choice(1, on), accountContext: "first-view" }, true);
+      openLevels(popup);
+      pick(popup, "hard");
+      const other = (revision: number, adBlocking?: typeof on) => ({
+        ...signedIn(revision),
+        accountContext: "second-view",
+        profile: { ...signedIn(1).profile!, userId: "other" },
+        ...(adBlocking ? { adBlocking } : {}),
+      });
+      popup.subject.render(other(2), true);
+      expect(offered(popup)).toMatchObject({ chosen: [], disabled: true });
+      expect(popup.sent()).toEqual(["set_ad_blocking_level", "refresh_ad_blocking"]);
+      await answer(popup, 0, { ok: false, superseded: true, snapshot: other(3) });
+      await answer(popup, 1, { ok: true, snapshot: other(4, on) });
+      expect(offered(popup).chosen).toEqual(["light"]);
+      expect(popup.sent()).toEqual(["set_ad_blocking_level", "refresh_ad_blocking"]);
+    });
+
+    it("does not reopen the settings when the account has left", async () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      openLevels(popup);
+      popup.subject.render(signedOut(2), true);
+      expect(popup.elements.adBlockingLevelDialog!.open).toBe(false);
+      closeLevels(popup);
+      expect(popup.elements.settingsPanel!.open).toBe(false);
+      await settle();
+    });
+
+    it("ignores the second click of a double-click on its row", () => {
+      const popup = setup();
+      popup.subject.render(choice(1, on), true);
+      const prevented = (detail: number) => {
+        const preventDefault = vi.fn();
+        popup.elements.adBlockingLevelOptions!.dispatch("click", detail, preventDefault);
+        return preventDefault.mock.calls.length > 0;
+      };
+      expect(prevented(2)).toBe(true);
+      expect(prevented(1)).toBe(false);
+      // The keyboard, and the click which a label passes on to its option.
+      expect(prevented(0)).toBe(false);
+    });
+  });
 });
 
 async function logoutBeforeWorkerChange() {
@@ -1079,7 +1380,7 @@ async function logoutBeforeWorkerChange() {
   const previous = {
     ...signedIn(1),
     accountContext: "worker-a:1",
-    adBlocking: { enabled: false, available: true },
+    adBlocking: { enabled: false, level: "light" as const, available: true },
   };
   const next = (revision: number, workerId = "worker-b") => ({
     ...previous,
@@ -1160,7 +1461,7 @@ it.each(["refresh_account", "refresh_ad_blocking", "update_site_exclusions"])(
     const view = (revision: number) => ({
       ...signedIn(revision),
       accountContext: "worker-a:1",
-      adBlocking: { enabled: false, available: true },
+      adBlocking: { enabled: false, level: "light" as const, available: true },
     });
     subject.render(view(1), true);
     vi.useFakeTimers();

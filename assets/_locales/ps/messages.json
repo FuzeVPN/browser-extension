@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "دا امستنه ونه لوستل شوه یا بدله نه شوه. د بیا هڅې لپاره امستنې بیا پرانیزئ."
   },
+  "adBlockerLevel": {
+    "message": "د بندولو کچه"
+  },
+  "adBlockerLight": {
+    "message": "سپکه"
+  },
+  "adBlockerMedium": {
+    "message": "متوازنه"
+  },
+  "adBlockerHard": {
+    "message": "کلکه"
+  },
+  "adBlockerRecommended": {
+    "message": "سپارښتنه شوې"
+  },
+  "adBlockerLightHelp": {
+    "message": "تر ټولو عام اعلانات او تعقیبوونکي بندوي، پرته له دې چې د سایټونو کار ګډوډ کړي."
+  },
+  "adBlockerMediumHelp": {
+    "message": "لا ډېر څه بندوي. په نادرو حالتونو کې ښايي د یوه سایټ کومه ځانګړنه له کاره ولوېږي."
+  },
+  "adBlockerHardHelp": {
+    "message": "تر ممکنه حده ډېر څه بندوي. ځینې سایټونه ښايي سم کار ونه کړي: په سایټ کې خپل حساب ته ننوتل، ویډیوګانې، د CAPTCHA لا ډېر ځله ښکارېدل."
+  },
+  "adBlockerLevelTip": {
+    "message": "یو سایټ نور کار نه کوي؟ بېرته «سپکه» کچه وټاکئ او وروسته پاڼه بیا پورته کړئ."
+  },
+  "adBlockerAccountWide": {
+    "message": "دا ټاکنه ستاسو د حساب پر ټولو وسیلو پلي کېږي."
+  },
   "killSwitch": {
     "message": "بېړنی بندوونکی"
   },

@@ -12,7 +12,7 @@ import {
   localIssue,
   setClockLag,
   withClockLag,
-  type AdBlockingChoice,
+  type AdBlockingChange,
   type AuthSession,
   type DeviceList,
   type Location,
@@ -342,6 +342,8 @@ export class AppController {
   private deviceListRevision = 0;
   /** Requests about the ad blocker reach the service one after the other, in their order. */
   private adBlockingRequests: Promise<unknown> = Promise.resolve();
+  /** Counts the levels asked for: one which a newer one has replaced is not sent. */
+  private adBlockingLevelRank = 0;
   /** The account whose choice for the ad blocker the snapshot shows. */
   private adBlockingUserId: string | null = null;
   private deviceSessionRevision = 0;
@@ -3918,16 +3920,19 @@ export class AppController {
 
   /** Reads the choice of the account for the ad blocker. */
   refreshAdBlocking(): Promise<CommandResult> {
-    return this.adBlockingRequest((token, signal) =>
-      this.dependencies.api.getAdBlocking(token, signal),
-    );
+    return this.adBlockingRequest(null);
   }
 
-  /** Records the choice of the account: the service applies it to all its devices. */
-  setAdBlocking(enabled: boolean): Promise<CommandResult> {
-    return this.adBlockingRequest((token, signal) =>
-      this.dependencies.api.setAdBlocking(token, enabled, signal),
-    );
+  /**
+   * Records the switch or the level of the ad blocker: the service applies it to all the
+   * devices of the account. The service takes both together, so the other one is read just
+   * before, as another device may have changed it since it was shown here. The arrow keys
+   * pass through every level: those which a newer one follows are left out.
+   */
+  setAdBlocking(change: AdBlockingChange): Promise<CommandResult> {
+    if (!("level" in change)) return this.adBlockingRequest(change);
+    const rank = ++this.adBlockingLevelRank;
+    return this.adBlockingRequest(change, () => rank !== this.adBlockingLevelRank);
   }
 
   /**
@@ -3936,7 +3941,8 @@ export class AppController {
    * show the choice it replaced.
    */
   private async adBlockingRequest(
-    call: (token: string, signal: AbortSignal) => Promise<AdBlockingChoice>,
+    change: AdBlockingChange | null,
+    replaced = () => false,
   ): Promise<CommandResult> {
     const generation = this.accountGeneration;
     await this.initialize();
@@ -3945,14 +3951,28 @@ export class AppController {
     const signal = this.accountAbort.signal;
     const run = async (): Promise<CommandResult> => {
       try {
-        if (generation !== this.accountGeneration) return supersededCommand();
+        if (generation !== this.accountGeneration || replaced()) return supersededCommand();
         assertNotAborted(signal);
         const userId = this.requireUserId();
-        const choice = await call(this.requireToken(), signal);
+        const { api } = this.dependencies;
+        let choice = await api.getAdBlocking(this.requireToken(), signal);
         assertNotAborted(signal);
         if (generation !== this.accountGeneration) return supersededCommand();
+        if (change) {
+          if (replaced()) return supersededCommand();
+          const { enabled, level } = { ...choice, ...change };
+          choice = await api.setAdBlocking(this.requireToken(), { enabled, level }, signal);
+          assertNotAborted(signal);
+          if (generation !== this.accountGeneration) return supersededCommand();
+        }
         this.adBlockingUserId = userId;
-        this.publish({ adBlocking: { enabled: choice.enabled, available: choice.available } });
+        this.publish({
+          adBlocking: {
+            enabled: choice.enabled,
+            level: choice.level,
+            available: choice.available,
+          },
+        });
         return { ok: true };
       } catch (error) {
         if (signal.aborted || generation !== this.accountGeneration) return supersededCommand();

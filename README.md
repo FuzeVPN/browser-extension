@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.15**.
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.16**.
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -18,10 +18,11 @@ Chrome and Edge use the same compiled files except `manifest.json`. Their public
 
 See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
 
-## What changed in 1.1.15
+## What changed in 1.1.16
 
-Version 1.1.14 was not published: its changes are included here.
+Versions 1.1.14 and 1.1.15 were not published: their changes are included here.
 
+- **Ad blocker levels.** When the ad blocker is on, a new line in the settings opens a choice of three levels: Light, Balanced and Strict. Each one says what it costs, because the stronger ones can stop a feature of some websites from working. The choice is recorded at once and applies to all the devices of the account.
 - **Other VPN and proxy extensions.** When another extension gives the proxy or WebRTC setting back, or is turned off or removed, FuzeVPN reconnects by itself, with no click. When it reconnects this way, it does not take the place of another VPN which is still in use, and it stays off once you disconnect. If the setting keeps being taken again, it stops after five attempts and waits for you to select Retry. You also have to select Retry in a few other cases, such as an earlier refusal by the service or, with the kill switch off, a proxy set by hand in Firefox. When that extension holds both settings, the popup now says that another extension manages the connection and tells you what to do, instead of blaming WebRTC.
 - **Locations while protection cannot start.** If another extension or a missing permission stops FuzeVPN from starting, the popup now shows the cause with a list of locations you can use, or says that the list could not be read, instead of an endless refresh. The explanation stays open while you read it. A location you choose meanwhile is kept.
 - **Computer clock.** When the clock of the computer is wrong by a few hours, FuzeVPN follows the time of its service and stays connected, usually with a short reconnection at most. If that is not enough, it makes a few more attempts by itself, then waits for you to select Retry. If the clock is corrected while FuzeVPN waits to reconnect, a page requested once the planned delay has passed is enough to bring the connection back. If the clock is set back while you are protected, recent versions of Chrome no longer tell the extension when to renew the connection: FuzeVPN then checks it by itself while you browse. After a long pause, the first page may have to be reloaded.
@@ -42,7 +43,7 @@ The translations have not been reviewed by native speakers. If a text is unclear
 - **Diagnostics.** A double click deletes only one report. A report queued under a wrong date is deleted one day after the clock is corrected.
 - **Accessibility and languages.** The keyboard focus stays on a usable control in the diagnostics page. Screen readers hear a wait when it starts and when it ends. Unclear messages were rewritten in all seventy languages.
 
-In 1.1.13, if the computer clock became wrong by several hours, the service could refuse to renew the session: FuzeVPN then stopped the protection and asked you to check the date and time. Version 1.1.15 follows the time of the service instead.
+In 1.1.13, if the computer clock became wrong by several hours, the service could refuse to renew the session: FuzeVPN then stopped the protection and asked you to check the date and time. Version 1.1.16 follows the time of the service instead.
 
 ## What changed in 1.1.12
 

@@ -543,8 +543,10 @@ Replay these Chromium suites after changing the popup or assistance page.
   Firefox repeats the scenario in `proxy-conflict-only` and checks the warning
   in all seventy languages.
 - `ad-blocker` checks the account preference when settings open, persistence
-  during a live session, error messages and sign-out. Firefox also exercises the
-  setting against its real background. The service applies this preference.
+  during a live session, error messages and sign-out. It chooses a level by click
+  and by arrow keys, and checks that changing the switch keeps the level of another
+  device. `popup-audit-fixes` shows the levels in all seventy languages and both
+  themes. Firefox also exercises the setting against its real background. The service applies this preference.
   These tests use a synthetic API and do not measure ad filtering.
 
 Chromium page tests collect uncaught exceptions and window error events, including

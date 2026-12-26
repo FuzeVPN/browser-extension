@@ -100,7 +100,7 @@ const received = {
   adBlocker: [],
 };
 /** The ad blocker choice which the synthetic account API holds, and how it answers. */
-const adBlockerService = { enabled: false, available: true, mode: "normal" };
+const adBlockerService = { enabled: false, level: "light", available: true, mode: "normal" };
 let diagnosticResponseMode = "success";
 const legalFixtureRequests = [];
 const fixtureDevices = new Map([
@@ -296,13 +296,19 @@ function apiReply(path, method, payload = {}) {
     fixtureDevices.set(device.device_id, device);
     return [201, device];
   }
-  if (path === "/v1/me/dns-filter") {
-    if (adBlockerService.mode === "limited") return [429, { error: "rate_limited" }];
+  if (path === "/v1/me/dns-filter/profile") {
+    if (adBlockerService.mode === "limited" && method === "PUT")
+      return [429, { error: "rate_limited" }];
     if (method === "PUT") {
       // The contract of the route: the whole choice, and nothing else.
-      if (Object.keys(payload).join() !== "ad_blocking" || typeof payload.ad_blocking !== "boolean")
+      if (
+        Object.keys(payload).sort().join() !== "ad_blocking,level" ||
+        typeof payload.ad_blocking !== "boolean" ||
+        !["light", "medium", "hard"].includes(payload.level)
+      )
         return [400, { error: "invalid_request" }];
       adBlockerService.enabled = payload.ad_blocking;
+      adBlockerService.level = payload.level;
     } else if (method !== "GET") return [404, { error: "not_found" }];
     return [
       200,
@@ -310,6 +316,7 @@ function apiReply(path, method, payload = {}) {
         ad_blocking: adBlockerService.enabled,
         available: adBlockerService.available,
         updated_at: null,
+        level: adBlockerService.level,
       },
     ];
   }
@@ -2367,7 +2374,7 @@ try {
           if (payload.length > 100_000) throw new Error("Oversized synthetic API request");
         }
         const parsed = payload ? JSON.parse(payload) : {};
-        if (path === "/v1/me/dns-filter")
+        if (path === "/v1/me/dns-filter/profile")
           received.adBlocker.push({
             method: request.method,
             // Whether a credential came with it; the credential itself is not kept.

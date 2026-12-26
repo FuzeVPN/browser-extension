@@ -895,7 +895,9 @@ async function handleMessage(
     case "refresh_ad_blocking":
       return controller.refreshAdBlocking();
     case "set_ad_blocking":
-      return controller.setAdBlocking(message.enabled);
+      return controller.setAdBlocking({ enabled: message.enabled });
+    case "set_ad_blocking_level":
+      return controller.setAdBlocking({ level: message.level });
     case "reset_device_identity":
       return controller.resetDeviceIdentity();
   }

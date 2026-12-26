@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "无法读取或更改此设置。请重新打开设置后再试。"
   },
+  "adBlockerLevel": {
+    "message": "拦截级别"
+  },
+  "adBlockerLight": {
+    "message": "轻度"
+  },
+  "adBlockerMedium": {
+    "message": "平衡"
+  },
+  "adBlockerHard": {
+    "message": "严格"
+  },
+  "adBlockerRecommended": {
+    "message": "推荐"
+  },
+  "adBlockerLightHelp": {
+    "message": "拦截最常见的广告和跟踪器，不影响网站使用。"
+  },
+  "adBlockerMediumHelp": {
+    "message": "拦截更多内容。极少数情况下，网站的某项功能可能无法使用。"
+  },
+  "adBlockerHardHelp": {
+    "message": "尽可能多地拦截。部分网站可能无法正常使用，例如无法登录网站账户、视频无法播放，或更频繁地出现人机验证（CAPTCHA）。"
+  },
+  "adBlockerLevelTip": {
+    "message": "网站无法正常使用了？请切换回“轻度”，然后重新加载页面。"
+  },
+  "adBlockerAccountWide": {
+    "message": "此选择适用于您账户下的所有设备。"
+  },
   "killSwitch": {
     "message": "终止开关"
   },

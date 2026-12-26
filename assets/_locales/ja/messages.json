@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "この設定を読み込めなかったか、変更できませんでした。設定を開き直して、もう一度お試しください。"
   },
+  "adBlockerLevel": {
+    "message": "ブロックレベル"
+  },
+  "adBlockerLight": {
+    "message": "控えめ"
+  },
+  "adBlockerMedium": {
+    "message": "バランス"
+  },
+  "adBlockerHard": {
+    "message": "厳格"
+  },
+  "adBlockerRecommended": {
+    "message": "推奨"
+  },
+  "adBlockerLightHelp": {
+    "message": "最も一般的な広告とトラッカーを、サイトの利用を妨げずにブロックします。"
+  },
+  "adBlockerMediumHelp": {
+    "message": "より多くブロックします。まれに、サイトの一部の機能が動作しなくなる場合があります。"
+  },
+  "adBlockerHardHelp": {
+    "message": "できる限り多くブロックします。一部のサイトでは、そのサイトのアカウントへのログインや動画の再生がうまくいかなかったり、CAPTCHA の表示が増えたりする場合があります。"
+  },
+  "adBlockerLevelTip": {
+    "message": "サイトが動作しなくなりましたか? 「控えめ」に戻してから、ページを再読み込みしてください。"
+  },
+  "adBlockerAccountWide": {
+    "message": "この選択は、アカウントのすべてのデバイスに適用されます。"
+  },
   "killSwitch": {
     "message": "キルスイッチ"
   },

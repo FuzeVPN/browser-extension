@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "یہ ترتیب پڑھی یا تبدیل نہیں کی جا سکی۔ دوبارہ کوشش کے لیے ترتیبات دوبارہ کھولیں۔"
   },
+  "adBlockerLevel": {
+    "message": "بلاک کرنے کی سطح"
+  },
+  "adBlockerLight": {
+    "message": "ہلکی"
+  },
+  "adBlockerMedium": {
+    "message": "متوازن"
+  },
+  "adBlockerHard": {
+    "message": "سخت"
+  },
+  "adBlockerRecommended": {
+    "message": "تجویز کردہ"
+  },
+  "adBlockerLightHelp": {
+    "message": "سائٹس کے کام میں رکاوٹ ڈالے بغیر سب سے عام اشتہارات اور ٹریکرز کو بلاک کرتی ہے۔"
+  },
+  "adBlockerMediumHelp": {
+    "message": "زیادہ چیزیں بلاک کرتی ہے۔ شاذ و نادر صورتوں میں کسی سائٹ کا کوئی فیچر کام کرنا بند کر سکتا ہے۔"
+  },
+  "adBlockerHardHelp": {
+    "message": "جتنا ممکن ہو بلاک کرتی ہے۔ کچھ سائٹیں شاید ٹھیک سے کام نہ کریں: سائٹ پر اپنے اکاؤنٹ میں سائن ان کرنا، ویڈیوز، CAPTCHA کا زیادہ بار ظاہر ہونا۔"
+  },
+  "adBlockerLevelTip": {
+    "message": "کوئی سائٹ اب کام نہیں کر رہی؟ واپس ”ہلکی“ سطح منتخب کریں، پھر صفحہ دوبارہ لوڈ کریں۔"
+  },
+  "adBlockerAccountWide": {
+    "message": "یہ انتخاب آپ کے اکاؤنٹ کے تمام آلات پر لاگو ہوتا ہے۔"
+  },
   "killSwitch": {
     "message": "کِل سوئچ"
   },

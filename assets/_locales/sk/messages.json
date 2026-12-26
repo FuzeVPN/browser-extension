@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Toto nastavenie sa nepodarilo načítať ani zmeniť. Otvorte nastavenia znova a skúste to ešte raz."
   },
+  "adBlockerLevel": {
+    "message": "Úroveň blokovania"
+  },
+  "adBlockerLight": {
+    "message": "Mierna"
+  },
+  "adBlockerMedium": {
+    "message": "Vyvážená"
+  },
+  "adBlockerHard": {
+    "message": "Prísna"
+  },
+  "adBlockerRecommended": {
+    "message": "Odporúčané"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokuje najbežnejšie reklamy a sledovacie prvky, fungovanie webov pritom nenarúša."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokuje viac. V zriedkavých prípadoch môže niektorá funkcia webu prestať fungovať."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokuje čo najviac. Niektoré weby nemusia fungovať správne: prihlásenie do účtu na danom webe, videá, častejšie CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "Prestal niektorý web fungovať? Vráťte sa na úroveň „Mierna“ a znova načítajte stránku."
+  },
+  "adBlockerAccountWide": {
+    "message": "Táto voľba platí pre všetky zariadenia vo vašom účte."
+  },
   "killSwitch": {
     "message": "Núdzový vypínač"
   },

@@ -145,12 +145,25 @@ export interface DeviceList {
   omittedDeviceIds?: (string | null)[];
 }
 
+/** How much the ad blocker blocks, from the fewest domains to the most. */
+export const AD_BLOCKING_LEVELS = ["light", "medium", "hard"] as const;
+export type AdBlockingLevel = (typeof AD_BLOCKING_LEVELS)[number];
+
+export function isAdBlockingLevel(value: unknown): value is AdBlockingLevel {
+  return AD_BLOCKING_LEVELS.some((level) => level === value);
+}
+
 /** The ad blocker of an account: its own choice, and whether the service applies it. */
 export interface AdBlockingChoice {
   enabled: boolean;
+  /** Kept by the service while the blocker is off. */
+  level: AdBlockingLevel;
   /** False while the service has turned the blocker off for every account. */
   available: boolean;
 }
+
+/** What the user changes of it at once: the switch, or the level. */
+export type AdBlockingChange = Pick<AdBlockingChoice, "enabled"> | Pick<AdBlockingChoice, "level">;
 
 export interface DeviceProof {
   deviceId: string;
@@ -350,9 +363,14 @@ export function decodeBrowserDeviceEnrollment(value: unknown): BrowserDeviceEnro
 
 export function decodeAdBlocking(value: unknown): AdBlockingChoice | null {
   const root = object(value);
-  if (!root || typeof root.ad_blocking !== "boolean" || typeof root.available !== "boolean")
+  if (
+    !root ||
+    typeof root.ad_blocking !== "boolean" ||
+    typeof root.available !== "boolean" ||
+    !isAdBlockingLevel(root.level)
+  )
     return null;
-  return { enabled: root.ad_blocking, available: root.available };
+  return { enabled: root.ad_blocking, level: root.level, available: root.available };
 }
 
 export function decodeDeviceList(value: unknown): DeviceList | null {

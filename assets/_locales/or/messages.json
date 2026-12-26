@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "ଏହି ସେଟିଂ ପଢ଼ି କିମ୍ବା ବଦଳାଇ ହେଲା ନାହିଁ। ପୁଣି ଚେଷ୍ଟା କରିବାକୁ ସେଟିଂସ ପୁଣି ଖୋଲନ୍ତୁ।"
   },
+  "adBlockerLevel": {
+    "message": "ବ୍ଲକ କରିବାର ସ୍ତର"
+  },
+  "adBlockerLight": {
+    "message": "ହାଲୁକା"
+  },
+  "adBlockerMedium": {
+    "message": "ସନ୍ତୁଳିତ"
+  },
+  "adBlockerHard": {
+    "message": "କଠୋର"
+  },
+  "adBlockerRecommended": {
+    "message": "ସୁପାରିଶକୃତ"
+  },
+  "adBlockerLightHelp": {
+    "message": "ସାଇଟଗୁଡ଼ିକର କାମରେ ବାଧା ନ ଦେଇ ସବୁଠାରୁ ସାଧାରଣ ବିଜ୍ଞାପନ ଓ ଟ୍ରାକରଗୁଡ଼ିକୁ ବ୍ଲକ କରେ।"
+  },
+  "adBlockerMediumHelp": {
+    "message": "ଅଧିକ ବ୍ଲକ କରେ। ବିରଳ କ୍ଷେତ୍ରରେ, କୌଣସି ସାଇଟର ଗୋଟିଏ ସୁବିଧା ଆଉ କାମ ନ କରିପାରେ।"
+  },
+  "adBlockerHardHelp": {
+    "message": "ଯେତେ ସମ୍ଭବ ସେତେ ବ୍ଲକ କରେ। କିଛି ସାଇଟ୍ ଠିକ୍ ଭାବେ କାମ ନ କରିପାରେ: ସାଇଟରେ ଥିବା ଆପଣଙ୍କ ଆକାଉଣ୍ଟରେ ସାଇନ୍ ଇନ୍, ଭିଡିଓ, ଅଧିକ ଥର CAPTCHA ଦେଖାଯିବା।"
+  },
+  "adBlockerLevelTip": {
+    "message": "କୌଣସି ସାଇଟ୍ ଆଉ କାମ କରୁନାହିଁ? ପୁଣି “ହାଲୁକା” ସ୍ତର ବାଛନ୍ତୁ, ତାପରେ ପୃଷ୍ଠା ପୁନଃ ଲୋଡ୍ କରନ୍ତୁ।"
+  },
+  "adBlockerAccountWide": {
+    "message": "ଏହି ପସନ୍ଦ ଆପଣଙ୍କ ଆକାଉଣ୍ଟର ସମସ୍ତ ଡିଭାଇସରେ ଲାଗୁ ହୁଏ।"
+  },
   "killSwitch": {
     "message": "କିଲ୍ ସୁଇଚ୍"
   },

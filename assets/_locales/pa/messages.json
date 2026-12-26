@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "ਇਹ ਸੈਟਿੰਗ ਪੜ੍ਹੀ ਜਾਂ ਬਦਲੀ ਨਹੀਂ ਜਾ ਸਕੀ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰਨ ਲਈ ਸੈਟਿੰਗਾਂ ਮੁੜ ਖੋਲ੍ਹੋ।"
   },
+  "adBlockerLevel": {
+    "message": "ਬਲੌਕ ਕਰਨ ਦਾ ਪੱਧਰ"
+  },
+  "adBlockerLight": {
+    "message": "ਹਲਕਾ"
+  },
+  "adBlockerMedium": {
+    "message": "ਸੰਤੁਲਿਤ"
+  },
+  "adBlockerHard": {
+    "message": "ਸਖ਼ਤ"
+  },
+  "adBlockerRecommended": {
+    "message": "ਸਿਫ਼ਾਰਸ਼ੀ"
+  },
+  "adBlockerLightHelp": {
+    "message": "ਸਾਈਟਾਂ ਦੇ ਕੰਮ ਵਿੱਚ ਰੁਕਾਵਟ ਪਾਏ ਬਿਨਾਂ ਸਭ ਤੋਂ ਆਮ ਇਸ਼ਤਿਹਾਰ ਅਤੇ ਟ੍ਰੈਕਰ ਬਲੌਕ ਕਰਦਾ ਹੈ।"
+  },
+  "adBlockerMediumHelp": {
+    "message": "ਵਧੇਰੇ ਬਲੌਕ ਕਰਦਾ ਹੈ। ਬਹੁਤ ਘੱਟ ਮਾਮਲਿਆਂ ਵਿੱਚ, ਕਿਸੇ ਸਾਈਟ ਦੀ ਕੋਈ ਸਹੂਲਤ ਕੰਮ ਕਰਨਾ ਬੰਦ ਕਰ ਸਕਦੀ ਹੈ।"
+  },
+  "adBlockerHardHelp": {
+    "message": "ਜਿੰਨਾ ਹੋ ਸਕੇ ਓਨਾ ਬਲੌਕ ਕਰਦਾ ਹੈ। ਕੁਝ ਸਾਈਟਾਂ ਸ਼ਾਇਦ ਠੀਕ ਤਰ੍ਹਾਂ ਕੰਮ ਨਾ ਕਰਨ: ਸਾਈਟ 'ਤੇ ਆਪਣੇ ਖਾਤੇ ਵਿੱਚ ਸਾਈਨ ਇਨ ਕਰਨਾ, ਵੀਡੀਓ, ਜ਼ਿਆਦਾ ਵਾਰ CAPTCHA ਦਿਸਣਾ।"
+  },
+  "adBlockerLevelTip": {
+    "message": "ਕੋਈ ਸਾਈਟ ਹੁਣ ਕੰਮ ਨਹੀਂ ਕਰ ਰਹੀ? ਵਾਪਸ “ਹਲਕਾ” ਪੱਧਰ ਚੁਣੋ, ਫਿਰ ਪੰਨਾ ਮੁੜ-ਲੋਡ ਕਰੋ।"
+  },
+  "adBlockerAccountWide": {
+    "message": "ਇਹ ਚੋਣ ਤੁਹਾਡੇ ਖਾਤੇ ਦੇ ਸਾਰੇ ਡੀਵਾਈਸਾਂ 'ਤੇ ਲਾਗੂ ਹੁੰਦੀ ਹੈ।"
+  },
   "killSwitch": {
     "message": "ਕਿੱਲ ਸਵਿੱਚ"
   },

@@ -108,7 +108,11 @@ export interface ApiService {
   deleteDevice(token: string, deviceId: string, signal?: AbortSignal): Promise<void>;
   /** The choice of the account for the ad blocker, which holds for all its devices. */
   getAdBlocking(token: string, signal?: AbortSignal): Promise<AdBlockingChoice>;
-  setAdBlocking(token: string, enabled: boolean, signal?: AbortSignal): Promise<AdBlockingChoice>;
+  setAdBlocking(
+    token: string,
+    choice: Pick<AdBlockingChoice, "enabled" | "level">,
+    signal?: AbortSignal,
+  ): Promise<AdBlockingChoice>;
   revokeProxySession(token: string, sessionId: string): Promise<void>;
   resendVerification(token: string, signal?: AbortSignal): Promise<void>;
   logout(token: string): Promise<void>;
@@ -284,7 +288,7 @@ export class ApiClient implements ApiService, SessionRenewalService {
   }
 
   getAdBlocking(token: string, signal?: AbortSignal): Promise<AdBlockingChoice> {
-    return this.request("/v1/me/dns-filter", {
+    return this.request("/v1/me/dns-filter/profile", {
       method: "GET",
       token,
       expectedStatus: 200,
@@ -294,11 +298,15 @@ export class ApiClient implements ApiService, SessionRenewalService {
   }
 
   /** Idempotent: the body is the whole choice, and the reply the state it leaves. */
-  setAdBlocking(token: string, enabled: boolean, signal?: AbortSignal): Promise<AdBlockingChoice> {
-    return this.request("/v1/me/dns-filter", {
+  setAdBlocking(
+    token: string,
+    { enabled, level }: Pick<AdBlockingChoice, "enabled" | "level">,
+    signal?: AbortSignal,
+  ): Promise<AdBlockingChoice> {
+    return this.request("/v1/me/dns-filter/profile", {
       method: "PUT",
       token,
-      body: { ad_blocking: enabled },
+      body: { ad_blocking: enabled, level },
       expectedStatus: 200,
       decoder: decodeAdBlocking,
       signal,

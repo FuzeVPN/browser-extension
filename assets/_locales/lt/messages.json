@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Šio nustatymo nepavyko nuskaityti arba pakeisti. Atidarykite nustatymus iš naujo ir bandykite dar kartą."
   },
+  "adBlockerLevel": {
+    "message": "Blokavimo lygis"
+  },
+  "adBlockerLight": {
+    "message": "Švelnus"
+  },
+  "adBlockerMedium": {
+    "message": "Subalansuotas"
+  },
+  "adBlockerHard": {
+    "message": "Griežtas"
+  },
+  "adBlockerRecommended": {
+    "message": "Rekomenduojama"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokuoja labiausiai paplitusias reklamas bei sekimo priemones ir netrikdo svetainių veikimo."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokuoja daugiau. Retais atvejais kuri nors svetainės funkcija gali nustoti veikti."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokuoja kiek įmanoma daugiau. Kai kurios svetainės gali veikti netinkamai: vaizdo įrašų ir prisijungimo prie paskyros sutrikimai, dažnesnės CAPTCHA patikros."
+  },
+  "adBlockerLevelTip": {
+    "message": "Svetainė nebeveikia? Grįžkite prie lygio „Švelnus“ ir iš naujo įkelkite puslapį."
+  },
+  "adBlockerAccountWide": {
+    "message": "Šis pasirinkimas taikomas visiems jūsų paskyros įrenginiams."
+  },
   "killSwitch": {
     "message": "Avarinis išjungiklis"
   },

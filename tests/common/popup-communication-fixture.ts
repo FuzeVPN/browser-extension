@@ -94,9 +94,8 @@ export class FakeElement {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
-  dispatch(type: string, detail?: number): void {
-    for (const listener of this.listeners.get(type) ?? [])
-      listener({ preventDefault() {}, detail });
+  dispatch(type: string, detail?: number, preventDefault = () => {}): void {
+    for (const listener of this.listeners.get(type) ?? []) listener({ preventDefault, detail });
   }
 
   /** A disabled control ignores activation, as in a browser. `detail` counts the clicks. */
@@ -146,6 +145,9 @@ const executable = popupFunctions([
   "renderAdBlocking",
   "refreshAdBlocking",
   "changeAdBlocking",
+  "changeAdBlockingLevel",
+  "levelOption",
+  "shownAdBlockingLevel",
   "adBlockingRequest",
   "showsRecovery",
   "showsProxyConflict",
@@ -256,6 +258,7 @@ export function setup() {
     devicesRefreshPending: false,
     adBlockingPending: false,
     adBlockingWanted: null,
+    LEVEL_NAMES: { light: "adBlockerLight", medium: "adBlockerMedium", hard: "adBlockerHard" },
     adBlockingFailed: false,
     locationsRefreshPending: false,
     connectionRetryPending: false,
@@ -279,6 +282,7 @@ export function setup() {
     languageCatalogFailed: false,
     observedNetworkRoute: null,
     returnToSettingsAfterDevices: false,
+    returnToSettingsAfterLevel: false,
     renderedLocations: "",
     renderedDevices: "",
     locationFilter: "all",

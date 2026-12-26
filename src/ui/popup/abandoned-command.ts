@@ -49,6 +49,7 @@ const ANSWERED_BY: Partial<Record<CommandType, readonly CommandType[]>> = {
   logout: ["logout"],
   resend_verification: ["resend_verification"],
   set_ad_blocking: ["set_ad_blocking"],
+  set_ad_blocking_level: ["set_ad_blocking_level"],
   // Each names its own device or location: another one does not answer for it.
   delete_device: [],
   set_location_favorite: [],
@@ -160,6 +161,8 @@ function holds(command: ExtensionRequest, next: AppSnapshot): boolean {
       );
     case "set_ad_blocking":
       return next.adBlocking?.enabled === command.enabled;
+    case "set_ad_blocking_level":
+      return next.adBlocking?.level === command.level;
     case "delete_device":
       return (
         next.deviceLimit !== null &&

@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Pengaturan ini tidak dapat dibaca atau diubah. Buka kembali pengaturan untuk mencoba lagi."
   },
+  "adBlockerLevel": {
+    "message": "Tingkat pemblokiran"
+  },
+  "adBlockerLight": {
+    "message": "Ringan"
+  },
+  "adBlockerMedium": {
+    "message": "Seimbang"
+  },
+  "adBlockerHard": {
+    "message": "Ketat"
+  },
+  "adBlockerRecommended": {
+    "message": "Disarankan"
+  },
+  "adBlockerLightHelp": {
+    "message": "Memblokir iklan dan pelacak yang paling umum tanpa mengganggu situs."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Memblokir lebih banyak. Meski jarang terjadi, salah satu fitur situs mungkin berhenti berfungsi."
+  },
+  "adBlockerHardHelp": {
+    "message": "Memblokir sebanyak mungkin. Beberapa situs mungkin tidak berfungsi dengan baik: masuk ke akun Anda di situs tersebut, video, CAPTCHA yang lebih sering muncul."
+  },
+  "adBlockerLevelTip": {
+    "message": "Ada situs yang tidak berfungsi lagi? Kembalikan ke “Ringan”, lalu muat ulang halaman."
+  },
+  "adBlockerAccountWide": {
+    "message": "Pilihan ini berlaku untuk semua perangkat di akun Anda."
+  },
   "killSwitch": {
     "message": "Tombol pemutus"
   },

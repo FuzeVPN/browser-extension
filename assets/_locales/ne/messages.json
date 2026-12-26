@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "यो सेटिङ पढ्न वा परिवर्तन गर्न सकिएन। फेरि प्रयास गर्न सेटिङहरू पुनः खोल्नुहोस्।"
   },
+  "adBlockerLevel": {
+    "message": "ब्लक गर्ने स्तर"
+  },
+  "adBlockerLight": {
+    "message": "हल्का"
+  },
+  "adBlockerMedium": {
+    "message": "सन्तुलित"
+  },
+  "adBlockerHard": {
+    "message": "कडा"
+  },
+  "adBlockerRecommended": {
+    "message": "सिफारिस गरिएको"
+  },
+  "adBlockerLightHelp": {
+    "message": "साइटहरूको काममा बाधा नपुर्‍याई सबैभन्दा प्रचलित विज्ञापन र ट्र्याकरहरू ब्लक गर्छ।"
+  },
+  "adBlockerMediumHelp": {
+    "message": "अझ बढी ब्लक गर्छ। विरलै भए पनि, कुनै साइटको एउटा सुविधाले काम गर्न छोड्न सक्छ।"
+  },
+  "adBlockerHardHelp": {
+    "message": "सकेसम्म धेरै ब्लक गर्छ। केही साइटहरू राम्ररी नचल्न सक्छन्: साइटमा रहेको आफ्नो खातामा साइन इन, भिडियो, अझ धेरै पटक देखिने CAPTCHA।"
+  },
+  "adBlockerLevelTip": {
+    "message": "कुनै साइटले काम गर्न छोड्यो? फेरि “हल्का” स्तर छान्नुहोस्, त्यसपछि पृष्ठ पुनः लोड गर्नुहोस्।"
+  },
+  "adBlockerAccountWide": {
+    "message": "यो छनोट तपाईंको खाताका सबै यन्त्रहरूमा लागू हुन्छ।"
+  },
   "killSwitch": {
     "message": "किल स्विच"
   },

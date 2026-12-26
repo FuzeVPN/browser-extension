@@ -3,6 +3,7 @@
 const accountCommands = new Set([
   "set_location_favorite",
   "set_ad_blocking",
+  "set_ad_blocking_level",
   "logout",
   "resend_verification",
   "delete_device",

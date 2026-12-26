@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Bu parametri oxumaq və ya dəyişmək mümkün olmadı. Yenidən cəhd etmək üçün parametrləri yenidən açın."
   },
+  "adBlockerLevel": {
+    "message": "Bloklama səviyyəsi"
+  },
+  "adBlockerLight": {
+    "message": "Yüngül"
+  },
+  "adBlockerMedium": {
+    "message": "Balanslı"
+  },
+  "adBlockerHard": {
+    "message": "Sərt"
+  },
+  "adBlockerRecommended": {
+    "message": "Tövsiyə olunur"
+  },
+  "adBlockerLightHelp": {
+    "message": "Saytlara mane olmadan ən geniş yayılmış reklamları və izləmə vasitələrini bloklayır."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Daha çox bloklayır. Nadir hallarda saytın hansısa funksiyası işləməyə bilər."
+  },
+  "adBlockerHardHelp": {
+    "message": "Mümkün qədər çox bloklayır. Bəzi saytlar düzgün işləməyə bilər: saytdakı hesabınıza giriş, videolar, daha tez-tez çıxan CAPTCHA-lar."
+  },
+  "adBlockerLevelTip": {
+    "message": "Sayt daha işləmir? «Yüngül» səviyyəsinə qayıdın, sonra səhifəni yenidən yükləyin."
+  },
+  "adBlockerAccountWide": {
+    "message": "Bu seçim hesabınızdakı bütün cihazlara tətbiq olunur."
+  },
   "killSwitch": {
     "message": "Təcili bloklama"
   },

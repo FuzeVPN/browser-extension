@@ -375,14 +375,151 @@ async function status(page) {
   }));
 }
 /**
+ * The row and the dialog of the levels in every language, in both themes: nothing leaves
+ * its box, and the name of a level stays on one line, in the row as in the dialog.
+ */
+async function reviewAdBlockerLevels(page) {
+  // The lines of the text itself: the box which holds it is one, however it wraps.
+  await page.evaluate(() => {
+    window.textLines = (element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    };
+    // The words which a line break cuts, in the languages which separate them.
+    window.cutWords = (element) => {
+      const text = element.firstChild;
+      return [...text.data.matchAll(/\S+/gu)]
+        .filter(({ 0: word, index }) => {
+          const range = document.createRange();
+          range.setStart(text, index);
+          range.setEnd(text, index + word.length);
+          return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+        })
+        .map(([word]) => word);
+    };
+  });
+  // The room which a classic scrollbar takes, as headless Chromium draws none.
+  const classicScrollbar = await page.addStyleTag({
+    content: "#settingsPanel { padding-inline-end: 29px; }",
+  });
+  await page.evaluate(() =>
+    window.fixture.publish({ adBlocking: { enabled: true, level: "medium", available: true } }),
+  );
+  await rendered(page);
+  for (const locale of SUPPORTED_LANGUAGES) {
+    await page.evaluate((locale) => {
+      window.fixture.publish({ languagePreference: locale, effectiveLanguage: locale });
+    }, locale);
+    await page.waitForFunction((locale) => document.documentElement.lang === locale, locale);
+    await rendered(page);
+    const translated = JSON.parse(
+      await readFile(join(extension, `_locales/${localeDirectory(locale)}/messages.json`), "utf8"),
+    );
+    const directory = localeDirectory(locale);
+    await page.locator("#adBlockingLevelRow").scrollIntoViewIfNeeded();
+    const row = await page.locator("#adBlockingLevelRow").evaluate((node) => {
+      const box = (id) => document.getElementById(id).getBoundingClientRect();
+      const name = node.querySelector(".setting-name").getBoundingClientRect();
+      const value = box("adBlockingLevelValue");
+      const chevron = node.querySelector("svg").getBoundingClientRect();
+      const apart = (a, b) =>
+        a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5;
+      return {
+        name: node.querySelector(".setting-name").textContent,
+        value: document.getElementById("adBlockingLevelValue").textContent,
+        overflow: node.scrollWidth > node.clientWidth + 1,
+        apart: apart(name, value) && apart(value, chevron) && apart(name, chevron),
+        height: node.getBoundingClientRect().height,
+        cut: [
+          ...window.cutWords(node.querySelector(".setting-name")),
+          ...window.cutWords(document.getElementById("adBlockingLevelValue")),
+        ],
+      };
+    });
+    assert.equal(row.name, translated.adBlockerLevel.message);
+    assert.equal(row.value, translated.adBlockerMedium.message);
+    assert.deepEqual(
+      { overflow: row.overflow, apart: row.apart },
+      { overflow: false, apart: true },
+    );
+    assert.deepEqual(row.cut, [], `Word cut in the row of the level in ${locale}`);
+    assert.ok(row.height <= 72, `Level row of ${String(row.height)} pixels in ${locale}`);
+    await page.screenshot({
+      path: join(output, `ad-blocker-level-row-${directory}.png`),
+      animations: "disabled",
+    });
+    await page.locator("#adBlockingLevelButton").click();
+    await page.locator("#adBlockingLevelDialog").waitFor({ state: "visible" });
+    await rendered(page);
+    const dialog = await page.locator("#adBlockingLevelDialog").evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      const inside = (element) => {
+        const box = element.getBoundingClientRect();
+        return box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5;
+      };
+      return {
+        texts: [...node.querySelectorAll("[data-i18n]")].map((element) => element.textContent),
+        chosen: node.querySelector("input:checked")?.value,
+        overflow: node.scrollWidth > node.clientWidth + 1,
+        inside: [...node.querySelectorAll("*")]
+          .filter((element) => element.getClientRects().length > 0)
+          .every(inside),
+        // A level name or its badge on two lines would hide which level is which.
+        lines: [...node.querySelectorAll(".level-title > span")].map(window.textLines),
+        scrolls: node.scrollHeight - node.clientHeight,
+      };
+    });
+    assert.deepEqual(
+      dialog.texts,
+      [
+        "adBlockerLevel",
+        "adBlockerLight",
+        "adBlockerRecommended",
+        "adBlockerLightHelp",
+        "adBlockerMedium",
+        "adBlockerMediumHelp",
+        "adBlockerHard",
+        "adBlockerHardHelp",
+        "adBlockerLevelTip",
+        "adBlockerAccountWide",
+      ].map((key) => translated[key].message),
+    );
+    assert.equal(dialog.chosen, "medium");
+    assert.deepEqual(
+      { overflow: dialog.overflow, inside: dialog.inside },
+      { overflow: false, inside: true },
+      `Levels of the ad blocker overflow in ${locale}`,
+    );
+    assert.deepEqual(new Set(dialog.lines), new Set([1]), `Level name cut in ${locale}`);
+    report.adBlockerLevels ??= {};
+    report.adBlockerLevels[directory] = { rowHeight: row.height, scrolls: dialog.scrolls };
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+      await page.screenshot({
+        path: join(output, `ad-blocker-levels-${directory}-${theme}.png`),
+        animations: "disabled",
+      });
+    }
+    await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
+    await page.keyboard.press("Escape");
+    await page.locator("#settingsPanel").waitFor({ state: "visible" });
+  }
+  await classicScrollbar.evaluate((node) => node.remove());
+  report.checks.push({
+    passed: true,
+    name: "The levels of the ad blocker are explained in seventy languages, without a cut name or horizontal overflow",
+  });
+}
+/**
  * The ad blocker is a choice of the account, read when the settings open and changed by
  * one control, above the kill switch. A note says when the service has turned it off for
  * everyone, or when the last read or change failed.
  */
 async function reviewAdBlocker() {
   const page = await open();
-  const off = { enabled: false, available: true };
-  const on = { enabled: true, available: true };
+  const off = { enabled: false, level: "light", available: true };
+  const on = { enabled: true, level: "light", available: true };
   const answers = (type, adBlocking, result) =>
     page.evaluate(
       ({ type, adBlocking, result }) => {
@@ -407,7 +544,9 @@ async function reviewAdBlocker() {
         busy: control.getAttribute("aria-busy"),
         note: shown(at("adBlockingNote")) ? at("adBlockingNote").textContent : null,
         focused: document.activeElement === control,
-        aboveKillSwitch: row.nextElementSibling?.contains(at("killSwitchEnabled")) === true,
+        aboveKillSwitch:
+          row.nextElementSibling === at("adBlockingLevelRow") &&
+          at("adBlockingLevelRow").nextElementSibling?.contains(at("killSwitchEnabled")) === true,
         first: row.previousElementSibling === null,
         overflow: row.scrollWidth > row.clientWidth + 1 || box.left < 0 || box.right > innerWidth,
         sent: window.fixture.requests
@@ -478,7 +617,7 @@ async function reviewAdBlocker() {
 
   // The service has turned the blocker off for everyone: the choice stays changeable.
   await page.evaluate(() =>
-    window.fixture.publish({ adBlocking: { enabled: false, available: false } }),
+    window.fixture.publish({ adBlocking: { enabled: false, level: "light", available: false } }),
   );
   await rendered(page);
   shown = await view();
@@ -486,7 +625,7 @@ async function reviewAdBlocker() {
     { note: shown.note, disabled: shown.disabled },
     { note: catalog.adBlockerPaused.message, disabled: false },
   );
-  await answers("set_ad_blocking", { enabled: true, available: false });
+  await answers("set_ad_blocking", { enabled: true, level: "light", available: false });
   await page.locator("#adBlockingEnabled").click();
   shown = await settled(true);
   assert.equal(shown.note, catalog.adBlockerPaused.message);
@@ -547,11 +686,14 @@ async function reviewAdBlocker() {
   });
 
   // Without an account there is no choice to show: the row leaves, and separates nothing.
+  // The row of the levels, hidden while the blocker is off, takes no separator away.
   const separator = () =>
     page
       .locator("#killSwitchEnabled")
       .evaluate((node) => getComputedStyle(node.closest(".settings-row")).borderTopWidth);
+  assert.equal(await page.locator("#adBlockingLevelRow").isVisible(), false);
   assert.notEqual(await separator(), "0px");
+  await reviewAdBlockerLevels(page);
   await page.evaluate(() =>
     window.fixture.publish({
       profile: null,
@@ -562,7 +704,7 @@ async function reviewAdBlocker() {
       activeLocationId: null,
       devices: [],
       deviceLimit: null,
-      adBlocking: { enabled: null, available: true },
+      adBlocking: { enabled: null, level: null, available: true },
     }),
   );
   await rendered(page);

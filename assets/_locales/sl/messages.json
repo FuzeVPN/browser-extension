@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Te nastavitve ni bilo mogoče prebrati ali spremeniti. Znova odprite nastavitve in poskusite znova."
   },
+  "adBlockerLevel": {
+    "message": "Raven blokiranja"
+  },
+  "adBlockerLight": {
+    "message": "Blaga"
+  },
+  "adBlockerMedium": {
+    "message": "Uravnotežena"
+  },
+  "adBlockerHard": {
+    "message": "Stroga"
+  },
+  "adBlockerRecommended": {
+    "message": "Priporočeno"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokira najpogostejše oglase in sledilnike ter ne moti delovanja spletnih mest."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokira več. V redkih primerih lahko kakšna funkcija spletnega mesta preneha delovati."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokira čim več. Nekatera spletna mesta morda ne bodo delovala pravilno: težave s prijavo v račun in videoposnetki, pogostejša preverjanja CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "Spletno mesto ne deluje več? Vrnite se na raven „Blaga“, nato znova naložite stran."
+  },
+  "adBlockerAccountWide": {
+    "message": "Ta izbira velja za vse naprave v vašem računu."
+  },
   "killSwitch": {
     "message": "Varnostno stikalo"
   },

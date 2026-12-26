@@ -558,7 +558,16 @@ describe("worker command responses and fallback publication", () => {
     { request: { type: "refresh_locations" }, method: "refreshLocations", args: [] },
     { request: { type: "refresh_devices" }, method: "refreshDevices", args: [] },
     { request: { type: "refresh_ad_blocking" }, method: "refreshAdBlocking", args: [] },
-    { request: { type: "set_ad_blocking", enabled: true }, method: "setAdBlocking", args: [true] },
+    {
+      request: { type: "set_ad_blocking", enabled: true },
+      method: "setAdBlocking",
+      args: [{ enabled: true }],
+    },
+    {
+      request: { type: "set_ad_blocking_level", level: "hard" },
+      method: "setAdBlocking",
+      args: [{ level: "hard" }],
+    },
     {
       request: { type: "delete_device", deviceId: "old-device" },
       method: "deleteDevice",
@@ -740,6 +749,7 @@ describe("worker command responses and fallback publication", () => {
       { type: "logout" },
       { type: "resend_verification" },
       { type: "set_ad_blocking", enabled: true },
+      { type: "set_ad_blocking_level", level: "hard" },
       { type: "delete_device", deviceId: "one" },
       { type: "reset_device_identity" },
       { type: "set_location_favorite", locationId: LOCATION_ID, favorite: true },

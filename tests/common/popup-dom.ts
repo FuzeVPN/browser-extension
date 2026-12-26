@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { AD_BLOCKING_LEVELS } from "../../src/core/api/types";
 import { requiresAccountContext } from "../../src/core/shared/messages";
 import { MAX_SITE_EXCLUSIONS } from "../../src/core/shared/site-exclusions";
 import * as abandonedCommands from "../../src/ui/popup/abandoned-command";
@@ -39,12 +40,15 @@ export const popupDom = {
   locationDialogEpoch: 0,
   queueMicrotask,
   MAX_SITE_EXCLUSIONS,
+  AD_BLOCKING_LEVELS,
   formatCount,
   setText,
   setContent,
   // Suites with no settings panel omit its reset. The communication suite loads the
   // production declaration into the VM and exercises it with the real click handlers.
   resetAccountSettings() {},
+  // As above, for the suites which have no level of the ad blocker to choose.
+  levelOption: () => ({ addEventListener() {} }),
   // As above, for the suites which render no banner.
   abandonedNotice: () => "",
   // The stand-ins have no layout: the focus follows a control in the suites which have one.

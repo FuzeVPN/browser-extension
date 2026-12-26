@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "تعذّرت قراءة هذا الإعداد أو تغييره. أعد فتح الإعدادات للمحاولة مرة أخرى."
   },
+  "adBlockerLevel": {
+    "message": "مستوى الحجب"
+  },
+  "adBlockerLight": {
+    "message": "خفيف"
+  },
+  "adBlockerMedium": {
+    "message": "متوازن"
+  },
+  "adBlockerHard": {
+    "message": "صارم"
+  },
+  "adBlockerRecommended": {
+    "message": "موصى به"
+  },
+  "adBlockerLightHelp": {
+    "message": "يحجب الإعلانات وأدوات التتبع الأكثر شيوعًا دون إعاقة عمل مواقع الويب."
+  },
+  "adBlockerMediumHelp": {
+    "message": "يحجب المزيد. في حالات نادرة، قد تتوقف إحدى ميزات موقع ويب عن العمل."
+  },
+  "adBlockerHardHelp": {
+    "message": "يحجب أكبر قدر ممكن. قد لا تعمل بعض مواقع الويب كما ينبغي: تسجيل الدخول إلى حسابك فيها، ومقاطع الفيديو، وظهور اختبارات CAPTCHA بوتيرة أكبر."
+  },
+  "adBlockerLevelTip": {
+    "message": "هل توقف أحد مواقع الويب عن العمل؟ ارجع إلى المستوى «خفيف»، ثم أعد تحميل الصفحة."
+  },
+  "adBlockerAccountWide": {
+    "message": "ينطبق هذا الاختيار على جميع الأجهزة المرتبطة بحسابك."
+  },
   "killSwitch": {
     "message": "مفتاح الإيقاف الطارئ"
   },

@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "이 설정을 읽거나 변경하지 못했습니다. 다시 시도하려면 설정을 다시 여세요."
   },
+  "adBlockerLevel": {
+    "message": "차단 수준"
+  },
+  "adBlockerLight": {
+    "message": "가벼움"
+  },
+  "adBlockerMedium": {
+    "message": "균형"
+  },
+  "adBlockerHard": {
+    "message": "엄격"
+  },
+  "adBlockerRecommended": {
+    "message": "권장"
+  },
+  "adBlockerLightHelp": {
+    "message": "사이트 이용을 방해하지 않으면서 가장 흔한 광고와 추적기를 차단합니다."
+  },
+  "adBlockerMediumHelp": {
+    "message": "더 많이 차단합니다. 드물게 사이트의 일부 기능이 작동하지 않을 수 있습니다."
+  },
+  "adBlockerHardHelp": {
+    "message": "최대한 많이 차단합니다. 일부 사이트에서는 해당 사이트의 계정 로그인이나 동영상이 제대로 작동하지 않거나 CAPTCHA가 더 자주 표시될 수 있습니다."
+  },
+  "adBlockerLevelTip": {
+    "message": "사이트가 더 이상 작동하지 않나요? ‘가벼움’으로 다시 변경한 후 페이지를 새로고침하세요."
+  },
+  "adBlockerAccountWide": {
+    "message": "이 선택은 계정의 모든 기기에 적용됩니다."
+  },
   "killSwitch": {
     "message": "킬 스위치"
   },

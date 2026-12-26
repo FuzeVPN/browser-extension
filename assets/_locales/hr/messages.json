@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Ovu postavku nije bilo moguće pročitati ni promijeniti. Ponovno otvorite postavke da biste pokušali opet."
   },
+  "adBlockerLevel": {
+    "message": "Razina blokiranja"
+  },
+  "adBlockerLight": {
+    "message": "Blaga"
+  },
+  "adBlockerMedium": {
+    "message": "Uravnotežena"
+  },
+  "adBlockerHard": {
+    "message": "Stroga"
+  },
+  "adBlockerRecommended": {
+    "message": "Preporučeno"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokira najraširenije oglase i oblike praćenja, ne ometajući rad web-mjesta."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokira više. U rijetkim slučajevima neka funkcija web-mjesta može prestati raditi."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokira što je više moguće. Neka web-mjesta možda neće ispravno raditi: problemi s prijavom na račun i videozapisima, češće CAPTCHA provjere."
+  },
+  "adBlockerLevelTip": {
+    "message": "Neko web-mjesto više ne radi? Vratite se na razinu „Blaga”, a zatim ponovno učitajte stranicu."
+  },
+  "adBlockerAccountWide": {
+    "message": "Ovaj odabir vrijedi za sve uređaje na vašem računu."
+  },
   "killSwitch": {
     "message": "Sigurnosni prekidač"
   },

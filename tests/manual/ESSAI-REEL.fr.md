@@ -1,4 +1,4 @@
-# Essai réel de la 1.1.15 avec un vrai compte
+# Essai réel de la 1.1.16 avec un vrai compte
 
 À faire une fois avant l'envoi aux boutiques, sous Windows avec Chrome, puis avec Firefox.
 Prévoir environ 30 minutes de présence sur 2 h 30, puis une nuit. Rien ne part aux boutiques
@@ -53,8 +53,8 @@ Partir de la version que vos clients utilisent aujourd'hui. Cette fiche suppose 
       Sinon, arrêter : un témoin muet ne prouve rien.
 - [ ] **Décocher la case.** L'extension s'arrête pendant son remplacement : l'adresse de la maison
       peut alors apparaître quelques secondes.
-- [ ] Vider le dossier de l'extension et y extraire `fuzevpn-chrome-v1.1.15.zip`. Garder le même
-      dossier. Dans `chrome://extensions`, recharger FuzeVPN et vérifier qu'il indique 1.1.15.
+- [ ] Vider le dossier de l'extension et y extraire `fuzevpn-chrome-v1.1.16.zip`. Garder le même
+      dossier. Dans `chrome://extensions`, recharger FuzeVPN et vérifier qu'il indique 1.1.16.
 
 **Attendu :** le compte est toujours ouvert et « Protégé dans ce navigateur » revient sans clic.
 Cocher de nouveau la case.
@@ -98,7 +98,7 @@ jamais et « Protégé dans ce navigateur » revient sans clic.
       témoin affiche la même adresse de la maison qu'au départ. Si elle a changé, choisir
       **Prendre l'adresse vue** : le témoin relit alors tout le journal avec cette adresse.
 - [ ] Dans **Réglages**, choisir **Se déconnecter du compte**, puis se connecter à nouveau avec la
-      1.1.15.
+      1.1.16.
 
 **Attendu :** l'adresse de la maison revient après « Déconnecter » et la navigation marche. La
 nouvelle connexion au compte réussit.
@@ -137,12 +137,25 @@ Laisser la case du témoin cochée.
       **Attendu :** FuzeVPN reste déconnecté et la navigation marche.
 - [ ] Supprimer l'autre extension.
 
+## Niveaux du bloqueur de publicité (3 minutes)
+
+À faire avant la fin, dans le même profil, FuzeVPN protégé.
+
+- [ ] Dans **Réglages**, allumer **Bloqueur de publicité**, puis ouvrir **Niveau de blocage**.
+      **Attendu :** « Léger » est choisi si le niveau n'a jamais été changé pour ce compte.
+- [ ] Choisir **Strict**, fermer le menu, fermer le popup, puis rouvrir les réglages.
+      **Attendu :** la ligne indique « Strict », sans message d'erreur.
+- [ ] Si une autre application FuzeVPN connaît déjà les niveaux, l'ouvrir avec le même compte.
+      **Attendu :** elle indique aussi « Strict ».
+- [ ] Revenir à **Léger**, puis recharger un site habituel.
+      **Attendu :** le site s'affiche normalement et FuzeVPN reste protégé.
+
 ## Firefox (10 minutes de présence)
 
 Obligatoire avant l'envoi à Mozilla. Garder Firefox ouvert du début à la fin : l'extension chargée
 pour un essai disparaît à sa fermeture, qui ne peut donc pas être essayée ainsi.
 
-- [ ] Charger la 1.1.15 comme l'explique
+- [ ] Charger la 1.1.16 comme l'explique
       [le guide d'installation](../../docs/INSTALLATION.fr.md), autorisation des fenêtres privées
       comprise.
 - [ ] Ouvrir le témoin, puis choisir **Prendre l'adresse vue**, VPN coupé.
@@ -164,7 +177,7 @@ l'envoi.
 
 **À faire seulement dans une machine virtuelle.** Changer l'heure d'un ordinateur qui travaille peut
 perturber ses autres programmes. Dans la machine virtuelle, installer Chrome 153
-ou plus récent (`chrome://settings/help` donne sa version), charger la 1.1.15 et ouvrir le témoin
+ou plus récent (`chrome://settings/help` donne sa version), charger la 1.1.16 et ouvrir le témoin
 comme dans la préparation. Couper la synchronisation de l'heure avec l'ordinateur
 hôte, puis désactiver le réglage automatique de l'heure dans Windows.
 

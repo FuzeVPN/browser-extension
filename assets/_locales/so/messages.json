@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Dejintan lama akhriyi karin ama lama beddeli karin. Dib u fur dejinta si aad mar kale isugu daydo."
   },
+  "adBlockerLevel": {
+    "message": "Heerka xannibaadda"
+  },
+  "adBlockerLight": {
+    "message": "Khafiif"
+  },
+  "adBlockerMedium": {
+    "message": "Dheellitiran"
+  },
+  "adBlockerHard": {
+    "message": "Xooggan"
+  },
+  "adBlockerRecommended": {
+    "message": "Lagu taliyay"
+  },
+  "adBlockerLightHelp": {
+    "message": "Wuxuu xannibaa xayeysiisyada iyo raadraaca ugu caamsan isagoon bogagga carqaladayn."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Wuxuu xannibaa wax ka badan. Marar dhif ah, qayb ka mid ah bog ayaa shaqada joojin karta."
+  },
+  "adBlockerHardHelp": {
+    "message": "Wuxuu xannibaa intii suurtogal ah. Bogagga qaar waxaa laga yaabaa inaysan si fiican u shaqayn: gelitaanka akoonkaaga bogga, fiidiyowyada, CAPTCHA-yo ka badan intii hore."
+  },
+  "adBlockerLevelTip": {
+    "message": "Bog miyuu shaqayn waayay? Ku noqo heerka “Khafiif”, kadibna dib u shub bogga."
+  },
+  "adBlockerAccountWide": {
+    "message": "Doorashadani waxay khusaysaa dhammaan qalabka akoonkaaga."
+  },
   "killSwitch": {
     "message": "Joojiyaha degdegga ah"
   },

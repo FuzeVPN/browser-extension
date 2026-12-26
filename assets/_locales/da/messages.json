@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Denne indstilling kunne ikke læses eller ændres. Åbn indstillingerne igen for at prøve igen."
   },
+  "adBlockerLevel": {
+    "message": "Blokeringsniveau"
+  },
+  "adBlockerLight": {
+    "message": "Let"
+  },
+  "adBlockerMedium": {
+    "message": "Balanceret"
+  },
+  "adBlockerHard": {
+    "message": "Striks"
+  },
+  "adBlockerRecommended": {
+    "message": "Anbefalet"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokerer de mest udbredte annoncer og sporingstjenester uden at genere webstederne."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokerer mere. I sjældne tilfælde kan en funktion på et websted holde op med at virke."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokerer så meget som muligt. Nogle websteder fungerer måske ikke korrekt: login på din konto på webstedet, videoer, hyppigere CAPTCHA-tjek."
+  },
+  "adBlockerLevelTip": {
+    "message": "Virker et websted ikke længere? Skift tilbage til ”Let”, og genindlæs siden."
+  },
+  "adBlockerAccountWide": {
+    "message": "Dette valg gælder for alle enheder på din konto."
+  },
   "killSwitch": {
     "message": "Nødafbryder"
   },

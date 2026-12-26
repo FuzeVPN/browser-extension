@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Tsy afaka novakina na novaina ity fikirana ity. Sokafy indray ny fikirana mba hanandramana indray."
   },
+  "adBlockerLevel": {
+    "message": "Haavon'ny fanakanana"
+  },
+  "adBlockerLight": {
+    "message": "Maivana"
+  },
+  "adBlockerMedium": {
+    "message": "Voalanjalanja"
+  },
+  "adBlockerHard": {
+    "message": "Hentitra"
+  },
+  "adBlockerRecommended": {
+    "message": "Soso-kevitra"
+  },
+  "adBlockerLightHelp": {
+    "message": "Manakana ny dokambarotra sy ny fanarahan-dia fahita indrindra, tsy manelingelina ny tranonkala."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Manakana bebe kokoa. Mety hisy fiasan'ny tranonkala tsy handeha intsony, saingy mahalana izany."
+  },
+  "adBlockerHardHelp": {
+    "message": "Manakana betsaka araka izay azo atao. Mety tsy handeha tsara ny tranonkala sasany: fidirana amin'ny kaontinao ao amin'ilay tranonkala, lahatsary, CAPTCHA matetika kokoa."
+  },
+  "adBlockerLevelTip": {
+    "message": "Misy tranonkala tsy mandeha intsony? Miverena amin'ny “Maivana”, dia avereno ampidirina ny pejy."
+  },
+  "adBlockerAccountWide": {
+    "message": "Mihatra amin'ny fitaovana rehetra ao amin'ny kaontinao ity safidy ity."
+  },
   "killSwitch": {
     "message": "Sakana vonjy maika"
   },

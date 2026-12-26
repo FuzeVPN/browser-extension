@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "આ સેટિંગ વાંચી કે બદલી શકાયું નથી. ફરી પ્રયાસ કરવા સેટિંગ ફરી ખોલો."
   },
+  "adBlockerLevel": {
+    "message": "બ્લૉક કરવાનું સ્તર"
+  },
+  "adBlockerLight": {
+    "message": "હળવું"
+  },
+  "adBlockerMedium": {
+    "message": "સંતુલિત"
+  },
+  "adBlockerHard": {
+    "message": "કડક"
+  },
+  "adBlockerRecommended": {
+    "message": "ભલામણ કરેલું"
+  },
+  "adBlockerLightHelp": {
+    "message": "સાઇટના કામમાં અડચણ ઊભી કર્યા વિના સૌથી સામાન્ય જાહેરાતો અને ટ્રૅકર બ્લૉક કરે છે."
+  },
+  "adBlockerMediumHelp": {
+    "message": "વધુ બ્લૉક કરે છે. બહુ ઓછા કિસ્સામાં, કોઈ સાઇટની કોઈ સુવિધા કામ કરતી બંધ થઈ શકે છે."
+  },
+  "adBlockerHardHelp": {
+    "message": "શક્ય તેટલું વધુ બ્લૉક કરે છે. કેટલીક સાઇટ કદાચ બરાબર કામ ન કરે: સાઇટ પરના તમારા એકાઉન્ટમાં સાઇન ઇન, વીડિયો, વધુ વાર દેખાતા CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "કોઈ સાઇટ હવે કામ કરતી નથી? પાછું “હળવું” સ્તર પસંદ કરો, પછી પેજ ફરી લોડ કરો."
+  },
+  "adBlockerAccountWide": {
+    "message": "આ પસંદગી તમારા એકાઉન્ટનાં બધાં ડિવાઇસ પર લાગુ થાય છે."
+  },
   "killSwitch": {
     "message": "કિલ સ્વિચ"
   },

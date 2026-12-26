@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "এই সেটিংটি পড়া বা পরিবর্তন করা যায়নি। আবার চেষ্টা করতে সেটিংস আবার খুলুন।"
   },
+  "adBlockerLevel": {
+    "message": "ব্লক করার মাত্রা"
+  },
+  "adBlockerLight": {
+    "message": "হালকা"
+  },
+  "adBlockerMedium": {
+    "message": "ভারসাম্যপূর্ণ"
+  },
+  "adBlockerHard": {
+    "message": "কঠোর"
+  },
+  "adBlockerRecommended": {
+    "message": "প্রস্তাবিত"
+  },
+  "adBlockerLightHelp": {
+    "message": "সাইটের কাজে বাধা না দিয়ে সবচেয়ে প্রচলিত বিজ্ঞাপন ও ট্র্যাকার ব্লক করে।"
+  },
+  "adBlockerMediumHelp": {
+    "message": "আরও বেশি ব্লক করে। বিরল ক্ষেত্রে কোনো সাইটের কোনো ফিচার আর কাজ না-ও করতে পারে।"
+  },
+  "adBlockerHardHelp": {
+    "message": "যতটা সম্ভব ব্লক করে। কিছু সাইট ঠিকমতো কাজ না-ও করতে পারে: সাইটে আপনার অ্যাকাউন্টে সাইন ইন, ভিডিও, আরও ঘন ঘন CAPTCHA।"
+  },
+  "adBlockerLevelTip": {
+    "message": "কোনো সাইট আর কাজ করছে না? “হালকা” মাত্রায় ফিরে যান, তারপর পেজটি আবার লোড করুন।"
+  },
+  "adBlockerAccountWide": {
+    "message": "এই পছন্দ আপনার অ্যাকাউন্টের সব ডিভাইসে প্রযোজ্য।"
+  },
   "killSwitch": {
     "message": "কিল সুইচ"
   },

@@ -875,9 +875,13 @@ export class RenewingApi implements ApiService {
     );
   }
 
-  setAdBlocking(token: string, enabled: boolean, signal?: AbortSignal): Promise<AdBlockingChoice> {
+  setAdBlocking(
+    token: string,
+    choice: Pick<AdBlockingChoice, "enabled" | "level">,
+    signal?: AbortSignal,
+  ): Promise<AdBlockingChoice> {
     return this.authorized(token, signal, (credential) =>
-      this.api.setAdBlocking(credential, enabled, signal),
+      this.api.setAdBlocking(credential, choice, signal),
     );
   }
 

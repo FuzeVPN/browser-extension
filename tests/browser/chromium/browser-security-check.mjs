@@ -695,7 +695,7 @@ async function verifyBuiltApplication() {
     // Opening the settings reads the ad blocker choice of the account, and nothing
     // else; a change of language asks the service nothing.
     const requestsSince = (start) =>
-      apiRequests.slice(start).filter((entry) => entry !== "GET /v1/me/dns-filter");
+      apiRequests.slice(start).filter((entry) => entry !== "GET /v1/me/dns-filter/profile");
     const slow = [];
     let requests;
     let operations;

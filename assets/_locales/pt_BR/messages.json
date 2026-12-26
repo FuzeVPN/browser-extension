@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Não foi possível ler nem alterar esta configuração. Abra as configurações novamente para tentar de novo."
   },
+  "adBlockerLevel": {
+    "message": "Nível de bloqueio"
+  },
+  "adBlockerLight": {
+    "message": "Leve"
+  },
+  "adBlockerMedium": {
+    "message": "Equilibrado"
+  },
+  "adBlockerHard": {
+    "message": "Rigoroso"
+  },
+  "adBlockerRecommended": {
+    "message": "Recomendado"
+  },
+  "adBlockerLightHelp": {
+    "message": "Bloqueia os anúncios e rastreadores mais comuns sem atrapalhar os sites."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Bloqueia mais. Em casos raros, alguma função de um site pode parar de funcionar."
+  },
+  "adBlockerHardHelp": {
+    "message": "Bloqueia o máximo possível. Alguns sites podem não funcionar bem: login na sua conta do site, vídeos, CAPTCHAs mais frequentes."
+  },
+  "adBlockerLevelTip": {
+    "message": "Um site parou de funcionar? Volte para “Leve” e recarregue a página."
+  },
+  "adBlockerAccountWide": {
+    "message": "Esta escolha vale para todos os dispositivos da sua conta."
+  },
   "killSwitch": {
     "message": "Bloqueio de emergência"
   },

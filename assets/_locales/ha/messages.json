@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Ba a iya karanta ko canza wannan saitin ba. Sake buɗe saituna don sake gwadawa."
   },
+  "adBlockerLevel": {
+    "message": "Matakin toshewa"
+  },
+  "adBlockerLight": {
+    "message": "Mai sauƙi"
+  },
+  "adBlockerMedium": {
+    "message": "Daidaitacce"
+  },
+  "adBlockerHard": {
+    "message": "Mai tsauri"
+  },
+  "adBlockerRecommended": {
+    "message": "Shawararmu"
+  },
+  "adBlockerLightHelp": {
+    "message": "Yana toshe tallace-tallace da bin diddigi da aka fi samu, ba tare da kawo wa shafuka cikas ba."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Yana toshe ƙarin abubuwa. A lokuta kaɗan, wani fasalin shafi na iya daina aiki."
+  },
+  "adBlockerHardHelp": {
+    "message": "Yana toshe iyakar abin da zai yiwu. Wasu shafuka na iya gaza aiki yadda ya kamata: shiga asusunka na shafin, bidiyo, CAPTCHA da ke fitowa fiye da yadda aka saba."
+  },
+  "adBlockerLevelTip": {
+    "message": "Wani shafi ya daina aiki? Koma matakin “Mai sauƙi”, sannan ka sake loda shafin."
+  },
+  "adBlockerAccountWide": {
+    "message": "Wannan zaɓi ya shafi dukkan na'urorin asusunka."
+  },
   "killSwitch": {
     "message": "Maɓallin katsewa"
   },

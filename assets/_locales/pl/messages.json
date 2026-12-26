@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Nie udało się odczytać ani zmienić tego ustawienia. Otwórz ustawienia ponownie, aby spróbować jeszcze raz."
   },
+  "adBlockerLevel": {
+    "message": "Poziom blokowania"
+  },
+  "adBlockerLight": {
+    "message": "Łagodny"
+  },
+  "adBlockerMedium": {
+    "message": "Zrównoważony"
+  },
+  "adBlockerHard": {
+    "message": "Ścisły"
+  },
+  "adBlockerRecommended": {
+    "message": "Zalecany"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokuje najczęściej spotykane reklamy i elementy śledzące, nie zakłócając działania witryn."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokuje więcej. W rzadkich przypadkach jakaś funkcja witryny może przestać działać."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokuje jak najwięcej. Niektóre witryny mogą działać nieprawidłowo: logowanie na konto w danej witrynie, filmy, częstsze testy CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "Jakaś witryna przestała działać? Wróć do poziomu „Łagodny”, a następnie odśwież stronę."
+  },
+  "adBlockerAccountWide": {
+    "message": "Ten wybór dotyczy wszystkich urządzeń na Twoim koncie."
+  },
   "killSwitch": {
     "message": "Blokada awaryjna"
   },

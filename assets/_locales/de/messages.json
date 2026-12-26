@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Diese Einstellung konnte nicht gelesen oder geändert werden. Öffnen Sie die Einstellungen erneut, um es noch einmal zu versuchen."
   },
+  "adBlockerLevel": {
+    "message": "Blockierstufe"
+  },
+  "adBlockerLight": {
+    "message": "Leicht"
+  },
+  "adBlockerMedium": {
+    "message": "Ausgewogen"
+  },
+  "adBlockerHard": {
+    "message": "Streng"
+  },
+  "adBlockerRecommended": {
+    "message": "Empfohlen"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blockiert die häufigsten Werbeanzeigen und Tracking-Dienste, ohne Websites zu beeinträchtigen."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blockiert mehr. In seltenen Fällen kann eine Funktion einer Website ausfallen."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blockiert so viel wie möglich. Manche Websites funktionieren dann eventuell nicht richtig: Anmeldung bei Ihrem dortigen Konto, Videos, häufigere CAPTCHAs."
+  },
+  "adBlockerLevelTip": {
+    "message": "Eine Website funktioniert nicht mehr? Wählen Sie wieder „Leicht“ und laden Sie die Seite neu."
+  },
+  "adBlockerAccountWide": {
+    "message": "Diese Auswahl gilt für alle Geräte Ihres Kontos."
+  },
   "killSwitch": {
     "message": "Kill Switch"
   },

@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Ezt a beállítást nem sikerült beolvasni vagy módosítani. Az újrapróbáláshoz nyissa meg újra a beállításokat."
   },
+  "adBlockerLevel": {
+    "message": "Blokkolási szint"
+  },
+  "adBlockerLight": {
+    "message": "Enyhe"
+  },
+  "adBlockerMedium": {
+    "message": "Kiegyensúlyozott"
+  },
+  "adBlockerHard": {
+    "message": "Szigorú"
+  },
+  "adBlockerRecommended": {
+    "message": "Ajánlott"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokkolja a leggyakoribb hirdetéseket és nyomkövetőket, anélkül hogy zavarná a webhelyek működését."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Többet blokkol. Ritkán előfordulhat, hogy egy webhely valamelyik funkciója nem működik tovább."
+  },
+  "adBlockerHardHelp": {
+    "message": "A lehető legtöbbet blokkolja. Egyes webhelyek hibásan működhetnek: bejelentkezés a webhelyen lévő fiókjába, videók, gyakoribb CAPTCHA-k."
+  },
+  "adBlockerLevelTip": {
+    "message": "Egy webhely már nem működik? Váltson vissza az „Enyhe” szintre, majd töltse be újra az oldalt."
+  },
+  "adBlockerAccountWide": {
+    "message": "Ez a választás a fiókjához tartozó összes eszközre vonatkozik."
+  },
   "killSwitch": {
     "message": "Vészleállító"
   },

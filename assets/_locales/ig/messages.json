@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Enweghị ike ịgụ ma ọ bụ gbanwee ntọala a. Mepee ntọala ọzọ ka ị nwaa ọzọ."
   },
+  "adBlockerLevel": {
+    "message": "Ọkwa mgbochi"
+  },
+  "adBlockerLight": {
+    "message": "Dị nro"
+  },
+  "adBlockerMedium": {
+    "message": "Dị n'etiti"
+  },
+  "adBlockerHard": {
+    "message": "Siri ike"
+  },
+  "adBlockerRecommended": {
+    "message": "Atụrụ aro"
+  },
+  "adBlockerLightHelp": {
+    "message": "Ọ na-egbochi mgbasa ozi na nsochi ndị a kacha ahụ, na-enyeghị saịtị nsogbu."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Ọ na-egbochikwu ihe. Ọ naghị emekarị, mana otu akụkụ saịtị nwere ike ịkwụsị ịrụ ọrụ."
+  },
+  "adBlockerHardHelp": {
+    "message": "Ọ na-egbochi ọtụtụ ihe o nwere ike igbochi. Ụfọdụ saịtị nwere ike ọ gaghị arụ ọrụ nke ọma: ịbanye na akaụntụ gị na saịtị ahụ, vidiyo, CAPTCHA na-apụtakwu ugboro ugboro."
+  },
+  "adBlockerLevelTip": {
+    "message": "Saịtị anaghịzi arụ ọrụ? Laghachi n'ọkwa “Dị nro”, bugoghachizie peeji ahụ."
+  },
+  "adBlockerAccountWide": {
+    "message": "Nhọrọ a na-emetụta ngwaọrụ niile dị na akaụntụ gị."
+  },
   "killSwitch": {
     "message": "Mgbanyụ mberede"
   },

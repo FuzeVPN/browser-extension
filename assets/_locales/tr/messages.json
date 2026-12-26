@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Bu ayar okunamadı veya değiştirilemedi. Yeniden denemek için ayarları tekrar açın."
   },
+  "adBlockerLevel": {
+    "message": "Engelleme düzeyi"
+  },
+  "adBlockerLight": {
+    "message": "Hafif"
+  },
+  "adBlockerMedium": {
+    "message": "Dengeli"
+  },
+  "adBlockerHard": {
+    "message": "Sıkı"
+  },
+  "adBlockerRecommended": {
+    "message": "Önerilen"
+  },
+  "adBlockerLightHelp": {
+    "message": "Sitelerin çalışmasını aksatmadan en yaygın reklam ve izleme öğelerini engeller."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Daha fazlasını engeller. Nadir durumlarda bir sitedeki bir özellik artık çalışmayabilir."
+  },
+  "adBlockerHardHelp": {
+    "message": "Mümkün olduğunca çok şeyi engeller. Bazı siteler düzgün çalışmayabilir: hesaba giriş ve video sorunları, daha sık CAPTCHA doğrulamaları."
+  },
+  "adBlockerLevelTip": {
+    "message": "Bir site artık çalışmıyor mu? “Hafif” düzeyine geri dönün, ardından sayfayı yeniden yükleyin."
+  },
+  "adBlockerAccountWide": {
+    "message": "Bu seçim, hesabınızdaki tüm cihazlar için geçerlidir."
+  },
   "killSwitch": {
     "message": "Acil engelleme"
   },

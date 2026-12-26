@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.15 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.16 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -946,11 +946,14 @@ titres et les étiquettes gardent l'espacement du texte.
 ## Bloqueur de publicité
 
 Le bloqueur de publicité est un choix du compte, que le service applique lui-même :
-l'extension ne filtre rien et ne tient aucune liste. Elle lit ce choix
-(`GET /v1/me/dns-filter`) à chaque ouverture des réglages, car un autre appareil du compte
-peut l'avoir changé, et l'enregistre par `PUT /v1/me/dns-filter`, dont le corps est le
-choix entier (`{"ad_blocking": true}`). Rien n'est demandé à la connexion, à l'ouverture
-du popup ni au démarrage. Le choix n'est pas stocké dans le navigateur : le worker le garde
+l'extension ne filtre rien et ne tient aucune liste. Ce choix a deux parties, l'interrupteur
+et le niveau (`light`, `medium` ou `hard`). L'extension le lit
+(`GET /v1/me/dns-filter/profile`) à chaque ouverture des réglages, car un autre appareil du
+compte peut l'avoir changé, et l'enregistre par `PUT /v1/me/dns-filter/profile`, dont le
+corps est le choix entier (`{"ad_blocking": true, "level": "light"}`). L'utilisateur ne
+change qu'une partie à la fois : le worker relit donc le choix juste avant de l'écrire, et
+renvoie l'autre partie telle que le service la tient. Si cette lecture échoue, rien n'est
+écrit. Rien n'est demandé à la connexion, à l'ouverture du popup ni au démarrage. Le choix n'est pas stocké dans le navigateur : le worker le garde
 en mémoire dans l'état publié (`adBlocking`), inconnu tant qu'il n'a pas été lu, et
 l'oublie à la déconnexion. Il n'est jamais montré pour un autre compte que celui pour
 lequel il a été lu.
@@ -963,6 +966,17 @@ montre le choix demandé tant que sa requête est en route, puis ce que le servi
 Une note à côté du réglage dit quand le service a coupé le bloqueur pour tous
 (`available: false`, le choix restant modifiable) ou quand la dernière lecture ou le
 dernier changement a échoué. Sans compte, la ligne n'est pas affichée.
+
+La ligne du niveau n'est montrée que lorsque le bloqueur est allumé. Elle ouvre un dialogue
+où chaque niveau dit ce qu'il coûte : les plus stricts peuvent gêner certains sites. Un clic
+enregistre aussitôt. Les options restent utilisables pendant l'envoi, car une option
+désactivée ferait perdre le focus au clavier ; chaque choix part aussitôt vers le worker,
+car le popup peut se fermer à tout moment. Les flèches passent par chaque niveau : le worker
+laisse de côté celui qu'un choix plus récent a remplacé avant son écriture. Le dialogue porte la même
+note que la ligne, se ferme si le bloqueur est éteint depuis un autre appareil, et rend la
+main aux réglages, qui relisent le choix après un échec. Les sites exclus ne réparent pas un
+site gêné par le bloqueur, dont les contenus d'autres domaines restent filtrés : le conseil
+affiché est donc de revenir au niveau le plus léger.
 
 ## Choix délibérés
 

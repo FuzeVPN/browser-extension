@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Deze instelling kon niet worden gelezen of gewijzigd. Open de instellingen opnieuw om het nog eens te proberen."
   },
+  "adBlockerLevel": {
+    "message": "Blokkeerniveau"
+  },
+  "adBlockerLight": {
+    "message": "Mild"
+  },
+  "adBlockerMedium": {
+    "message": "Gebalanceerd"
+  },
+  "adBlockerHard": {
+    "message": "Streng"
+  },
+  "adBlockerRecommended": {
+    "message": "Aanbevolen"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokkeert de meest voorkomende advertenties en trackers zonder websites te hinderen."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokkeert meer. In zeldzame gevallen werkt een functie van een website mogelijk niet meer."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokkeert zo veel mogelijk. Sommige websites werken dan misschien niet goed: aanmelden bij je account op de website, video’s, vaker CAPTCHA’s."
+  },
+  "adBlockerLevelTip": {
+    "message": "Werkt een website niet meer? Kies weer ‘Mild’ en laad de pagina opnieuw."
+  },
+  "adBlockerAccountWide": {
+    "message": "Deze keuze geldt voor alle apparaten van je account."
+  },
   "killSwitch": {
     "message": "Noodblokkering"
   },

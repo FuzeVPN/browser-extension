@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "Iri genamiterere ntiryashoboye gusomwa cyangwa guhindurwa. Ongera ufungure igenamiterere kugira ngo wongere ugerageze."
   },
+  "adBlockerLevel": {
+    "message": "Urwego rwo gukumira"
+  },
+  "adBlockerLight": {
+    "message": "Rworoheje"
+  },
+  "adBlockerMedium": {
+    "message": "Ruringaniye"
+  },
+  "adBlockerHard": {
+    "message": "Rukaze"
+  },
+  "adBlockerRecommended": {
+    "message": "Inama yacu"
+  },
+  "adBlockerLightHelp": {
+    "message": "Rukumira iyamamaza n'ikurikirana bikunze kugaragara cyane, rutabangamiye imbuga."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Rukumira byinshi kurushaho. Gake cyane, hari igice cy'urubuga gishobora kureka gukora."
+  },
+  "adBlockerHardHelp": {
+    "message": "Rukumira byinshi bishoboka. Imbuga zimwe zishobora kudakora neza: kwinjira muri konti ufite ku rubuga, videwo, CAPTCHA ziza kenshi kurushaho."
+  },
+  "adBlockerLevelTip": {
+    "message": "Hari urubuga rutagikora? Subira ku rwego “Rworoheje”, hanyuma wongere ufungure paji."
+  },
+  "adBlockerAccountWide": {
+    "message": "Aya mahitamo akurikizwa ku bikoresho byose bya konti yawe."
+  },
   "killSwitch": {
     "message": "Gufunga interineti iyo VPN icitse"
   },

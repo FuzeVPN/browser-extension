@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "خواندن یا تغییر این تنظیم ممکن نشد. برای تلاش دوباره، تنظیمات را دوباره باز کنید."
   },
+  "adBlockerLevel": {
+    "message": "سطح مسدودسازی"
+  },
+  "adBlockerLight": {
+    "message": "سبک"
+  },
+  "adBlockerMedium": {
+    "message": "متعادل"
+  },
+  "adBlockerHard": {
+    "message": "سخت‌گیرانه"
+  },
+  "adBlockerRecommended": {
+    "message": "توصیه‌شده"
+  },
+  "adBlockerLightHelp": {
+    "message": "رایج‌ترین تبلیغات و ردیاب‌ها را مسدود می‌کند، بدون اینکه مزاحم کار سایت‌ها شود."
+  },
+  "adBlockerMediumHelp": {
+    "message": "موارد بیشتری را مسدود می‌کند. به‌ندرت ممکن است یکی از قابلیت‌های یک سایت از کار بیفتد."
+  },
+  "adBlockerHardHelp": {
+    "message": "تا حد امکان مسدود می‌کند. ممکن است بعضی سایت‌ها درست کار نکنند: ورود به حسابتان در سایت، ویدیوها، نمایش مکررتر CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "سایتی از کار افتاده است؟ به سطح «سبک» برگردید، سپس صفحه را دوباره بارگذاری کنید."
+  },
+  "adBlockerAccountWide": {
+    "message": "این انتخاب برای همهٔ دستگاه‌های حساب شما اعمال می‌شود."
+  },
   "killSwitch": {
     "message": "کلید قطع اضطراری"
   },

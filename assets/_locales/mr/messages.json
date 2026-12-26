@@ -338,6 +338,36 @@
   "adBlockerFailed": {
     "message": "हे सेटिंग वाचता किंवा बदलता आले नाही. पुन्हा प्रयत्न करण्यासाठी सेटिंग्ज पुन्हा उघडा."
   },
+  "adBlockerLevel": {
+    "message": "ब्लॉक करण्याची पातळी"
+  },
+  "adBlockerLight": {
+    "message": "सौम्य"
+  },
+  "adBlockerMedium": {
+    "message": "संतुलित"
+  },
+  "adBlockerHard": {
+    "message": "कडक"
+  },
+  "adBlockerRecommended": {
+    "message": "शिफारस केलेली"
+  },
+  "adBlockerLightHelp": {
+    "message": "साइट्सच्या कामात अडथळा न आणता सर्वात सामान्य जाहिराती आणि ट्रॅकर ब्लॉक करते."
+  },
+  "adBlockerMediumHelp": {
+    "message": "अधिक ब्लॉक करते. क्वचित प्रसंगी एखाद्या साइटवरील एखादी सुविधा बंद पडू शकते."
+  },
+  "adBlockerHardHelp": {
+    "message": "शक्य तितके जास्त ब्लॉक करते. काही साइट्स कदाचित नीट चालणार नाहीत: साइटवरील तुमच्या खात्यात साइन इन करणे, व्हिडिओ, अधिक वेळा दिसणारे CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "एखादी साइट चालेनाशी झाली? परत “सौम्य” पातळी निवडा, नंतर पेज पुन्हा लोड करा."
+  },
+  "adBlockerAccountWide": {
+    "message": "ही निवड तुमच्या खात्यावरील सर्व डिव्हाइसेसना लागू होते."
+  },
   "killSwitch": {
     "message": "किल स्विच"
   },

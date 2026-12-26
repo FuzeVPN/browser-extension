@@ -124,10 +124,10 @@ export class FakeApi implements ApiService {
   logoutCalls = 0;
   proofs: DeviceProof[] = [];
   enrollCalls = 0;
-  adBlocking: AdBlockingChoice = { enabled: false, available: true };
+  adBlocking: AdBlockingChoice = { enabled: false, level: "light", available: true };
   adBlockingError: unknown = null;
   /** Each request about the ad blocker, in order: a read, or the choice written. */
-  adBlockingCalls: ("read" | boolean)[] = [];
+  adBlockingCalls: ("read" | Pick<AdBlockingChoice, "enabled" | "level">)[] = [];
   enrollments: { token: string; name: string; publicKey: string }[] = [];
   deletedDevices: string[] = [];
   devices: DeviceList = { limit: 2, devices: [] };
@@ -204,10 +204,13 @@ export class FakeApi implements ApiService {
     return { ...this.adBlocking };
   }
 
-  async setAdBlocking(_token: string, enabled: boolean): Promise<AdBlockingChoice> {
-    this.adBlockingCalls.push(enabled);
+  async setAdBlocking(
+    _token: string,
+    choice: Pick<AdBlockingChoice, "enabled" | "level">,
+  ): Promise<AdBlockingChoice> {
+    this.adBlockingCalls.push(choice);
     if (this.adBlockingError) throw this.adBlockingError;
-    this.adBlocking = { ...this.adBlocking, enabled };
+    this.adBlocking = { ...this.adBlocking, ...choice };
     return { ...this.adBlocking };
   }
 
