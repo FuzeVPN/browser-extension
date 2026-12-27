@@ -483,8 +483,11 @@ try {
   await stopWorker(page);
   const pageRequests = await webPage.evaluate(async () => {
     const started = performance.now();
+    const elapsed = () => performance.now() - started;
     const pending = [];
-    while (performance.now() - started < 1500) {
+    // Long enough for the worker to start meanwhile. A slow machine sends fewer of them in
+    // that time: it goes on until there are enough to tell.
+    while (elapsed() < 1500 || (pending.length <= 50 && elapsed() < 20_000)) {
       pending.push(
         fetch(`/ping?${pending.length}-${Math.random()}`, { cache: "no-store" }).then(
           (response) => response.ok,
@@ -496,7 +499,7 @@ try {
     return Promise.all(pending);
   });
   await webPage.close();
-  assert(pageRequests.length > 50);
+  assert(pageRequests.length > 50, `Only ${String(pageRequests.length)} requests were sent`);
   // The start-up used to close the traffic guard for a moment, failing those sent then.
   assert.equal(pageRequests.filter((ok) => !ok).length, 0);
   const afterPageRequests = await snapshot(page);

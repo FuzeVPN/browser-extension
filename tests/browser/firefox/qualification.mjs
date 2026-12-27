@@ -8,7 +8,7 @@ import { assertInsideProject } from "../../../scripts/validation-common.mjs";
 // Keep the floor for each native suite independent of the child process. Extra
 // checks are welcome, but cannot take the place of a missing restoration group.
 const minimumChecks = {
-  "web-auth-only": 18,
+  "web-auth-only": 19,
   "consent-only": 12,
   "proxy-conflict-only": 10,
   full: 72,

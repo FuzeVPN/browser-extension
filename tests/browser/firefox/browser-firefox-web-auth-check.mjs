@@ -164,6 +164,7 @@ export async function firefoxWebAuthCheck({
   openPopup,
   terminateBackground,
   permissions,
+  privileged,
   click,
   waitFor,
   record,
@@ -244,6 +245,44 @@ export async function firefoxWebAuthCheck({
     );
     assert.equal(received.api.filter(({ path }) => path === "/v1/auth/login").length, 0);
     fixture.assertHealthy();
+  }
+
+  /**
+   * The page which waits for the sign-in is taller than a popup: it is fitted. A system
+   * which asks for less motion must not make it change its height at every frame.
+   */
+  async function verifyReducedMotion() {
+    const setting = (reduced) =>
+      privileged(
+        "const [reduced,done]=arguments; const name='ui.prefersReducedMotion'; if(reduced===null)Services.prefs.clearUserPref(name); else Services.prefs.setIntPref(name,reduced); done(true);",
+        reduced,
+      );
+    const layouts = [];
+    try {
+      for (const reduced of [0, 1]) {
+        await setting(reduced);
+        await waitFor(
+          () =>
+            driver.executeScript(
+              "return matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0",
+            ),
+          (value) => value === reduced,
+          "The page follows the motion setting of the system",
+        );
+        // Each change of the page fits it again before it is shown: no frame may show another
+        // layout, from the first one on.
+        layouts[reduced] = await extension(
+          "const done=arguments[arguments.length-1]; (async()=>{const shell=document.querySelector('.shell'); const frame=()=>new Promise(r=>requestAnimationFrame(r)); for(let i=0;i<5;i++)await frame(); const seen=new Set(); for(let change=0;change<8;change++){shell.toggleAttribute('data-motion-review'); for(let i=0;i<4;i++){await frame();seen.add('level '+(shell.dataset.fit??'0')+', '+shell.offsetHeight+' px');}} return [...seen];})().then(done,e=>done(String(e)));",
+        );
+        assert.equal(layouts[reduced].length, 1, `The page moves: ${JSON.stringify(layouts)}`);
+      }
+    } finally {
+      await setting(null);
+    }
+    assert.deepEqual(layouts[1], layouts[0]);
+    // A page which fits without being tightened would settle whatever its style sheet says.
+    assert.doesNotMatch(layouts[0][0], /^level 0,/, "This page did not have to be fitted");
+    record("The popup keeps one height whether or not the system asks for less motion", layouts);
   }
 
   async function capture(name) {
@@ -400,6 +439,7 @@ export async function firefoxWebAuthCheck({
   const lateWindows = await windows();
   const held = await start("hold");
   assert.equal((await snapshot()).webLoginPending, true);
+  await verifyReducedMotion();
   const attemptsBeforeConcurrent = fixture.attempts.length;
   const concurrent = await send({ type: "web_login", disconnectFirst: false });
   assert.equal(concurrent.ok, false);

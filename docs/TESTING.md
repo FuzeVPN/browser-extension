@@ -162,8 +162,8 @@ The wrapper runs all four modes in order, clearing inherited `FIREFOX_*_ONLY` an
 report success, an unchanged distribution and at least the following number of
 distinct named checks, all passing.
 
-- `web-auth-only` requires 18 checks, including sign-in, PKCE callbacks and a click
-  on Sign out in Settings. Verify that restarting the event page leaves protection
+- `web-auth-only` requires 19 checks, including sign-in, PKCE callbacks, the height of
+  the popup when the system asks for less motion and a click on Sign out in Settings. Verify that restarting the event page leaves protection
   off without creating another session. Chromium exercises this in `logout-contracts`.
 - `consent-only` requires 12 checks for native diagnostic permission and consent.
 - `proxy-conflict-only` requires 10 checks for competing browser settings.
@@ -530,7 +530,12 @@ Replay these Chromium suites after changing the popup or assistance page.
 - `popup-regressions` samples the signed-in popup frame by frame. The sign-in
   view must never flash. Location and device lists are built when their dialogs open.
 - `popup-audit-fixes` checks keyboard focus, slow and missing replies, and DOM
-  writes. Unchanged state must leave the page alone, including open dialogs.
+  writes. Unchanged state must leave the page alone, including open dialogs. It also
+  asks for less motion, as a system without animations does, and requires the same settled
+  layout as usual. `web-auth-only` checks this in Firefox at every frame, on the page which
+  waits for the sign-in. Playwright asks
+  for animations unless told otherwise, and Firefox follows the system: a run on a machine
+  with animations does not cover the other case by itself.
 - `web-login-ui` checks layout, recovery after timeouts and the warning before
   disconnecting. `web-auth-integration` cancels a real sign-in window from the
   popup and starts a second attempt. On Firefox, closing the native window tests
@@ -592,8 +597,8 @@ to be tried by hand, once, in a virtual machine. The native Firefox suite checks
 `Date` header of a refusal is readable there too.
 
 The same suite stops the worker over a live connection, lets
-an ordinary page send a request every ten milliseconds for a second and a half, and
-requires that none fails. Firefox attests in the same way; its native suite stops the
+an ordinary page send a request every ten milliseconds for a second and a half, longer on
+a machine too slow to send more than fifty in that time, and requires that none fails. Firefox attests in the same way; its native suite stops the
 event page under an open page which keeps sending requests, and requires that every one
 passes. Both platforms also start the worker with a request which meets a proxy challenge
 (`proxy-auth` on Chromium), and require that it is answered. The synthetic proxy does not

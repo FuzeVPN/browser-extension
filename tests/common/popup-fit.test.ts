@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { readFileSync } from "node:fs";
 import {
   FIT_LEVELS,
   POPUP_MAX_HEIGHT,
@@ -296,5 +297,35 @@ describe("the changes of the page which ask for a new fitting", () => {
         now(""),
       ),
     ).toBe(true);
+  });
+});
+
+describe("the style sheet which the page is fitted with", () => {
+  const css = readFileSync(
+    new URL("../../src/ui/popup/popup.css", import.meta.url),
+    "utf8",
+  ).replace(/\/\*[\s\S]*?\*\//g, "");
+  /** Properties which change what is painted, never the height that the fitting measures. */
+  const PAINTED = ["background", "border-color", "color", "opacity", "transform"];
+
+  it("OK MVT1 lets no transition delay a change of size", () => {
+    const transitions = [...css.matchAll(/transition:\s*([^;]+);/g)].map((match) => match[1]!);
+    const animated = transitions
+      .filter((value) => !/^none\b/.test(value))
+      .flatMap((value) => value.split(",").map((part) => part.trim().split(/\s+/)[0]!));
+
+    expect(animated.length).toBeGreaterThan(0);
+    expect(animated.filter((property) => !PAINTED.includes(property))).toEqual([]);
+    // Alone, a duration or a delay gives a transition to every property of what it applies
+    // to. The others are refused as well, so that every transition is read above.
+    expect(css).not.toMatch(/transition-(?:duration|delay|property|behavior)\s*:/);
+  });
+
+  it("OK MVT1 has no transition at all when the system asks for less motion", () => {
+    const reduced = css.match(/@media \(prefers-reduced-motion: reduce\) \{([^}]*)\}/g);
+
+    expect(reduced).toHaveLength(1);
+    expect(reduced![0]).toMatch(/\*,\s*\*::before,\s*\*::after\s*\{/);
+    expect(reduced![0]).toMatch(/transition:\s*none !important;/);
   });
 });

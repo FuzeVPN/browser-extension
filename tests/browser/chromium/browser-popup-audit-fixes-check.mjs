@@ -717,6 +717,123 @@ async function reviewAdBlocker() {
   await page.close();
 }
 /**
+ * A system can ask for less motion. The page is fitted to its window by measuring it right
+ * after its layout changed: a transition, however short, gives the height it had before, and
+ * the page is fitted again at every frame. It then never settles, and a click misses.
+ */
+async function reviewReducedMotion() {
+  const page = await open();
+  const signedIn = {
+    profile: connected.profile,
+    subscription: connected.subscription,
+    status: "connected",
+    protected: true,
+    protectionRequested: true,
+    activeLocationId: "fr",
+    trafficBlocked: false,
+    blockingScope: "none",
+    webLoginPending: false,
+    logoutOutcome: null,
+    error: null,
+  };
+  const failed = { ...signedIn, status: "error", protected: false, activeLocationId: null };
+  const signedOut = {
+    ...signedIn,
+    profile: null,
+    subscription: null,
+    status: "logged_out",
+    protected: false,
+    protectionRequested: false,
+    activeLocationId: null,
+  };
+  const outcome = { apiSession: "confirmed", proxySessions: "confirmed" };
+  const states = {
+    connected: signedIn,
+    disconnected: {
+      ...signedIn,
+      status: "disconnected",
+      protected: false,
+      protectionRequested: false,
+      activeLocationId: null,
+    },
+    "connected with an error": { ...signedIn, error: "network_error" },
+    "traffic blocked": {
+      ...failed,
+      trafficBlocked: true,
+      blockingScope: "global",
+      error: "network_error",
+    },
+    "proxy conflict": {
+      ...failed,
+      blockingScope: "unverified",
+      error: "proxy_controlled_by_extension",
+    },
+    "signed out": signedOut,
+    "after a logout": { ...signedOut, logoutOutcome: outcome },
+    "after an unconfirmed logout": {
+      ...signedOut,
+      logoutOutcome: { ...outcome, apiSession: "unconfirmed" },
+    },
+    "waiting for the sign-in": { ...signedOut, webLoginPending: true },
+  };
+  /** Each layout which the page takes over a few frames, once it had the time to settle. */
+  const layouts = async (state, locale) => {
+    await page.evaluate((patch) => window.fixture.publish(patch), {
+      ...states[state],
+      languagePreference: locale,
+      effectiveLanguage: locale,
+    });
+    await page.waitForFunction((locale) => document.documentElement.lang === locale, locale);
+    await rendered(page);
+    return page.evaluate(async () => {
+      const shell = document.querySelector(".shell");
+      const seen = new Set();
+      for (let frame = 0; frame < 5; frame++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.add(`level ${shell.dataset.fit ?? "0"}, ${String(shell.offsetHeight)} px`);
+      }
+      return [...seen];
+    });
+  };
+  const motion = async (reducedMotion) => {
+    await page.emulateMedia({ reducedMotion });
+    assert.equal(
+      await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches),
+      reducedMotion === "reduce",
+    );
+  };
+  const unsettled = [];
+  const usual = new Map();
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    await motion(reducedMotion);
+    for (const state of Object.keys(states))
+      for (const locale of ["fr", "en", "de"]) {
+        const seen = await layouts(state, locale);
+        const name = `${state}, ${locale}, ${reducedMotion}`;
+        if (seen.length !== 1) unsettled.push(`${name}: ${seen.join(" then ")}`);
+        if (reducedMotion === "no-preference") usual.set(`${state} ${locale}`, seen);
+        else assert.deepEqual(seen, usual.get(`${state} ${locale}`), `Another layout: ${name}`);
+      }
+    assert.deepEqual(unsettled, [], "The page never settles");
+  }
+  for (const state of ["connected", "traffic blocked"])
+    for (const locale of SUPPORTED_LANGUAGES) {
+      const seen = await layouts(state, locale);
+      if (seen.length !== 1) unsettled.push(`${state}, ${locale}: ${seen.join(" then ")}`);
+    }
+  assert.deepEqual(unsettled, [], "The page never settles in some languages");
+  // A page which fits without being tightened would settle whatever its style sheet says.
+  assert(
+    [...usual.values()].some(([layout]) => !layout.startsWith("level 0,")),
+    "None of these pages had to be fitted",
+  );
+  report.checks.push({
+    passed: true,
+    name: "When the system asks for less motion, the popup settles on the same layout as usual in nine states and three languages, and settles in seventy languages when connected or blocked",
+  });
+  await page.close();
+}
+/**
  * Another extension holds the proxy of the browser. The recovery panel says what happens
  * and what to do, in place of its usual text and of the error banner, and explains on
  * request why this shows now.
@@ -3557,6 +3674,7 @@ try {
   await reviewProxyConflict();
   await reviewSlowStop();
   await reviewAdBlocker();
+  await reviewReducedMotion();
   await reviewPopupDesign();
   assert.deepEqual(report.pageErrors, []);
   report.completed = true;

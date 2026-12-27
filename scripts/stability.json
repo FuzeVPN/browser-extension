@@ -1928,5 +1928,16 @@
       "OK ATT4 a retry is shown as a connection in progress, without the last error",
       "OK ATT4 the next worker tells why the connection waits after two of them"
     ]
+  },
+  {
+    "baseline": "1.1.16",
+    "id": "MVT1",
+    "group": 12,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK MVT1 lets no transition delay a change of size",
+      "OK MVT1 has no transition at all when the system asks for less motion"
+    ]
   }
 ]

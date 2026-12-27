@@ -1814,7 +1814,12 @@ div.location-option {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /*
+     * No transition at all: with a duration, however short, every property has one. The
+     * page is fitted by measuring it right after its layout changed: it would still have
+     * its former height, and be fitted again at every frame without ever settling.
+     */
+    transition: none !important;
   }
 }
 
