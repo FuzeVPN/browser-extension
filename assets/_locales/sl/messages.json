@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Prekini povezavo"
   },
+  "disconnectSlow": {
+    "message": "Brskalnik se odziva počasi. Prekinjanje povezave še poteka. Če se nič ne spremeni, znova zaženite brskalnik."
+  },
   "subscription": {
     "message": "Naročnina"
   },
@@ -312,7 +315,7 @@
     "message": "Povezavo brskalnika že upravlja druga razširitev"
   },
   "proxyConflictHelp": {
-    "message": "Vaš brskalnik dovoli upravljanje svoje povezave samo eni razširitvi, trenutno pa jo uporablja druga. Izklopite ali odstranite to razširitev VPN ali proxy med razširitvami brskalnika in nato izberite „$1“: FuzeVPN bo takoj nadaljeval vašo zaščito."
+    "message": "Vaš brskalnik dovoli upravljanje svoje povezave samo eni razširitvi, trenutno pa jo uporablja druga. Izklopite ali odstranite to razširitev VPN ali proxy med razširitvami brskalnika: FuzeVPN bo samodejno znova vzpostavil vašo zaščito. Če želite obdržati drugo razširitev, izberite „$1“."
   },
   "proxyConflictWhy": {
     "message": "Zakaj to vidim zdaj?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Te nastavitve ni bilo mogoče prebrati ali spremeniti. Znova odprite nastavitve in poskusite znova."
+  },
+  "adBlockerLevel": {
+    "message": "Raven blokiranja"
+  },
+  "adBlockerLight": {
+    "message": "Blaga"
+  },
+  "adBlockerMedium": {
+    "message": "Uravnotežena"
+  },
+  "adBlockerHard": {
+    "message": "Stroga"
+  },
+  "adBlockerRecommended": {
+    "message": "Priporočeno"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokira najpogostejše oglase in sledilnike ter ne moti delovanja spletnih mest."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokira več. V redkih primerih lahko kakšna funkcija spletnega mesta preneha delovati."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokira čim več. Nekatera spletna mesta morda ne bodo delovala pravilno: težave s prijavo v račun in videoposnetki, pogostejša preverjanja CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "Spletno mesto ne deluje več? Vrnite se na raven „Blaga“, nato znova naložite stran."
+  },
+  "adBlockerAccountWide": {
+    "message": "Ta izbira velja za vse naprave v vašem računu."
   },
   "killSwitch": {
     "message": "Varnostno stikalo"
@@ -522,7 +555,7 @@
     "message": "Uveljavljanje izjem…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Sprememba je bila prekinjena. Začasna zaščita ostaja v veljavi."
+    "message": "Sprememba je bila prekinjena. Poskusite znova."
   },
   "siteExclusionsSaveError": {
     "message": "Spremembe ni bilo mogoče dokončati. Preverite nastavitve in poskusite znova."

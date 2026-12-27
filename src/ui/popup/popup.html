@@ -359,6 +359,22 @@
               <p id="adBlockingHelp" class="settings-help muted" data-i18n="adBlockerHelp"></p>
               <p id="adBlockingNote" class="settings-help settings-note hidden" role="status"></p>
             </div>
+            <div id="adBlockingLevelRow" class="settings-row settings-row-action hidden">
+              <div class="settings-action">
+                <button
+                  id="adBlockingLevelButton"
+                  class="settings-action-control"
+                  type="button"
+                  aria-haspopup="dialog"
+                >
+                  <span class="setting-name" data-i18n="adBlockerLevel"></span>
+                  <span id="adBlockingLevelValue" class="setting-value"></span>
+                </button>
+                <svg class="action-chevron" aria-hidden="true" viewBox="0 0 16 16" fill="none">
+                  <path d="m6 4 4 4-4 4" />
+                </svg>
+              </div>
+            </div>
             <div class="settings-row">
               <label class="setting-label" for="killSwitchEnabled">
                 <span data-i18n="killSwitch"></span>
@@ -787,6 +803,101 @@
       </div>
       <p id="devicesError" class="error-banner hidden" role="alert"></p>
       <div id="deviceList" class="device-list" aria-live="polite"></div>
+    </dialog>
+
+    <dialog
+      id="adBlockingLevelDialog"
+      class="location-dialog"
+      aria-labelledby="adBlockingLevelTitle"
+    >
+      <div class="dialog-head">
+        <div class="dialog-title">
+          <span class="dialog-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5Z" />
+            </svg>
+          </span>
+          <h2 id="adBlockingLevelTitle" data-i18n="adBlockerLevel"></h2>
+        </div>
+        <button
+          id="closeAdBlockingLevelButton"
+          class="icon-button"
+          type="button"
+          data-i18n-aria-label="close"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+      <p id="adBlockingLevelNote" class="level-note hidden" role="status"></p>
+      <div
+        id="adBlockingLevelOptions"
+        class="level-options"
+        role="radiogroup"
+        aria-labelledby="adBlockingLevelTitle"
+      >
+        <label class="level-option">
+          <input
+            id="adBlockingLightOption"
+            type="radio"
+            name="adBlockingLevel"
+            value="light"
+            disabled
+            aria-labelledby="adBlockingLightName adBlockingLightBadge"
+            aria-describedby="adBlockingLightHelp"
+          />
+          <span class="level-text">
+            <span class="level-title">
+              <span id="adBlockingLightName" data-i18n="adBlockerLight"></span>
+              <span
+                id="adBlockingLightBadge"
+                class="level-badge"
+                data-i18n="adBlockerRecommended"
+              ></span>
+            </span>
+            <span id="adBlockingLightHelp" class="level-help" data-i18n="adBlockerLightHelp"></span>
+          </span>
+        </label>
+        <label class="level-option">
+          <input
+            id="adBlockingMediumOption"
+            type="radio"
+            name="adBlockingLevel"
+            value="medium"
+            disabled
+            aria-labelledby="adBlockingMediumName"
+            aria-describedby="adBlockingMediumHelp"
+          />
+          <span class="level-text">
+            <span class="level-title">
+              <span id="adBlockingMediumName" data-i18n="adBlockerMedium"></span>
+            </span>
+            <span
+              id="adBlockingMediumHelp"
+              class="level-help"
+              data-i18n="adBlockerMediumHelp"
+            ></span>
+          </span>
+        </label>
+        <label class="level-option">
+          <input
+            id="adBlockingHardOption"
+            type="radio"
+            name="adBlockingLevel"
+            value="hard"
+            disabled
+            aria-labelledby="adBlockingHardName"
+            aria-describedby="adBlockingHardHelp"
+          />
+          <span class="level-text">
+            <span class="level-title">
+              <span id="adBlockingHardName" data-i18n="adBlockerHard"></span>
+            </span>
+            <span id="adBlockingHardHelp" class="level-help" data-i18n="adBlockerHardHelp"></span>
+          </span>
+        </label>
+      </div>
+      <p class="level-foot" data-i18n="adBlockerLevelTip"></p>
+      <p class="level-foot" data-i18n="adBlockerAccountWide"></p>
     </dialog>
 
     <dialog

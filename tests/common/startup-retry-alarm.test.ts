@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { ApiError } from "../../src/core/api/client";
 import type { Location } from "../../src/core/api/types";
 import { AppController } from "../../src/core/background/state-machine";
 import { ALARM_EXPIRY, ALARM_RECONNECT } from "../../src/core/shared/config";
-import { DEFAULT_SECURITY_STATE, type SecurityState } from "../../src/core/shared/security";
+import {
+  DEFAULT_SECURITY_STATE,
+  MAX_LIMITED_RETRIES,
+  type SecurityState,
+} from "../../src/core/shared/security";
 import { authenticatedState, createHarness, LOCATIONS, NOW, proxySession } from "./helpers";
 
 type Harness = ReturnType<typeof createHarness>;
@@ -163,13 +168,90 @@ describe("an automatic reconnection which finds an empty catalogue", () => {
     expect(h.alarms.reconnectAt).toBeNull();
   });
 
-  it("still waits for the user when the location which was chosen is gone", async () => {
+  it("OK ATT3 comes back by itself to a location which its maintenance took off the list", async () => {
     const h = await connectedOnce(false);
     h.api.locations = LOCATIONS.slice(1);
     await h.controller.handleAlarm(ALARM_EXPIRY);
     expect(h.controller.getSnapshot()).toMatchObject({
+      protected: false,
+      trafficBlocked: true,
+      error: "proxy_unavailable",
+    });
+    expect(h.securityStorage.state).toMatchObject({ retrySuspended: false });
+    h.api.locations = LOCATIONS;
+    await deliverReconnection(h);
+  });
+
+  it("OK ATT3 waits for the user when the location which was chosen stays off the list", async () => {
+    const h = await connectedOnce(false);
+    h.api.locations = LOCATIONS.slice(1);
+    await h.controller.handleAlarm(ALARM_EXPIRY);
+    let attempts = 1;
+    for (; h.alarms.reconnectAt !== null && attempts < 20; attempts += 1) {
+      h.setNow(h.alarms.reconnectAt);
+      await h.controller.handleAlarm(ALARM_RECONNECT);
+      await h.controller.startupConnectionSettled();
+    }
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protected: false,
       trafficBlocked: true,
       error: "invalid_location",
+    });
+    expect(h.alarms.reconnectAt).toBeNull();
+    expect(attempts).toBe(MAX_LIMITED_RETRIES + 1);
+  });
+
+  it("OK ATT3 comes back to a server which closed just as the connection was asked for", async () => {
+    const h = await connectedOnce(false);
+    // The service refuses for certain: nothing is left in doubt.
+    vi.spyOn(h.api, "createProxySession").mockRejectedValueOnce(
+      new ApiError("proxy_unavailable", 503),
+    );
+    await h.controller.handleAlarm(ALARM_EXPIRY);
+    expect(h.securityStorage.state?.proxyCreationUncertain).toBe(false);
+    h.api.locations = LOCATIONS.slice(1);
+    h.setNow(h.alarms.reconnectAt!);
+    await h.controller.handleAlarm(ALARM_RECONNECT);
+    await h.controller.startupConnectionSettled();
+    expect(h.controller.getSnapshot()).toMatchObject({ error: "proxy_unavailable" });
+    h.api.locations = LOCATIONS;
+    await deliverReconnection(h);
+  });
+
+  it("OK ATT3 a click during the maintenance never ends the retry which waits", async () => {
+    const h = await connectedOnce(false);
+    h.api.locations = LOCATIONS.slice(1);
+    await h.controller.handleAlarm(ALARM_EXPIRY);
+    const due = h.alarms.reconnectAt;
+    expect(due).not.toBeNull();
+    // As often as an impatient user may click.
+    for (let click = 1; click <= 2 * MAX_LIMITED_RETRIES; click += 1) {
+      h.setNow(due! - 25_000 + click * 1_000);
+      expect(await h.controller.retryConnection()).toMatchObject({
+        ok: false,
+        commandError: "proxy_unavailable",
+      });
+      expect(h.alarms.reconnectAt).toBe(due);
+    }
+    // Nor do these clicks use up the attempts which are made without them.
+    h.setNow(due!);
+    await h.controller.handleAlarm(ALARM_RECONNECT);
+    await h.controller.startupConnectionSettled();
+    expect(h.controller.getSnapshot()).toMatchObject({ error: "proxy_unavailable" });
+    h.api.locations = LOCATIONS;
+    await deliverReconnection(h);
+  });
+
+  it("tells a user at once that the location is gone when nothing waits for it", async () => {
+    const h = createHarness({
+      persisted: authenticatedState({ autoConnect: false }),
+      security: { ...DEFAULT_SECURITY_STATE, selectedLocationId: "frankfurt-01" },
+    });
+    h.api.locations = LOCATIONS.slice(1);
+    await h.controller.initialize();
+    expect(await h.controller.connect("frankfurt-01")).toMatchObject({
+      ok: false,
+      commandError: "invalid_location",
     });
     expect(h.alarms.reconnectAt).toBeNull();
   });

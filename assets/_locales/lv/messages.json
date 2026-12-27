@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Atvienot"
   },
+  "disconnectSlow": {
+    "message": "Pārlūks reaģē lēni. Atvienošana joprojām notiek. Ja nekas nemainās, restartējiet pārlūku."
+  },
   "subscription": {
     "message": "Abonements"
   },
@@ -312,7 +315,7 @@
     "message": "Pārlūka savienojumu jau pārvalda cits paplašinājums"
   },
   "proxyConflictHelp": {
-    "message": "Jūsu pārlūks ļauj savienojumu pārvaldīt tikai vienam paplašinājumam, un pašlaik to izmanto cits. Izslēdziet vai noņemiet šo VPN vai starpniekservera paplašinājumu pārlūka paplašinājumu sarakstā un pēc tam izvēlieties „$1”: FuzeVPN uzreiz atsāks jūsu aizsardzību."
+    "message": "Jūsu pārlūks ļauj savienojumu pārvaldīt tikai vienam paplašinājumam, un pašlaik to izmanto cits. Izslēdziet vai noņemiet šo VPN vai starpniekservera paplašinājumu pārlūka paplašinājumu sarakstā: FuzeVPN automātiski atsāks jūsu aizsardzību. Lai paturētu otru paplašinājumu, izvēlieties „$1”."
   },
   "proxyConflictWhy": {
     "message": "Kāpēc es to redzu tagad?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Šo iestatījumu neizdevās nolasīt vai mainīt. Atveriet iestatījumus vēlreiz, lai mēģinātu vēlreiz."
+  },
+  "adBlockerLevel": {
+    "message": "Bloķēšanas līmenis"
+  },
+  "adBlockerLight": {
+    "message": "Viegls"
+  },
+  "adBlockerMedium": {
+    "message": "Līdzsvarots"
+  },
+  "adBlockerHard": {
+    "message": "Stingrs"
+  },
+  "adBlockerRecommended": {
+    "message": "Ieteicams"
+  },
+  "adBlockerLightHelp": {
+    "message": "Bloķē visizplatītākās reklāmas un izsekotājus, netraucējot vietņu darbību."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Bloķē vairāk. Retos gadījumos kāda vietnes funkcija var pārstāt darboties."
+  },
+  "adBlockerHardHelp": {
+    "message": "Bloķē pēc iespējas vairāk. Dažas vietnes var nedarboties pareizi: grūtības pierakstīties kontā, problēmas ar video, biežākas CAPTCHA pārbaudes."
+  },
+  "adBlockerLevelTip": {
+    "message": "Vietne vairs nedarbojas? Atgriezieties pie līmeņa „Viegls” un atkārtoti ielādējiet lapu."
+  },
+  "adBlockerAccountWide": {
+    "message": "Šī izvēle attiecas uz visām jūsu konta ierīcēm."
   },
   "killSwitch": {
     "message": "Avārijas slēdzis"
@@ -522,7 +555,7 @@
     "message": "Notiek izņēmumu piemērošana…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Izmaiņas tika pārtrauktas. Pagaidu aizsardzība paliek spēkā."
+    "message": "Izmaiņas tika pārtrauktas. Mēģiniet vēlreiz."
   },
   "siteExclusionsSaveError": {
     "message": "Neizdevās pabeigt izmaiņas. Pārbaudiet iestatījumus un mēģiniet vēlreiz."

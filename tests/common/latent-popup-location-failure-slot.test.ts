@@ -137,6 +137,7 @@ const functionNames = new Set([
   "abandonedNotice",
   "errorMessage",
   "canDisconnect",
+  "requestStop",
   "request",
   "render",
   "isBusy",

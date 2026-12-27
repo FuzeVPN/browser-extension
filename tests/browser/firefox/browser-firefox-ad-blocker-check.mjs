@@ -29,8 +29,19 @@ export async function firefoxAdBlockerCheck({
       return { language: document.documentElement.lang, row: shown(row), checked: control.checked, disabled: control.disabled,
         busy: control.getAttribute('aria-busy'), note: shown(at('adBlockingNote')) ? at('adBlockingNote').textContent : null,
         label: row.querySelector('.setting-label span').textContent, help: at('adBlockingHelp').textContent,
-        aboveKillSwitch: row.nextElementSibling?.contains(at('killSwitchEnabled')) === true,
+        aboveKillSwitch: row.nextElementSibling === at('adBlockingLevelRow') &&
+          at('adBlockingLevelRow').nextElementSibling?.contains(at('killSwitchEnabled')) === true,
         banner: shown(at('errorBanner')), wide: document.documentElement.scrollWidth > innerWidth };`,
+    );
+  const levels = () =>
+    driver.executeScript(
+      `const at=(id)=>document.getElementById(id); const shown=(node)=>Boolean(node.getClientRects().length);
+      const dialog=at('adBlockingLevelDialog');
+      return { row: shown(at('adBlockingLevelRow')), value: at('adBlockingLevelValue').textContent, open: dialog.open,
+        chosen: document.querySelector('input[name=adBlockingLevel]:checked')?.value ?? null,
+        note: shown(at('adBlockingLevelNote')) ? at('adBlockingLevelNote').textContent : null,
+        focus: document.activeElement?.id ?? null, wide: dialog.scrollWidth > dialog.clientWidth,
+        texts: dialog.textContent };`,
     );
   const settled = (matches, label) =>
     waitFor(view, (value) => value.busy === "false" && matches(value), label);
@@ -41,7 +52,7 @@ export async function firefoxAdBlockerCheck({
   await waitFor(view, (value) => value.language === "fr", "French popup");
   const before = await snapshot();
   assert(before.profile, "The ad blocker check needs a signed-in account");
-  Object.assign(service, { enabled: false, available: true, mode: "normal" });
+  Object.assign(service, { enabled: false, level: "light", available: true, mode: "normal" });
 
   let from = requests.length;
   await click("#settingsButton");
@@ -55,22 +66,51 @@ export async function firefoxAdBlockerCheck({
     { checked: shown.checked, note: shown.note, wide: shown.wide },
     { checked: false, note: null, wide: false },
   );
+  assert.equal((await levels()).row, false);
   record("Firefox: the ad blocker is read from the account when the settings open");
 
   from = requests.length;
   await click("#adBlockingEnabled");
   shown = await settled((value) => value.checked, "Choice recorded");
-  assert.deepEqual(sent(from), ['{"ad_blocking":true}']);
+  assert.deepEqual(sent(from), ["GET", '{"ad_blocking":true,"level":"light"}']);
   assert.equal(requests.at(-1).authorized, true);
   assert.equal(service.enabled, true);
   assert.equal(shown.note, null);
   let state = await snapshot();
-  assert.deepEqual(state.adBlocking, { enabled: true, available: true });
+  assert.deepEqual(state.adBlocking, { enabled: true, level: "light", available: true });
   // The connection is left as it was.
   assert.equal(state.protected, before.protected);
   assert.equal(state.status, before.status);
   assert.equal(state.error, before.error);
   record("Firefox: a click records the ad blocker choice and leaves the connection as it was");
+
+  // The levels: a row which comes with the blocker, and a dialog which records a click.
+  let offered = await levels();
+  assert.equal(offered.row, true);
+  assert.equal(offered.value, french.adBlockerLight.message);
+  await click("#adBlockingLevelButton");
+  offered = await waitFor(levels, (value) => value.open, "Levels opened");
+  assert.deepEqual(
+    { chosen: offered.chosen, focus: offered.focus, note: offered.note, wide: offered.wide },
+    { chosen: "light", focus: "adBlockingLightOption", note: null, wide: false },
+  );
+  for (const key of ["adBlockerLightHelp", "adBlockerMediumHelp", "adBlockerHardHelp"])
+    assert.ok(offered.texts.includes(french[key].message), key);
+  from = requests.length;
+  await click("#adBlockingHardOption");
+  await waitFor(
+    snapshot,
+    (value) => value.adBlocking.level === "hard",
+    "Level recorded by the service",
+  );
+  assert.deepEqual(sent(from), ["GET", '{"ad_blocking":true,"level":"hard"}']);
+  offered = await levels();
+  assert.deepEqual({ chosen: offered.chosen, open: offered.open }, { chosen: "hard", open: true });
+  await click("#closeAdBlockingLevelButton");
+  offered = await waitFor(levels, (value) => !value.open && value.row, "Settings shown again");
+  assert.equal(offered.value, french.adBlockerHard.message);
+  assert.equal(offered.focus, "adBlockingLevelButton");
+  record("Firefox: a level of the ad blocker is chosen in its dialog and recorded at once");
 
   // The service has turned the blocker off for everyone.
   await click("#closeSettingsButton");
@@ -89,7 +129,7 @@ export async function firefoxAdBlockerCheck({
     (value) => value.note === french.adBlockerFailed.message,
     "Refused change said",
   );
-  assert.deepEqual(sent(from), ['{"ad_blocking":false}']);
+  assert.deepEqual(sent(from), ["GET", '{"ad_blocking":false,"level":"hard"}']);
   assert.equal(shown.checked, true);
   assert.equal(shown.banner, false);
   assert.equal(service.enabled, true);
@@ -101,6 +141,8 @@ export async function firefoxAdBlockerCheck({
   shown = await settled((value) => !value.checked, "Choice recorded again");
   assert.equal(shown.note, null);
   assert.equal(service.enabled, false);
+  // The switch leaves the level as it was.
+  assert.equal(service.level, "hard");
   await click("#closeSettingsButton");
   record(
     "Firefox: a blocker turned off by the service and a refused change are said beside the setting, without an error of the connection",

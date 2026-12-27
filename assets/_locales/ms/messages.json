@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Putuskan sambungan"
   },
+  "disconnectSlow": {
+    "message": "Pelayar lambat bertindak balas. Pemutusan sambungan masih berjalan. Jika tiada perubahan, mulakan semula pelayar."
+  },
   "subscription": {
     "message": "Langganan"
   },
@@ -312,7 +315,7 @@
     "message": "Sambungan pelayar lain sudah mengurus kesambungan pelayar ini"
   },
   "proxyConflictHelp": {
-    "message": "Pelayar anda hanya membenarkan satu sambungan pelayar mengurus kesambungannya, dan sambungan pelayar lain sedang menggunakannya sekarang. Matikan atau alih keluar sambungan pelayar VPN atau proksi itu daripada senarai sambungan pelayar, kemudian pilih “$1”: FuzeVPN akan segera meneruskan perlindungan anda."
+    "message": "Pelayar anda hanya membenarkan satu sambungan pelayar mengurus kesambungannya, dan sambungan pelayar lain sedang menggunakannya sekarang. Matikan atau alih keluar sambungan pelayar VPN atau proksi itu daripada senarai sambungan pelayar: FuzeVPN akan memulihkan perlindungan anda secara automatik. Untuk mengekalkan sambungan pelayar yang lain itu, pilih “$1”."
   },
   "proxyConflictWhy": {
     "message": "Mengapa saya melihat ini sekarang?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Tetapan ini tidak dapat dibaca atau diubah. Buka semula tetapan untuk mencuba lagi."
+  },
+  "adBlockerLevel": {
+    "message": "Tahap sekatan"
+  },
+  "adBlockerLight": {
+    "message": "Ringan"
+  },
+  "adBlockerMedium": {
+    "message": "Seimbang"
+  },
+  "adBlockerHard": {
+    "message": "Ketat"
+  },
+  "adBlockerRecommended": {
+    "message": "Disyorkan"
+  },
+  "adBlockerLightHelp": {
+    "message": "Menyekat iklan dan penjejak yang paling lazim tanpa mengganggu tapak."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Menyekat lebih banyak. Walaupun jarang berlaku, salah satu ciri tapak mungkin berhenti berfungsi."
+  },
+  "adBlockerHardHelp": {
+    "message": "Menyekat sebanyak mungkin. Sesetengah tapak mungkin tidak berfungsi dengan baik: log masuk ke akaun anda di tapak itu, video, CAPTCHA yang lebih kerap muncul."
+  },
+  "adBlockerLevelTip": {
+    "message": "Ada tapak yang tidak lagi berfungsi? Tukar semula kepada “Ringan”, kemudian muat semula halaman."
+  },
+  "adBlockerAccountWide": {
+    "message": "Pilihan ini berkuat kuasa untuk semua peranti dalam akaun anda."
   },
   "killSwitch": {
     "message": "Suis pemutus sambungan"
@@ -522,7 +555,7 @@
     "message": "Menggunakan pengecualian…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Perubahan terganggu. Penyekatan sementara kekal aktif."
+    "message": "Perubahan terganggu. Cuba lagi."
   },
   "siteExclusionsSaveError": {
     "message": "Tidak dapat menyelesaikan perubahan. Semak tetapan anda dan cuba lagi."

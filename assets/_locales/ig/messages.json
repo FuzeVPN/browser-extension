@@ -6,7 +6,7 @@
     "message": "Chekwaa nzuzo gị ma mee ka nchekwa gị sie ike site n'ịpị otu ugboro."
   },
   "siteExclusionsReloadRequired": {
-    "message": "Bugoghachi FuzeVPN site na njikwa ndọtị nke ihe nchọgharị iji mezue mmelite ahụ ma jiri saịtị ewepụrụ."
+    "message": "Bugoghachi FuzeVPN site na njikwa ndọtị nke ihe nchọgharị iji mezue mmelite ahụ ma jiri ndepụta saịtị n'èzí VPN."
   },
   "extensionCommunicationError": {
     "message": "Ndọtị ahụ anaghị aza. Mechie windo a, wee bugoghachi FuzeVPN site na njikwa ndọtị nke ihe nchọgharị."
@@ -103,6 +103,9 @@
   },
   "disconnect": {
     "message": "Kwụsị njikọ"
+  },
+  "disconnectSlow": {
+    "message": "Ihe nchọgharị na-egbu oge ịza. A ka na-akwụsị njikọ. Ọ bụrụ na ọ dịghị ihe gbanwere, mechie ihe nchọgharị wee mepee ya ọzọ."
   },
   "subscription": {
     "message": "Ndenye aha"
@@ -312,7 +315,7 @@
     "message": "Ndọtị ọzọ na-ejikwa njikọ ihe nchọgharị ugbu a"
   },
   "proxyConflictHelp": {
-    "message": "Ihe nchọgharị gị na-ekwe ka naanị otu ndọtị jikwaa njikọ ya, ma ndọtị ọzọ na-eji ya ugbu a. Gbanyụọ ma ọ bụ wepụ ndọtị VPN ma ọ bụ proxy ahụ na ndọtị nke ihe nchọgharị, wee họrọ “$1”: FuzeVPN ga-amaliteghachi nchekwa gị ozugbo."
+    "message": "Ihe nchọgharị gị na-ekwe ka naanị otu ndọtị jikwaa njikọ ya, ma ndọtị ọzọ na-eji ya ugbu a. Gbanyụọ ma ọ bụ wepụ ndọtị VPN ma ọ bụ proxy ahụ na ndọtị nke ihe nchọgharị: FuzeVPN ga-amaliteghachi nchekwa gị n'onwe ya. Iji debe ndọtị nke ọzọ ahụ, họrọ “$1”."
   },
   "proxyConflictWhy": {
     "message": "Gịnị mere m ji na-ahụ nke a ugbu a?"
@@ -335,11 +338,41 @@
   "adBlockerFailed": {
     "message": "Enweghị ike ịgụ ma ọ bụ gbanwee ntọala a. Mepee ntọala ọzọ ka ị nwaa ọzọ."
   },
+  "adBlockerLevel": {
+    "message": "Ọkwa mgbochi"
+  },
+  "adBlockerLight": {
+    "message": "Dị nro"
+  },
+  "adBlockerMedium": {
+    "message": "Dị n'etiti"
+  },
+  "adBlockerHard": {
+    "message": "Siri ike"
+  },
+  "adBlockerRecommended": {
+    "message": "Atụrụ aro"
+  },
+  "adBlockerLightHelp": {
+    "message": "Ọ na-egbochi mgbasa ozi na nsochi ndị a kacha ahụ, na-enyeghị saịtị nsogbu."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Ọ na-egbochikwu ihe. Ọ naghị emekarị, mana otu akụkụ saịtị nwere ike ịkwụsị ịrụ ọrụ."
+  },
+  "adBlockerHardHelp": {
+    "message": "Ọ na-egbochi ọtụtụ ihe o nwere ike igbochi. Ụfọdụ saịtị nwere ike ọ gaghị arụ ọrụ nke ọma: ịbanye na akaụntụ gị na saịtị ahụ, vidiyo, CAPTCHA na-apụtakwu ugboro ugboro."
+  },
+  "adBlockerLevelTip": {
+    "message": "Saịtị anaghịzi arụ ọrụ? Laghachi n'ọkwa “Dị nro”, bugoghachizie peeji ahụ."
+  },
+  "adBlockerAccountWide": {
+    "message": "Nhọrọ a na-emetụta ngwaọrụ niile dị na akaụntụ gị."
+  },
   "killSwitch": {
     "message": "Mgbanyụ mberede"
   },
   "killSwitchHelp": {
-    "message": "Na-egbochi arịrịọ weebụ ọhụrụ ma ọ bụrụ na njikọ VPN adaa. Saịtị ewepụrụ ka na-adị n'èzí VPN."
+    "message": "Na-egbochi arịrịọ weebụ ọhụrụ ma ọ bụrụ na njikọ VPN adaa. A ka na-enweta saịtị n'èzí VPN."
   },
   "webRtcProtection": {
     "message": "Nchekwa WebRTC"
@@ -363,7 +396,7 @@
     "message": "Mmachi WebRTC anaghị arụ ọrụ"
   },
   "localNetworkHelp": {
-    "message": "A na-egbochi adreesị IP mpaghara na aha mpaghara a na-ahụkarị n'oge nchekwa. Ngalaba ewepụrụ ka nwere ike inye ohere ịbanye na netwọk mpaghara. Ntọala IPv6 nke sistemụ agbanweghị."
+    "message": "A na-egbochi adreesị IP mpaghara na aha mpaghara a na-ahụkarị n'oge nchekwa. Ngalaba dị n'èzí VPN ka nwere ike inye ohere ịbanye na netwọk mpaghara. Ntọala IPv6 nke sistemụ agbanweghị."
   },
   "securityLimits": {
     "message": "Banyere nchekwa a"
@@ -456,13 +489,13 @@
     "message": "Enweghị ike imezu mgbanwe ahụ. E nwere ike ịchekwala ụfọdụ ntọala. Lelee nhọrọ e gosiri tupu ịnwa ọzọ."
   },
   "siteExclusions": {
-    "message": "Saịtị ewepụrụ"
+    "message": "Saịtị n'èzí VPN"
   },
   "siteExclusionsHelp": {
     "message": "Saịtị ndị a na-eji njikọ gị na-enweghị FuzeVPN, ọbụlagodi ma VPN daa."
   },
   "siteExclusionsEnabled": {
-    "message": "Gbanye mwepụ"
+    "message": "Gbanye ndepụta n'èzí VPN"
   },
   "siteExclusionInput": {
     "message": "Ngalaba ma ọ bụ URL"
@@ -480,7 +513,7 @@
     "message": "Tinye saịtị"
   },
   "siteExclusionsEmpty": {
-    "message": "Enweghị saịtị ewepụrụ. Tinye naanị saịtị ị chọrọ iji na-enweghị VPN."
+    "message": "Enweghị saịtị n'èzí VPN. Tinye naanị saịtị ị chọrọ iji na-enweghị VPN."
   },
   "siteExclusionsCount": {
     "message": "Saịtị $1 / $2"
@@ -495,34 +528,34 @@
     "message": "Wepụ $1"
   },
   "siteExclusionsDetails": {
-    "message": "Kedu ka mwepụ si arụ ọrụ?"
+    "message": "Kedu ka ndepụta n'èzí VPN si arụ ọrụ?"
   },
   "siteExclusionsResources": {
-    "message": "A ka na-echekwa akụrụngwa si na ngalaba ndị ọzọ. Iwepụ otu peeji anaghị ewepụ ihe ndị ọzọ dị na ya na-akpaghị aka."
+    "message": "A ka na-echekwa akụrụngwa si na ngalaba ndị ọzọ. Itinye otu peeji n'èzí VPN anaghị etinye ihe ndị ọzọ dị na ya n'èzí VPN na-akpaghị aka."
   },
   "siteExclusionsReload": {
     "message": "Bugoghachi saịtị ahụ mgbe mgbanwe gasịrị. Njikọ dị adị nwere ike idobe ụzọ ha gara aga."
   },
   "siteExclusionsWebRtc": {
-    "message": "Nchekwa WebRTC ka bụ ntọala n'ozuzu, gụnyere maka saịtị ewepụrụ."
+    "message": "Nchekwa WebRTC ka bụ ntọala n'ozuzu, gụnyere maka saịtị n'èzí VPN."
   },
   "siteExclusionsLocal": {
     "message": "Echekwara naanị n'ihe nchọgharị a, a na-edobekwa ya mgbe ị pụrụ na akaụntụ gị."
   },
   "siteExclusionsOn": {
-    "message": "Agbanyere mwepụ"
+    "message": "Agbanyere ndepụta n'èzí VPN"
   },
   "siteExclusionsOff": {
-    "message": "Agbanyụrụ mwepụ"
+    "message": "Agbanyụrụ ndepụta n'èzí VPN"
   },
   "siteExclusionsSummary": {
     "message": "Saịtị $1 n'èzí VPN"
   },
   "siteExclusionsPending": {
-    "message": "Na-etinye mwepụ…"
+    "message": "Na-etinye ndepụta n'èzí VPN…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Mgbanwe kwụsịrị. Nchekwa nwa oge ka dị."
+    "message": "Mgbanwe kwụsịrị. Nwaa ọzọ."
   },
   "siteExclusionsSaveError": {
     "message": "Enweghị ike imezu mgbanwe ahụ. Lelee ntọala gị ma nwaa ọzọ."
@@ -540,13 +573,13 @@
     "message": "Eruola oke saịtị 100. Wepụ otu saịtị iji tinye ọzọ."
   },
   "statusProtectedExceptions": {
-    "message": "VPN na-arụ ọrụ · mwepụ $1"
+    "message": "VPN na-arụ ọrụ · n'èzí VPN: $1"
   },
   "statusBlockedExceptions": {
-    "message": "Naanị saịtị ewepụrụ ka a na-enweta"
+    "message": "Naanị saịtị n'èzí VPN ka a na-enweta"
   },
   "securityBlockedExceptions": {
-    "message": "Egbochiri nchọgharị ma e wezụga saịtị ewepụrụ"
+    "message": "Egbochiri nchọgharị ma e wezụga saịtị n'èzí VPN"
   },
   "securityBlockUnverified": {
     "message": "Enyochabeghị mgbochi"
@@ -588,10 +621,10 @@
     "message": "Njikọ gị ugbu a ka na-echekwa ihe nchọgharị a. Sava ahụ ekwenyebeghị na e melitela njikọ ahụ."
   },
   "siteExclusionsPreferencesReset": {
-    "message": "A tọgharịrị mwepụ saịtị gị echekwara n'ihi na enweghị ike ịgụ ha. Tinyeghachi saịtị ị chọrọ iwepụ."
+    "message": "A tọgharịrị ndepụta saịtị n'èzí VPN gị n'ihi na enweghị ike ịgụ ya. Tinyeghachi saịtị ị chọrọ iji na-enweghị VPN."
   },
   "siteExclusionsConflict": {
-    "message": "Ndepụta saịtị ewepụrụ agbanweela. Lelee ya, wee nwaa mgbanwe gị ọzọ."
+    "message": "Ndepụta saịtị n'èzí VPN agbanweela. Lelee ya, wee nwaa mgbanwe gị ọzọ."
   },
   "unavailableLocation": {
     "message": "Ebe adịghị"
@@ -621,7 +654,7 @@
     "message": "Data gị"
   },
   "diagnosticsPrivacy": {
-    "message": "JSON akụkọ ahụ nwere ọnọdụ teknụzụ na koodu njehie, na-enweghị okwuntughe, token, adreesị email, adreesị IP, URL a gara ma ọ bụ ngalaba ewepụrụ. Iziga ya chọrọ nkwenye njirimara ma jikọọ akụkọ ahụ na akaụntụ gị. Lee ọkwa ahụ maka data netwọk."
+    "message": "JSON akụkọ ahụ nwere ọnọdụ teknụzụ na koodu njehie, na-enweghị okwuntughe, token, adreesị email, adreesị IP, URL a gara ma ọ bụ ngalaba dị n'èzí VPN. Iziga ya chọrọ nkwenye njirimara ma jikọọ akụkọ ahụ na akaụntụ gị. Lee ọkwa ahụ maka data netwọk."
   },
   "diagnosticsAuto": {
     "message": "Ziga akụkọ njehie dị mkpa na-akpaghị aka"
@@ -912,7 +945,7 @@
     "message": "Data echekwara n'ihe nchọgharị gị"
   },
   "privacyNoticeLocal": {
-    "message": "Ebe nchekwa ihe nchọgharị na-edobe nnọkọ gị, nkọwa akaụntụ, mmasị, mwepụ saịtị na njirimara ngwaọrụ. A na-edobe IP mpụta VPN ikpeazụ a tụrụ maka ebe ọ bụla ruo ụbọchị 30, ka e gosi ya ozugbo ị jikọrọ ọzọ. A na-edobe ndekọ teknụzụ n'ime ngwaọrụ a ruo nkeji 10, ọbụlagodi mgbe agbanyụrụ akụkọ akpaaka. Akụkọ nchọpụta nsogbu edezubeghị na akụkọ nọ n'ahịrị na-agwụ n'ime ngwaọrụ a mgbe awa 24 gachara; nhicha na-eme mgbe ndọtị ahụ nwere ike ịrụ ọrụ."
+    "message": "Ebe nchekwa ihe nchọgharị na-edobe nnọkọ gị, nkọwa akaụntụ, mmasị, ndepụta saịtị n'èzí VPN na njirimara ngwaọrụ. A na-edobe IP mpụta VPN ikpeazụ a tụrụ maka ebe ọ bụla ruo ụbọchị 30, ka e gosi ya ozugbo ị jikọrọ ọzọ. A na-edobe ndekọ teknụzụ n'ime ngwaọrụ a ruo nkeji 10, ọbụlagodi mgbe agbanyụrụ akụkọ akpaaka. Akụkọ nchọpụta nsogbu edezubeghị na akụkọ nọ n'ahịrị na-agwụ n'ime ngwaọrụ a mgbe awa 24 gachara; nhicha na-eme mgbe ndọtị ahụ nwere ike ịrụ ọrụ."
   },
   "privacyNoticeIpTitle": {
     "message": "Nlele IP ọha na ndị ọzọ"
@@ -924,7 +957,7 @@
     "message": "Ihe dị n'akụkọ nchọpụta nsogbu"
   },
   "privacyNoticeReports": {
-    "message": "Akụkọ nwere ike ịgụnye njirimara akụkọ a họpụtara n'enweghị usoro, stampụ oge, ụdị ndọtị na ihe nchọgharị, ezinụlọ na nhazi sistemụ arụmọrụ, ọnọdụ njikọ na nchekwa, koodu njehie, ọnụ ọgụgụ, ogologo oge na nsonaazụ nlele. Akụkọ zuru ezu nwere ike ịgụnye ihe omume teknụzụ na nso nso a. JSON ha anaghị agụnye okwuntughe, token nkwenye njirimara, adreesị email, adreesị IP, URL a gara na ngalaba ewepụrụ. Ị nwere ike inyocha ma bupụ akụkọ zuru ezu tupu iziga ya."
+    "message": "Akụkọ nwere ike ịgụnye njirimara akụkọ a họpụtara n'enweghị usoro, stampụ oge, ụdị ndọtị na ihe nchọgharị, ezinụlọ na nhazi sistemụ arụmọrụ, ọnọdụ njikọ na nchekwa, koodu njehie, ọnụ ọgụgụ, ogologo oge na nsonaazụ nlele. Akụkọ zuru ezu nwere ike ịgụnye ihe omume teknụzụ na nso nso a. JSON ha anaghị agụnye okwuntughe, token nkwenye njirimara, adreesị email, adreesị IP, URL a gara na ngalaba dị n'èzí VPN. Ị nwere ike inyocha ma bupụ akụkọ zuru ezu tupu iziga ya."
   },
   "privacyNoticeAccountTitle": {
     "message": "Onye nnata na njikọ akaụntụ"

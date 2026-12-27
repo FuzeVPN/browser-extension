@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: MPL-2.0
+
+# The native suites on clean computers, on demand and every Monday. No other workflow waits
+# for them: the release qualification stays the complete Windows run described in BUILDING.md.
+# Linux and macOS prove nothing about sleep, and no suite contacts the real service.
+name: Native browser suites
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extensions-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+# The versions are those of scripts/browser-toolchain.json, and of the Firefox runner. The
+# preflight refuses any other, so a new pin there needs its version here, and its URL and its
+# checksum when the file has one.
+env:
+  PLAYWRIGHT_VERSION: "1.62.1"
+  # python.org publishes no installer for this version, and setup-python has it for Linux only.
+  PYTHON_BUILD: https://github.com/astral-sh/python-build-standalone/releases/download/20260929/cpython-3.12.14%2B20260929
+  # Windows x64, macOS arm64 and Linux x64 wheels, as published on PyPI.
+  PYTHON_PACKAGES: |
+    cryptography==50.0.2 --hash=sha256:7afa5a6602a9f29af1f3a2965f831bae7c9d5d597b7cbb716d41ab3b7d89879c --hash=sha256:fa8f5efb344d6908a1ce62f4a24e2e5780f825d6f53f5f50ec5ffacac72936cb --hash=sha256:9dab55f57c74c3cad24c323bacbbd04be4705ba6eb0d92e920b1fc4837ed5079
+    cffi==2.1.1 --hash=sha256:f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a --hash=sha256:f81b3b8f3d4e343550fa4baa0e479bba9f2d29ce9c2e9b51d1ce1718d7442fcf --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+    pycparser==3.12 --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+
+jobs:
+  windows:
+    name: Chrome, Edge and Firefox on Windows
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.16.0"
+          cache: npm
+      - name: Install the lockfile
+        run: npm ci
+      - name: Build Chrome, Edge and Firefox
+        run: npm run build
+      - name: Install Playwright and its Chromium
+        run: |
+          mkdir "$RUNNER_TEMP/playwright"
+          npm install --prefix "$RUNNER_TEMP/playwright" --ignore-scripts --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
+          node "$RUNNER_TEMP/playwright/node_modules/playwright/cli.js" install --no-shell chromium
+          echo "PLAYWRIGHT_MODULE_PATH=$RUNNER_TEMP/playwright/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Install Python and cryptography
+        env:
+          PYTHON_SHA256: 28728baf30b65e263f0b25c5a85be8226e7ab0d212fbadd6a8f0f796139fa804
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o python.tar.gz "$PYTHON_BUILD-x86_64-pc-windows-msvc-install_only.tar.gz"
+          echo "$PYTHON_SHA256  python.tar.gz" | sha256sum -c -
+          tar -xzf python.tar.gz
+          echo "$PYTHON_PACKAGES" > python-packages.txt
+          python/python.exe -m pip install --require-hashes --only-binary :all: -r python-packages.txt
+          echo "PYTHON_EXECUTABLE=$RUNNER_TEMP/python/python.exe" >> "$GITHUB_ENV"
+      - name: Install Firefox and geckodriver
+        env:
+          FIREFOX_SHA256: 768e29619f3463c157f20c5ab1e4d480acfb0d84f1a39ee60ef3151fed91ceb2
+          GECKODRIVER_SHA256: dfed9315abe8d2fbc1b6161a2ee8002452e79cf05ee92fdc653a4e26bc35edd8
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o firefox-setup.exe "https://archive.mozilla.org/pub/firefox/releases/160.0.1/win64/en-US/Firefox%20Setup%20160.0.1.exe"
+          curl -fsSL --retry 3 -o geckodriver.zip "https://github.com/mozilla/geckodriver/releases/download/v0.37.1/geckodriver-v0.37.1-win64.zip"
+          echo "$FIREFOX_SHA256  firefox-setup.exe" | sha256sum -c -
+          echo "$GECKODRIVER_SHA256  geckodriver.zip" | sha256sum -c -
+          # Extracted, not installed: the Firefox of the computer keeps its version.
+          7z x -ofirefox firefox-setup.exe > firefox.log
+          7z x -ogeckodriver geckodriver.zip > geckodriver.log
+          echo "FIREFOX_EXECUTABLE=$RUNNER_TEMP/firefox/core/firefox.exe" >> "$GITHUB_ENV"
+          echo "GECKODRIVER_EXECUTABLE=$RUNNER_TEMP/geckodriver/geckodriver.exe" >> "$GITHUB_ENV"
+      # Edge is the one of the computer: its pin is a minimum.
+      - name: Check the tools
+        id: tools
+        run: |
+          node scripts/validate-browser.mjs chrome --preflight
+          node scripts/validate-browser.mjs edge --preflight
+          node scripts/validate-browser.mjs firefox --preflight
+      # One after another, as in a qualification; a failure does not hide the next browser.
+      - name: Run the Chrome suites
+        run: node scripts/validate-browser.mjs chrome
+      - name: Run the Edge suites
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: node scripts/validate-browser.mjs edge
+      - name: Run the Firefox suites
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: node scripts/validate-browser.mjs firefox
+      - name: Save the native evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzevpn-native-windows-${{ github.sha }}
+          path: |
+            audit/local/browser-chrome
+            audit/local/browser-edge
+            audit/local/firefox
+          if-no-files-found: warn
+          retention-days: 14
+
+  chrome:
+    name: Chrome on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: ubuntu-24.04
+            directory: /home/runner/v
+            python: x86_64-unknown-linux-gnu
+            python-sha256: 06c90b93f419b63371c18f20fed0558a1a901f6518c3c24f755077e048447e7f
+          - system: macos-15
+            directory: /Users/runner/v
+            python: aarch64-apple-darwin
+            python-sha256: de6b8f94fa765639b423ea353ab340669704c7186f96ee3cab389dcfde770c3c
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.16.0"
+          cache: npm
+      # Chromium opens a socket in the temporary directory of each suite, inside the project,
+      # and these systems limit the length of its path.
+      - name: Work in a directory with a short name
+        working-directory: ${{ github.workspace }}
+        run: cp -R . "${{ matrix.directory }}"
+      - name: Install the lockfile
+        run: npm ci
+      - name: Build Chrome
+        run: npm run build:chrome
+      - name: Install Playwright and its Chromium
+        run: |
+          mkdir "$RUNNER_TEMP/playwright"
+          npm install --prefix "$RUNNER_TEMP/playwright" --ignore-scripts --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
+          node "$RUNNER_TEMP/playwright/node_modules/playwright/cli.js" install --with-deps --no-shell chromium
+          echo "PLAYWRIGHT_MODULE_PATH=$RUNNER_TEMP/playwright/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Install Python and cryptography
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o python.tar.gz "$PYTHON_BUILD-${{ matrix.python }}-install_only.tar.gz"
+          echo "${{ matrix.python-sha256 }}  python.tar.gz" | shasum -a 256 -c -
+          tar -xzf python.tar.gz
+          echo "$PYTHON_PACKAGES" > python-packages.txt
+          python/bin/python3 -m pip install --require-hashes --only-binary :all: -r python-packages.txt
+          echo "PYTHON_EXECUTABLE=$RUNNER_TEMP/python/bin/python3" >> "$GITHUB_ENV"
+      - name: Check the tools
+        run: node scripts/validate-browser.mjs chrome --preflight
+      - name: Run the Chrome suites
+        run: node scripts/validate-browser.mjs chrome
+      - name: Save the native evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzevpn-native-${{ matrix.system }}-${{ github.sha }}
+          path: ${{ matrix.directory }}/audit/local/browser-chrome
+          if-no-files-found: warn
+          retention-days: 14

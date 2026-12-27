@@ -375,14 +375,151 @@ async function status(page) {
   }));
 }
 /**
+ * The row and the dialog of the levels in every language, in both themes: nothing leaves
+ * its box, and the name of a level stays on one line, in the row as in the dialog.
+ */
+async function reviewAdBlockerLevels(page) {
+  // The lines of the text itself: the box which holds it is one, however it wraps.
+  await page.evaluate(() => {
+    window.textLines = (element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    };
+    // The words which a line break cuts, in the languages which separate them.
+    window.cutWords = (element) => {
+      const text = element.firstChild;
+      return [...text.data.matchAll(/\S+/gu)]
+        .filter(({ 0: word, index }) => {
+          const range = document.createRange();
+          range.setStart(text, index);
+          range.setEnd(text, index + word.length);
+          return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+        })
+        .map(([word]) => word);
+    };
+  });
+  // The room which a classic scrollbar takes, as headless Chromium draws none.
+  const classicScrollbar = await page.addStyleTag({
+    content: "#settingsPanel { padding-inline-end: 29px; }",
+  });
+  await page.evaluate(() =>
+    window.fixture.publish({ adBlocking: { enabled: true, level: "medium", available: true } }),
+  );
+  await rendered(page);
+  for (const locale of SUPPORTED_LANGUAGES) {
+    await page.evaluate((locale) => {
+      window.fixture.publish({ languagePreference: locale, effectiveLanguage: locale });
+    }, locale);
+    await page.waitForFunction((locale) => document.documentElement.lang === locale, locale);
+    await rendered(page);
+    const translated = JSON.parse(
+      await readFile(join(extension, `_locales/${localeDirectory(locale)}/messages.json`), "utf8"),
+    );
+    const directory = localeDirectory(locale);
+    await page.locator("#adBlockingLevelRow").scrollIntoViewIfNeeded();
+    const row = await page.locator("#adBlockingLevelRow").evaluate((node) => {
+      const box = (id) => document.getElementById(id).getBoundingClientRect();
+      const name = node.querySelector(".setting-name").getBoundingClientRect();
+      const value = box("adBlockingLevelValue");
+      const chevron = node.querySelector("svg").getBoundingClientRect();
+      const apart = (a, b) =>
+        a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5;
+      return {
+        name: node.querySelector(".setting-name").textContent,
+        value: document.getElementById("adBlockingLevelValue").textContent,
+        overflow: node.scrollWidth > node.clientWidth + 1,
+        apart: apart(name, value) && apart(value, chevron) && apart(name, chevron),
+        height: node.getBoundingClientRect().height,
+        cut: [
+          ...window.cutWords(node.querySelector(".setting-name")),
+          ...window.cutWords(document.getElementById("adBlockingLevelValue")),
+        ],
+      };
+    });
+    assert.equal(row.name, translated.adBlockerLevel.message);
+    assert.equal(row.value, translated.adBlockerMedium.message);
+    assert.deepEqual(
+      { overflow: row.overflow, apart: row.apart },
+      { overflow: false, apart: true },
+    );
+    assert.deepEqual(row.cut, [], `Word cut in the row of the level in ${locale}`);
+    assert.ok(row.height <= 72, `Level row of ${String(row.height)} pixels in ${locale}`);
+    await page.screenshot({
+      path: join(output, `ad-blocker-level-row-${directory}.png`),
+      animations: "disabled",
+    });
+    await page.locator("#adBlockingLevelButton").click();
+    await page.locator("#adBlockingLevelDialog").waitFor({ state: "visible" });
+    await rendered(page);
+    const dialog = await page.locator("#adBlockingLevelDialog").evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      const inside = (element) => {
+        const box = element.getBoundingClientRect();
+        return box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5;
+      };
+      return {
+        texts: [...node.querySelectorAll("[data-i18n]")].map((element) => element.textContent),
+        chosen: node.querySelector("input:checked")?.value,
+        overflow: node.scrollWidth > node.clientWidth + 1,
+        inside: [...node.querySelectorAll("*")]
+          .filter((element) => element.getClientRects().length > 0)
+          .every(inside),
+        // A level name or its badge on two lines would hide which level is which.
+        lines: [...node.querySelectorAll(".level-title > span")].map(window.textLines),
+        scrolls: node.scrollHeight - node.clientHeight,
+      };
+    });
+    assert.deepEqual(
+      dialog.texts,
+      [
+        "adBlockerLevel",
+        "adBlockerLight",
+        "adBlockerRecommended",
+        "adBlockerLightHelp",
+        "adBlockerMedium",
+        "adBlockerMediumHelp",
+        "adBlockerHard",
+        "adBlockerHardHelp",
+        "adBlockerLevelTip",
+        "adBlockerAccountWide",
+      ].map((key) => translated[key].message),
+    );
+    assert.equal(dialog.chosen, "medium");
+    assert.deepEqual(
+      { overflow: dialog.overflow, inside: dialog.inside },
+      { overflow: false, inside: true },
+      `Levels of the ad blocker overflow in ${locale}`,
+    );
+    assert.deepEqual(new Set(dialog.lines), new Set([1]), `Level name cut in ${locale}`);
+    report.adBlockerLevels ??= {};
+    report.adBlockerLevels[directory] = { rowHeight: row.height, scrolls: dialog.scrolls };
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+      await page.screenshot({
+        path: join(output, `ad-blocker-levels-${directory}-${theme}.png`),
+        animations: "disabled",
+      });
+    }
+    await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
+    await page.keyboard.press("Escape");
+    await page.locator("#settingsPanel").waitFor({ state: "visible" });
+  }
+  await classicScrollbar.evaluate((node) => node.remove());
+  report.checks.push({
+    passed: true,
+    name: "The levels of the ad blocker are explained in seventy languages, without a cut name or horizontal overflow",
+  });
+}
+/**
  * The ad blocker is a choice of the account, read when the settings open and changed by
  * one control, above the kill switch. A note says when the service has turned it off for
  * everyone, or when the last read or change failed.
  */
 async function reviewAdBlocker() {
   const page = await open();
-  const off = { enabled: false, available: true };
-  const on = { enabled: true, available: true };
+  const off = { enabled: false, level: "light", available: true };
+  const on = { enabled: true, level: "light", available: true };
   const answers = (type, adBlocking, result) =>
     page.evaluate(
       ({ type, adBlocking, result }) => {
@@ -407,7 +544,9 @@ async function reviewAdBlocker() {
         busy: control.getAttribute("aria-busy"),
         note: shown(at("adBlockingNote")) ? at("adBlockingNote").textContent : null,
         focused: document.activeElement === control,
-        aboveKillSwitch: row.nextElementSibling?.contains(at("killSwitchEnabled")) === true,
+        aboveKillSwitch:
+          row.nextElementSibling === at("adBlockingLevelRow") &&
+          at("adBlockingLevelRow").nextElementSibling?.contains(at("killSwitchEnabled")) === true,
         first: row.previousElementSibling === null,
         overflow: row.scrollWidth > row.clientWidth + 1 || box.left < 0 || box.right > innerWidth,
         sent: window.fixture.requests
@@ -478,7 +617,7 @@ async function reviewAdBlocker() {
 
   // The service has turned the blocker off for everyone: the choice stays changeable.
   await page.evaluate(() =>
-    window.fixture.publish({ adBlocking: { enabled: false, available: false } }),
+    window.fixture.publish({ adBlocking: { enabled: false, level: "light", available: false } }),
   );
   await rendered(page);
   shown = await view();
@@ -486,7 +625,7 @@ async function reviewAdBlocker() {
     { note: shown.note, disabled: shown.disabled },
     { note: catalog.adBlockerPaused.message, disabled: false },
   );
-  await answers("set_ad_blocking", { enabled: true, available: false });
+  await answers("set_ad_blocking", { enabled: true, level: "light", available: false });
   await page.locator("#adBlockingEnabled").click();
   shown = await settled(true);
   assert.equal(shown.note, catalog.adBlockerPaused.message);
@@ -547,11 +686,14 @@ async function reviewAdBlocker() {
   });
 
   // Without an account there is no choice to show: the row leaves, and separates nothing.
+  // The row of the levels, hidden while the blocker is off, takes no separator away.
   const separator = () =>
     page
       .locator("#killSwitchEnabled")
       .evaluate((node) => getComputedStyle(node.closest(".settings-row")).borderTopWidth);
+  assert.equal(await page.locator("#adBlockingLevelRow").isVisible(), false);
   assert.notEqual(await separator(), "0px");
+  await reviewAdBlockerLevels(page);
   await page.evaluate(() =>
     window.fixture.publish({
       profile: null,
@@ -562,7 +704,7 @@ async function reviewAdBlocker() {
       activeLocationId: null,
       devices: [],
       deviceLimit: null,
-      adBlocking: { enabled: null, available: true },
+      adBlocking: { enabled: null, level: null, available: true },
     }),
   );
   await rendered(page);
@@ -640,10 +782,10 @@ async function reviewProxyConflict() {
     );
     const closed = await view();
     assert.equal(closed.title, translated.proxyConflictTitle.message);
-    // The instruction names the button to press by the label it has in this language.
+    // The instruction names the button which keeps the other extension by its label.
     assert.equal(
       closed.help,
-      translated.proxyConflictHelp.message.replace("$1", translated.retryConnection.message),
+      translated.proxyConflictHelp.message.replace("$1", translated.disconnect.message),
     );
     assert.equal(closed.retry, translated.retryConnection.message);
     assert.equal(closed.question, translated.proxyConflictWhy.message);
@@ -737,6 +879,144 @@ async function reviewProxyConflict() {
     name: "The warning of a proxy held by another extension opens from the keyboard, and leaves with its explanation for any other state",
   });
   await page.close();
+}
+
+/**
+ * A disconnection shows at the click, says after four seconds that the browser is slow, and
+ * can be asked for again when the extension took nothing up. Its texts fit in every language.
+ */
+async function reviewSlowStop() {
+  const view = (page) =>
+    page.evaluate(() => {
+      const at = (id) => document.getElementById(id);
+      const shown = (id) => at(id).getClientRects().length > 0;
+      return {
+        label: at("statusLabel").textContent,
+        detail: at("statusDetail").textContent,
+        orb: at("statusOrb").className,
+        button: at("protectButton").textContent,
+        usable: !at("protectButton").disabled,
+        panel: shown("recoveryPanel"),
+        title: at("recoveryStatus").textContent,
+        help: shown("recoveryHelp") ? at("recoveryHelp").textContent : "",
+      };
+    });
+  const page = await open();
+  const slowDetail = (detail) =>
+    page.waitForFunction(
+      (detail) => document.getElementById("statusDetail").textContent === detail,
+      detail,
+    );
+  // Read in the same task as the click: nothing which the extension says can have come.
+  const atClick = await page.evaluate(() => {
+    window.fixture.heldType = "disconnect";
+    document.getElementById("protectButton").click();
+    window.clickedAt = performance.now();
+    return {
+      label: document.getElementById("statusLabel").textContent,
+      usable: !document.getElementById("protectButton").disabled,
+    };
+  });
+  assert.deepEqual(atClick, { label: catalog.statusDisconnecting.message, usable: false });
+  await page.waitForTimeout(3_000);
+  const waiting = await view(page);
+  assert.equal(waiting.detail, catalog.browserOnlyDetail.message);
+  assert.equal(waiting.usable, false);
+  await slowDetail(catalog.disconnectSlow.message);
+  const elapsed = await page.evaluate(() => performance.now() - window.clickedAt);
+  assert(elapsed >= 3_900 && elapsed < 6_000, `Slow message after ${String(elapsed)} ms`);
+  const slow = await view(page);
+  assert.equal(slow.label, catalog.statusDisconnecting.message);
+  assert.equal(slow.button, catalog.disconnect.message);
+  assert.equal(slow.usable, true);
+  await page.locator("#protectButton").click();
+  assert.equal(
+    await page.evaluate(
+      () => window.fixture.commands.filter((type) => type === "disconnect").length,
+    ),
+    2,
+  );
+  // The extension takes it up, then ends it: the usual line is back with the usual button.
+  await page.evaluate(() =>
+    window.fixture.publish({ status: "disconnecting", protected: false, activeLocationId: null }),
+  );
+  await rendered(page);
+  assert.equal((await view(page)).usable, false);
+  await page.evaluate(() => {
+    window.fixture.held?.();
+    window.fixture.publish({ status: "disconnected", protectionRequested: false });
+  });
+  await rendered(page);
+  const ended = await view(page);
+  assert.equal(ended.label, catalog.statusDisconnected.message);
+  assert.equal(ended.detail, catalog.browserOnlyDetail.message);
+  assert.equal(ended.button, catalog.protectBrowser.message);
+  report.checks.push({
+    passed: true,
+    name: "A disconnection shows at the click, is said to be slow after four seconds and can be asked for again",
+  });
+  await page.close();
+
+  const stopping = {
+    ...connected,
+    status: "disconnecting",
+    protected: false,
+    activeLocationId: null,
+  };
+  const reopened = await openWith({ snapshot: stopping });
+  await reopened.waitForFunction(
+    (label) => document.getElementById("statusLabel").textContent === label,
+    catalog.statusDisconnecting.message,
+  );
+  const first = await view(reopened);
+  assert.equal(first.detail, catalog.browserOnlyDetail.message);
+  assert.equal(first.usable, false);
+  await reopened.waitForFunction(
+    (detail) => document.getElementById("statusDetail").textContent === detail,
+    catalog.disconnectSlow.message,
+  );
+  assert.equal((await view(reopened)).usable, false);
+
+  const scrolling = [];
+  for (const locale of SUPPORTED_LANGUAGES) {
+    const translated = JSON.parse(
+      await readFile(join(extension, `_locales/${localeDirectory(locale)}/messages.json`), "utf8"),
+    );
+    // On the status card, then under the title which a block not verified keeps.
+    for (const blockingScope of ["none", "unverified"]) {
+      await reopened.evaluate(
+        ({ locale, blockingScope }) =>
+          window.fixture.publish({
+            languagePreference: locale,
+            effectiveLanguage: locale,
+            blockingScope,
+          }),
+        { locale, blockingScope },
+      );
+      await reopened.waitForFunction((locale) => document.documentElement.lang === locale, locale);
+      // The page is fitted again in the frame which follows a change of its size.
+      await rendered(reopened);
+      await rendered(reopened);
+      const now = await view(reopened);
+      const unverified = blockingScope === "unverified";
+      assert.equal(now.panel, unverified);
+      assert.equal(unverified ? now.help : now.detail, translated.disconnectSlow.message);
+      if (unverified) assert.equal(now.title, translated.securityBlockUnverified.message);
+      const size = await reopened.evaluate(() => ({
+        page: document.documentElement.scrollHeight,
+        viewport: innerHeight,
+        wide: document.documentElement.scrollWidth > innerWidth,
+      }));
+      if (size.wide || size.page > size.viewport)
+        scrolling.push(`${locale}, ${blockingScope}: ${JSON.stringify(size)}`);
+    }
+  }
+  assert.deepEqual(scrolling, [], "The message of a slow disconnection scrolls in some languages");
+  report.checks.push({
+    passed: true,
+    name: "A popup opened during a disconnection says after four seconds that it is slow, without scrolling in seventy languages",
+  });
+  await reopened.close();
 }
 
 async function reviewSubscriptionRecovery() {
@@ -3275,6 +3555,7 @@ try {
   });
   await page.close();
   await reviewProxyConflict();
+  await reviewSlowStop();
   await reviewAdBlocker();
   await reviewPopupDesign();
   assert.deepEqual(report.pageErrors, []);

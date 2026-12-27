@@ -33,8 +33,9 @@ const LOCATION_ANSWERS: readonly CommandType[] = [...LOCATION, "logout"];
 /**
  * The commands whose abandonment is announced, each with the newer commands which make
  * that pointless: whoever has just disconnected knows that the connection was given up.
- * A location given up for a disconnection is announced all the same, because the next
- * connection returns to the previous one. Any other command says itself how it ended.
+ * A disconnection keeps the location which was being changed to. Where it could not, that
+ * is announced all the same, because the next connection returns to the previous one. Any
+ * other command says itself how it ended.
  */
 const ANSWERED_BY: Partial<Record<CommandType, readonly CommandType[]>> = {
   connect: CONNECTION_ANSWERS,
@@ -48,6 +49,7 @@ const ANSWERED_BY: Partial<Record<CommandType, readonly CommandType[]>> = {
   logout: ["logout"],
   resend_verification: ["resend_verification"],
   set_ad_blocking: ["set_ad_blocking"],
+  set_ad_blocking_level: ["set_ad_blocking_level"],
   // Each names its own device or location: another one does not answer for it.
   delete_device: [],
   set_location_favorite: [],
@@ -159,6 +161,8 @@ function holds(command: ExtensionRequest, next: AppSnapshot): boolean {
       );
     case "set_ad_blocking":
       return next.adBlocking?.enabled === command.enabled;
+    case "set_ad_blocking_level":
+      return next.adBlocking?.level === command.level;
     case "delete_device":
       return (
         next.deviceLimit !== null &&

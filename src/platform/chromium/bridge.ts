@@ -16,6 +16,9 @@ export const extensionApi = new Proxy({} as ExtensionApi, {
   },
 });
 
+/** See SilentAlarmWatch: Chrome dates its alarms by a clock which can be set back. */
+export const ALARMS_CAN_BE_SILENT = true as boolean;
+
 export function hasExtensionApi(): boolean {
   return typeof chrome !== "undefined" && Boolean(chrome.runtime);
 }

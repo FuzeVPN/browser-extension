@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import type { BillingSubscription, Device, Location, Profile } from "../api/types";
+import type { AdBlockingLevel, BillingSubscription, Device, Location, Profile } from "../api/types";
 import type { LanguageState } from "./language";
 import { EMPTY_NETWORK_OBSERVATION, type NetworkObservation } from "./network";
 import { EMPTY_LOCATION_PREFERENCES, type LocationPreferencesState } from "./location-preferences";
@@ -65,11 +65,13 @@ export type AppErrorCode =
 export interface AdBlockingState {
   /** The choice of the account; null until it has been read. */
   enabled: boolean | null;
+  /** How much it blocks, on or off; null until it has been read. */
+  level: AdBlockingLevel | null;
   /** False while the service has turned the blocker off for every account. */
   available: boolean;
 }
 
-export const EMPTY_AD_BLOCKING: AdBlockingState = { enabled: null, available: true };
+export const EMPTY_AD_BLOCKING: AdBlockingState = { enabled: null, level: null, available: true };
 
 export interface LogoutOutcome {
   apiSession: "pending" | "confirmed" | "unconfirmed";

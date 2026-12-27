@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Prekini vezu"
   },
+  "disconnectSlow": {
+    "message": "Preglednik sporo odgovara. Prekidanje veze i dalje traje. Ako se ništa ne promijeni, ponovno pokrenite preglednik."
+  },
   "subscription": {
     "message": "Pretplata"
   },
@@ -312,7 +315,7 @@
     "message": "Drugo proširenje već upravlja vezom preglednika"
   },
   "proxyConflictHelp": {
-    "message": "Vaš preglednik dopušta samo jednom proširenju da upravlja njegovom vezom, a trenutačno je koristi drugo. Isključite ili uklonite to VPN ili proxy proširenje u proširenjima preglednika, a zatim odaberite „$1”: FuzeVPN odmah će nastaviti vašu zaštitu."
+    "message": "Vaš preglednik dopušta samo jednom proširenju da upravlja njegovom vezom, a trenutačno je koristi drugo. Isključite ili uklonite to VPN ili proxy proširenje u proširenjima preglednika: FuzeVPN će automatski ponovno uspostaviti vašu zaštitu. Da biste zadržali drugo proširenje, odaberite „$1”."
   },
   "proxyConflictWhy": {
     "message": "Zašto ovo vidim sada?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Ovu postavku nije bilo moguće pročitati ni promijeniti. Ponovno otvorite postavke da biste pokušali opet."
+  },
+  "adBlockerLevel": {
+    "message": "Razina blokiranja"
+  },
+  "adBlockerLight": {
+    "message": "Blaga"
+  },
+  "adBlockerMedium": {
+    "message": "Uravnotežena"
+  },
+  "adBlockerHard": {
+    "message": "Stroga"
+  },
+  "adBlockerRecommended": {
+    "message": "Preporučeno"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokira najraširenije oglase i oblike praćenja, ne ometajući rad web-mjesta."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokira više. U rijetkim slučajevima neka funkcija web-mjesta može prestati raditi."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokira što je više moguće. Neka web-mjesta možda neće ispravno raditi: problemi s prijavom na račun i videozapisima, češće CAPTCHA provjere."
+  },
+  "adBlockerLevelTip": {
+    "message": "Neko web-mjesto više ne radi? Vratite se na razinu „Blaga”, a zatim ponovno učitajte stranicu."
+  },
+  "adBlockerAccountWide": {
+    "message": "Ovaj odabir vrijedi za sve uređaje na vašem računu."
   },
   "killSwitch": {
     "message": "Sigurnosni prekidač"
@@ -522,7 +555,7 @@
     "message": "Primjena iznimaka…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Promjena je prekinuta. Privremena zaštita ostaje na snazi."
+    "message": "Promjena je prekinuta. Pokušajte ponovno."
   },
   "siteExclusionsSaveError": {
     "message": "Promjenu nije bilo moguće dovršiti. Provjerite postavke i pokušajte ponovno."

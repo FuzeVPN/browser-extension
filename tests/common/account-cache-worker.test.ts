@@ -4,6 +4,7 @@ import { settleWorker, watched } from "./worker-settle";
 import { DIAGNOSTIC_HISTORY_ALARM } from "../../src/core/diagnostics/service";
 import { ACCOUNT_REFRESH_INTERVAL_MS } from "../../src/core/shared/config";
 import { openAuditPopup, deferred } from "./popup-communication-fixture";
+import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import type {
   ExtensionResponse as Reply,
@@ -303,6 +304,39 @@ describe("the account a worker restores from its browser session", () => {
     await vi.waitFor(() => expect(worker.accountReads()).toEqual(ONCE));
   });
 
+  it("OK N7 keeps a favorite and a choice made while another extension refuses the start-up", async () => {
+    const kept = browserSession();
+    const worker = await startWorker(kept, (h) => {
+      h.securityStorage.state = { ...DEFAULT_SECURITY_STATE, protectionRequested: true };
+      h.proxy.level = "controlled_by_other_extensions";
+      // The list alone is read: nothing of the account can be kept for a later attempt.
+      vi.spyOn(h.api, "getSubscription").mockRejectedValue(new Error("network"));
+    });
+    await settle();
+    expect(worker.accountReads()).toEqual(NONE);
+    const { snapshot } = await worker.send<Reply>({ type: "get_snapshot" });
+    await settle();
+
+    const { accountContext } = snapshot;
+    const locationId = LOCATIONS[1]!.id;
+    const refused = { error: "proxy_controlled_by_extension", protected: false };
+    expect(
+      await worker.send<Reply>({
+        type: "set_location_favorite",
+        locationId,
+        favorite: true,
+        accountContext,
+      }),
+    ).toMatchObject({
+      ok: true,
+      snapshot: { ...refused, locationPreferences: { favoriteIds: [locationId] } },
+    });
+    expect(
+      await worker.send<Reply>({ type: "select_location", locationId, accountContext }),
+    ).toMatchObject({ ok: true, snapshot: { selectedLocationId: locationId, protected: false } });
+    expect(worker.harness.api.proofs).toHaveLength(0);
+  });
+
   it("costs the purge of the technical history no request to the API", async () => {
     const kept = browserSession();
     await firstWorker(kept);
@@ -497,4 +531,146 @@ describe("Démarrage du popup et publications du vrai service sur un navigateur 
       await vi.waitFor(() => expect(w.accountReads()).toEqual(ONCE));
     },
   );
+});
+
+describe("a sign-out whose account has just ended by itself", () => {
+  let now = NOW;
+  beforeEach(() => {
+    now = NOW;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** The class of the modules which the worker under test has just loaded. */
+  const refusal = async (code: "not_found" | "unauthorized", status: number) => {
+    const { ApiError } = await import("../../src/core/api/client");
+    return new ApiError(code, status);
+  };
+  const requested = (h: ReturnType<typeof createHarness>) => {
+    h.securityStorage.state = { ...DEFAULT_SECURITY_STATE, protectionRequested: true };
+    // A classic session, which nothing renews once the server refuses it.
+    Object.assign(h.api, {
+      upgradeSession: async () => {
+        throw await refusal("not_found", 404);
+      },
+    });
+  };
+  const signedOut = {
+    status: "logged_out",
+    error: null,
+    profile: null,
+    protected: false,
+    protectionRequested: false,
+    trafficBlocked: false,
+  };
+  const guarded = {
+    profile: null,
+    protected: false,
+    protectionRequested: true,
+    trafficBlocked: true,
+  };
+  function expectClosed({ harness: h }: Worker): void {
+    expect(h.storage.persisted.auth).toBeNull();
+    expect(h.securityStorage.state).toMatchObject({ protectionRequested: false });
+    expect(h.securityStorage.stopOrder).toBeNull();
+    expect(h.safety.status.trafficBlocked).toBe(false);
+  }
+
+  /** A protected account, as the popup shows it, which the server has revoked since. */
+  async function revokedAccount() {
+    const worker = await startWorker(browserSession(), requested);
+    await settle();
+    const { snapshot } = await worker.send<Reply>({ type: "get_snapshot" });
+    expect(snapshot).toMatchObject({ profile: PROFILE, protected: true });
+    vi.spyOn(worker.harness.api, "getProfile").mockRejectedValue(
+      await refusal("unauthorized", 401),
+    );
+    return { worker, logout: { type: "logout", accountContext: snapshot.accountContext } };
+  }
+
+  it.each(["during", "after"])("gives the browser back %s its refusal", async (moment) => {
+    const { worker, logout } = await revokedAccount();
+    const { safety } = worker.harness;
+    const gate = deferred<undefined>();
+    const block = safety.block.bind(safety);
+    const blocking = vi.spyOn(safety, "block").mockImplementation(async (kill) => {
+      if (moment === "during") await gate.promise;
+      return block(kill);
+    });
+    const refresh = worker.send<Reply>({ type: "refresh_account" });
+    await vi.waitFor(() => expect(blocking).toHaveBeenCalled());
+    await settle();
+
+    // Clicked in the view of that account, which the popup still showed.
+    const closing = worker.send<Reply>(logout);
+    await settle();
+    gate.resolve(undefined);
+    expect(await closing).toMatchObject({ ok: true, snapshot: signedOut });
+    await refresh;
+    await settle();
+    expectClosed(worker);
+  });
+
+  it("leaves the protection asked for when nobody signs out", async () => {
+    const { worker, logout } = await revokedAccount();
+    await worker.send<Reply>({ type: "refresh_account" });
+    await settle();
+
+    expect(await worker.send<Reply>({ type: "get_snapshot" })).toMatchObject({ snapshot: guarded });
+    // Any other command of that view is still refused.
+    expect(
+      await worker.send<Reply>({
+        ...logout,
+        type: "select_location",
+        locationId: LOCATIONS[1]!.id,
+      }),
+    ).toMatchObject({ ok: false, superseded: true, snapshot: guarded });
+    expect(worker.harness.safety.status.trafficBlocked).toBe(true);
+  });
+
+  it("is refused once the user signs in again", async () => {
+    const { worker, logout } = await revokedAccount();
+    await worker.send<Reply>({ type: "refresh_account" });
+    const launchWebAuthFlow = vi.fn(() => new Promise<string>(() => undefined));
+    const getRedirectURL = () => `https://${"a".repeat(40)}.extensions.allizom.org/auth`;
+    Object.assign(browser, { identity: { getRedirectURL, launchWebAuthFlow } });
+    const signingIn = worker.send<Reply>({ type: "web_login", disconnectFirst: true });
+    await vi.waitFor(() => expect(launchWebAuthFlow).toHaveBeenCalled());
+
+    expect(await worker.send<Reply>(logout)).toMatchObject({
+      ok: false,
+      superseded: true,
+      snapshot: { webLoginPending: true },
+    });
+    await worker.send<Reply>({ type: "cancel_web_login" });
+    expect(await signingIn).toMatchObject({ commandError: "web_login_cancelled" });
+  });
+
+  const FOUND = ["finds the account ended", "cannot read its preferences either"];
+  it.each(FOUND)("gives the browser back from the worker which %s", async (found) => {
+    const kept = browserSession();
+    const previous = await startWorker(kept, requested);
+    await settle();
+    const { snapshot } = await previous.send<Reply>({ type: "get_snapshot" });
+    previous.stop();
+
+    now = Date.parse(kept.account.auth!.expiresAt);
+    const worker = await startWorker(kept, requested);
+    const { local } = browser.storage;
+    const get = local.get.bind(local);
+    vi.spyOn(local, "get").mockImplementation(async (key) => {
+      if (found !== FOUND[0] && key === "fuzevpnLocationPreferences") throw new Error("unreadable");
+      return get(key);
+    });
+    expect(
+      await worker.send<Reply>({ type: "logout", accountContext: snapshot.accountContext }),
+    ).toMatchObject({ ok: true, snapshot: signedOut });
+    await settle();
+    expectClosed(worker);
+  });
 });

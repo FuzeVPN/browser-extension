@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { isAdBlockingLevel } from "../../core/api/types";
 import {
   EMPTY_SITE_EXCLUSIONS,
   validateSiteExclusionPolicy,
@@ -28,12 +29,19 @@ export interface PopupSnapshot extends AppSnapshot {
   adBlocking: AdBlockingState;
 }
 
-function isAdBlocking(value: unknown): value is AdBlockingState {
-  return (
-    isObject(value) &&
-    (value.enabled === null || typeof value.enabled === "boolean") &&
-    typeof value.available === "boolean"
-  );
+/** A worker without levels still lets its switch be used: only the level is then unknown. */
+function adBlocking(value: unknown): AdBlockingState {
+  if (
+    !isObject(value) ||
+    (value.enabled !== null && typeof value.enabled !== "boolean") ||
+    typeof value.available !== "boolean"
+  )
+    return { ...EMPTY_AD_BLOCKING };
+  return {
+    enabled: value.enabled,
+    level: isAdBlockingLevel(value.level) ? value.level : null,
+    available: value.available,
+  };
 }
 
 interface SnapshotVersion {
@@ -178,9 +186,7 @@ export function popupSnapshot(value: unknown): PopupSnapshot {
         : null,
     logoutOutcome: isLogoutOutcome(source.logoutOutcome) ? { ...source.logoutOutcome } : null,
     // A worker of an earlier version says nothing of it: the choice is then not known.
-    adBlocking: isAdBlocking(source.adBlocking)
-      ? { enabled: source.adBlocking.enabled, available: source.adBlocking.available }
-      : { ...EMPTY_AD_BLOCKING },
+    adBlocking: adBlocking(source.adBlocking),
     deviceLimit:
       typeof source.deviceLimit === "number" &&
       Number.isSafeInteger(source.deviceLimit) &&

@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Idiskonekta"
   },
+  "disconnectSlow": {
+    "message": "Mabagal tumugon ang browser. Tuloy pa rin ang pagdiskonekta. Kung walang magbago, i-restart ang browser."
+  },
   "subscription": {
     "message": "Subscription"
   },
@@ -312,7 +315,7 @@
     "message": "May ibang extension na namamahala na sa koneksyon ng browser"
   },
   "proxyConflictHelp": {
-    "message": "Isang extension lang ang pinapayagan ng browser mo na mamahala sa koneksyon nito, at may ibang gumagamit nito ngayon. I-off o alisin ang VPN o proxy extension na iyon mula sa mga extension ng browser, pagkatapos ay piliin ang “$1”: agad na ipagpapatuloy ng FuzeVPN ang proteksyon mo."
+    "message": "Isang extension lang ang pinapayagan ng browser mo na mamahala sa koneksyon nito, at may ibang extension na gumagamit nito ngayon. I-off o alisin ang VPN o proxy extension na iyon mula sa mga extension ng browser: awtomatikong ibabalik ng FuzeVPN ang proteksyon mo. Para panatilihin ang isa pang extension, piliin ang “$1”."
   },
   "proxyConflictWhy": {
     "message": "Bakit ko ito nakikita ngayon?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Hindi mabasa o mabago ang setting na ito. Buksan muli ang mga setting para subukan ulit."
+  },
+  "adBlockerLevel": {
+    "message": "Antas ng pag-block"
+  },
+  "adBlockerLight": {
+    "message": "Magaan"
+  },
+  "adBlockerMedium": {
+    "message": "Balanse"
+  },
+  "adBlockerHard": {
+    "message": "Mahigpit"
+  },
+  "adBlockerRecommended": {
+    "message": "Inirerekomenda"
+  },
+  "adBlockerLightHelp": {
+    "message": "Bina-block ang mga pinakakaraniwang ad at tracking nang hindi nakakaabala sa mga site."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Mas marami ang bina-block. Bihira man, maaaring may feature ng isang site na hindi na gumana."
+  },
+  "adBlockerHardHelp": {
+    "message": "Bina-block ang pinakamaraming puwedeng i-block. Maaaring hindi gumana nang maayos ang ilang site: pag-sign in sa account mo roon, mga video, mas madalas na CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "May site na hindi na gumagana? Bumalik sa “Magaan”, pagkatapos ay i-reload ang page."
+  },
+  "adBlockerAccountWide": {
+    "message": "Nalalapat ang pagpiling ito sa lahat ng device sa iyong account."
   },
   "killSwitch": {
     "message": "Kill switch"
@@ -522,7 +555,7 @@
     "message": "Naglalapat ng mga exception..."
   },
   "siteExclusionsInterrupted": {
-    "message": "Nagambala ang pagbabago. Nananatiling aktibo ang pansamantalang pagharang."
+    "message": "Nagambala ang pagbabago. Subukan muli."
   },
   "siteExclusionsSaveError": {
     "message": "Hindi matapos ang pagbabago. Suriin ang iyong mga setting at subukang muli."

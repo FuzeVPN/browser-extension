@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Koble fra"
   },
+  "disconnectSlow": {
+    "message": "Nettleseren bruker lang tid på å svare. Frakoblingen pågår fortsatt. Start nettleseren på nytt hvis ingenting endrer seg."
+  },
   "subscription": {
     "message": "Abonnement"
   },
@@ -312,7 +315,7 @@
     "message": "En annen utvidelse styrer allerede nettleserens tilkobling"
   },
   "proxyConflictHelp": {
-    "message": "Nettleseren din lar bare én utvidelse styre tilkoblingen, og en annen bruker den akkurat nå. Slå av eller fjern den VPN- eller proxy-utvidelsen under nettleserens utvidelser, og velg deretter «$1»: FuzeVPN gjenopptar beskyttelsen din med en gang."
+    "message": "Nettleseren din lar bare én utvidelse styre tilkoblingen, og en annen bruker den akkurat nå. Slå av eller fjern den VPN- eller proxy-utvidelsen under nettleserens utvidelser: FuzeVPN gjenopptar beskyttelsen din automatisk. Velg «$1» hvis du vil beholde den andre utvidelsen."
   },
   "proxyConflictWhy": {
     "message": "Hvorfor ser jeg dette nå?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Denne innstillingen kunne ikke leses eller endres. Åpne innstillingene på nytt for å prøve igjen."
+  },
+  "adBlockerLevel": {
+    "message": "Blokkeringsnivå"
+  },
+  "adBlockerLight": {
+    "message": "Lett"
+  },
+  "adBlockerMedium": {
+    "message": "Balansert"
+  },
+  "adBlockerHard": {
+    "message": "Strikt"
+  },
+  "adBlockerRecommended": {
+    "message": "Anbefalt"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokkerer de vanligste annonsene og sporerne uten å forstyrre nettstedene."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokkerer mer. I sjeldne tilfeller kan en funksjon på et nettsted slutte å virke."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokkerer så mye som mulig. Noen nettsteder fungerer kanskje ikke som de skal: pålogging på kontoen din der, videoer, hyppigere CAPTCHA-er."
+  },
+  "adBlockerLevelTip": {
+    "message": "Har et nettsted sluttet å virke? Bytt tilbake til «Lett», og last inn siden på nytt."
+  },
+  "adBlockerAccountWide": {
+    "message": "Dette valget gjelder for alle enhetene på kontoen din."
   },
   "killSwitch": {
     "message": "Kill switch"
@@ -522,7 +555,7 @@
     "message": "Bruker unntak …"
   },
   "siteExclusionsInterrupted": {
-    "message": "Endring avbrutt. Den midlertidige blokkeringen forblir aktiv."
+    "message": "Endring avbrutt. Prøv igjen."
   },
   "siteExclusionsSaveError": {
     "message": "Kunne ikke fullføre endringen. Sjekk innstillingene og prøv igjen."

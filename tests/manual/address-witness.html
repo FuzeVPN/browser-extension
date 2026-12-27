@@ -1,0 +1,491 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <!-- The browser itself refuses any request but the reading: no address can leave the page. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; connect-src https://ipv4.icanhazip.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Témoin d'adresse</title>
+    <style>
+      body {
+        max-width: 60rem;
+        margin: 0 auto;
+        padding: 1rem;
+        color: #1b1f24;
+        background: #fff;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 1.4rem;
+      }
+      #status {
+        padding: 1rem;
+        border: 3px solid #6b7280;
+        border-radius: 0.5rem;
+        background: #f3f4f6;
+      }
+      #status[data-level="calm"] {
+        border-color: #15803d;
+        background: #f0fdf4;
+      }
+      #status[data-level="warning"] {
+        border-color: #b45309;
+        background: #fffbeb;
+      }
+      #status[data-level="alarm"] {
+        border-color: #7f1d1d;
+        color: #fff;
+        background: #b91c1c;
+      }
+      #title {
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 700;
+      }
+      #detail {
+        margin: 0.25rem 0 0;
+      }
+      label,
+      button,
+      input {
+        font: inherit;
+      }
+      button,
+      #home {
+        padding: 0.35rem 0.75rem;
+      }
+      #requested {
+        width: 1.25rem;
+        height: 1.25rem;
+        vertical-align: middle;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        padding: 0.25rem 0.5rem;
+        border-bottom: 1px solid #d1d5db;
+        text-align: left;
+        vertical-align: top;
+      }
+      td:first-child {
+        white-space: nowrap;
+      }
+      tr[data-leak] {
+        color: #fff;
+        background: #b91c1c;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Témoin d'adresse</h1>
+    <p>
+      Cette page demande toutes les 2 secondes à ipv4.icanhazip.com quelle adresse il voit. Elle
+      devient rouge si c'est celle de la maison alors que la protection est demandée.
+    </p>
+    <p>
+      <strong>Ce qu'elle contrôle :</strong> seulement l'adresse IPv4 vue par ce service, pour les
+      pages de ce navigateur. Elle ne contrôle ni l'IPv6, ni les autres applications, ni les
+      recherches de noms de sites (DNS). Une page sans alarme ne prouve donc pas que tout passe par
+      le VPN.
+    </p>
+    <p>
+      Rien d'autre n'est envoyé. Le journal reste dans ce navigateur. Gardez cette page seule dans
+      sa fenêtre, toujours visible : une fenêtre cachée est ralentie.
+    </p>
+
+    <section id="status" role="status">
+      <p id="title">Démarrage…</p>
+      <p id="detail"></p>
+    </section>
+    <p>Adresse vue : <strong id="address">aucune</strong></p>
+    <p>
+      Le témoin a déjà vu : l'adresse de la maison, <strong id="seenHome">non</strong> ; une autre
+      adresse, <strong id="seenOther">non</strong>. Il ne prouve rien tant qu'il n'a pas vu les
+      deux.
+    </p>
+
+    <h2>1. Adresse de la maison</h2>
+    <p>À faire avant tout, VPN coupé.</p>
+    <p>
+      <label for="home">Adresse de la maison</label>
+      <input id="home" inputmode="decimal" autocomplete="off" spellcheck="false" />
+      <button id="saveHome" type="button">Enregistrer</button>
+      <button id="takeHome" type="button">Prendre l'adresse vue</button>
+      <span id="homeResult" role="status"></span>
+    </p>
+
+    <h2>2. Protection</h2>
+    <p>
+      <label><input id="requested" type="checkbox" /> Protection demandée</label>
+    </p>
+    <p>
+      Cochez dès que FuzeVPN affiche « Protégé dans ce navigateur ». Décochez juste avant de cliquer
+      sur « Déconnecter ». Entre les deux, ne touchez plus à cette case.
+    </p>
+
+    <h2>3. Journal</h2>
+    <p>
+      <button id="export" type="button">Exporter le journal</button>
+      <button id="clear" type="button">Tout effacer et recommencer</button>
+    </p>
+    <p>
+      Le fichier exporté remplace l'adresse de la maison par « adresse de la maison ». Il contient
+      les autres adresses vues.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Heure de l'ordinateur</th>
+          <th scope="col">Ce qui s'est passé</th>
+        </tr>
+      </thead>
+      <tbody id="journal"></tbody>
+    </table>
+    <p id="more" hidden>
+      Seules les 300 dernières lignes sont affichées. L'export les contient toutes.
+    </p>
+
+    <script>
+      "use strict";
+      const SERVICE = "https://ipv4.icanhazip.com/";
+      const PERIOD_MS = 2_000;
+      const TIMEOUT_MS = 5_000;
+      // Ten seconds without the timer: a sleep, a hidden window or a frozen page.
+      const GAP_MS = 10_000;
+      const SHIFT_MS = 2_000;
+      const SHOWN = 300;
+      const HOMES = "fuzevpn-witness-homes";
+      const REQUESTED = "fuzevpn-witness-requested";
+      const JOURNAL = "fuzevpn-witness-journal";
+      const LAST = "fuzevpn-witness-last";
+
+      const element = (id) => document.getElementById(id);
+
+      // The storage alone holds the truth: two open witnesses then share one journal.
+      const memory = new Map();
+      let unsaved = false;
+      function read(key, initial) {
+        try {
+          const text = unsaved ? null : localStorage.getItem(key);
+          if (text !== null) memory.set(key, JSON.parse(text));
+        } catch {
+          unsaved = true;
+        }
+        return memory.get(key) ?? initial;
+      }
+      function write(key, value) {
+        memory.set(key, value);
+        try {
+          if (!unsaved) localStorage.setItem(key, JSON.stringify(value));
+        } catch {
+          unsaved = true;
+        }
+      }
+      const homes = () => read(HOMES, []);
+      const requested = () => read(REQUESTED, false);
+      const journal = () => read(JOURNAL, []);
+      const append = (entry) => write(JOURNAL, [...journal(), entry]);
+      const isLeak = (entry, known) =>
+        entry.kind === "address" && entry.requested && known.includes(entry.address);
+
+      function isAddress(text) {
+        const parts = text.split(".");
+        return parts.length === 4 && parts.every((part) => /^\d{1,3}$/.test(part) && part < 256);
+      }
+
+      const time = (at) => new Date(at).toLocaleString("fr-FR");
+      function duration(ms) {
+        const seconds = Math.round(Math.abs(ms) / 1_000);
+        const parts = [
+          [Math.floor(seconds / 3_600), "h"],
+          [Math.floor((seconds % 3_600) / 60), "min"],
+          [seconds % 60, "s"],
+        ].filter(([value]) => value);
+        return parts.map(([value, unit]) => `${value} ${unit}`).join(" ") || "0 s";
+      }
+      const moved = (ms) => `${ms > 0 ? "avancé" : "reculé"} de ${duration(ms)}`;
+
+      function describe(entry, known) {
+        const box = entry.requested ? "protection demandée" : "protection non demandée";
+        switch (entry.kind) {
+          case "open":
+            if (entry.silence === null) return "Page ouverte pour la première fois";
+            return entry.silence < 0
+              ? `Page rouverte : l'horloge a reculé de ${duration(entry.silence)}`
+              : `Page rouverte après ${duration(entry.silence)} sans contrôle`;
+          case "home":
+            return "Adresse de la maison enregistrée";
+          case "requested":
+            return entry.value ? "Case cochée : protection demandée" : "Case décochée";
+          case "address":
+            if (!known.includes(entry.address)) return `Adresse ${entry.address} (${box})`;
+            return `${entry.requested ? "ALARME : adresse" : "Adresse"} de la maison (${box})`;
+          case "silent":
+            return `Pas de réponse : ${entry.reason} (${box})`;
+          case "back":
+            return `Réponse revenue après ${duration(entry.lasted)} (${entry.missed} lecture${entry.missed > 1 ? "s" : ""} sans réponse)`;
+          case "shift":
+            return `L'horloge de l'ordinateur a ${moved(entry.by)}`;
+          case "gap": {
+            const by = entry.clock - entry.counter;
+            // Only Windows seems to go on counting during a sleep.
+            if (entry.counter <= GAP_MS)
+              return `L'horloge a ${moved(by)} d'un coup : ordinateur en veille, ou heure changée`;
+            const hole = `Trou de ${duration(entry.counter)} : ordinateur en veille, fenêtre cachée ou page figée`;
+            return Math.abs(by) > SHIFT_MS ? `${hole} ; l'horloge a aussi ${moved(by)}` : hole;
+          }
+          default:
+            return "Ligne illisible";
+        }
+      }
+
+      // What this opening of the page has seen last.
+      let current = null;
+      let missed = 0;
+      let missedSince = 0;
+      const pending = [];
+
+      function record({ at, requested, answer }) {
+        if (!answer.address) {
+          if (!missed) {
+            missedSince = at;
+            append({ at, kind: "silent", reason: answer.reason, requested });
+          }
+          missed += 1;
+          return;
+        }
+        if (missed) append({ at, kind: "back", missed, lasted: at - missedSince });
+        missed = 0;
+        const { address } = answer;
+        if (current?.address !== address || current.requested !== requested)
+          append({ at, kind: "address", address, requested });
+        current = { address, requested };
+      }
+
+      async function ask() {
+        try {
+          const response = await fetch(SERVICE, {
+            cache: "no-store",
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+          });
+          if (!response.ok) return { reason: `le service répond « ${response.status} »` };
+          const address = (await response.text()).trim();
+          return isAddress(address) ? { address } : { reason: "réponse illisible" };
+        } catch (error) {
+          return {
+            reason:
+              error?.name === "TimeoutError"
+                ? `plus de ${duration(TIMEOUT_MS)}`
+                : "connexion coupée ou refusée",
+          };
+        }
+      }
+
+      let clock = Date.now();
+      let counter = performance.now();
+      function watchClock() {
+        const elapsed = { clock: Date.now() - clock, counter: performance.now() - counter };
+        clock += elapsed.clock;
+        counter += elapsed.counter;
+        const by = elapsed.clock - elapsed.counter;
+        if (Math.max(elapsed.clock, elapsed.counter) > GAP_MS)
+          append({ at: clock, kind: "gap", ...elapsed });
+        else if (Math.abs(by) > SHIFT_MS) append({ at: clock, kind: "shift", by });
+        write(LAST, clock);
+      }
+
+      function tick() {
+        watchClock();
+        // The box counts as it was when the request left. A request which hangs does not
+        // hold back the next one, and the answers are recorded in the order of the requests.
+        const request = { at: clock, requested: requested(), answer: null };
+        pending.push(request);
+        void ask().then((answer) => {
+          request.answer = answer;
+          while (pending[0]?.answer) record(pending.shift());
+          render();
+        });
+        render();
+      }
+
+      function status(entries, known) {
+        const leaks = entries.filter((entry) => isLeak(entry, known));
+        if (leaks.length)
+          return [
+            "alarm",
+            "ALARME : adresse de la maison vue pendant la protection",
+            `Première fois : ${time(leaks[0].at)}. Dernière fois : ${time(leaks.at(-1).at)}. Arrêtez l'essai. Exportez tout de suite le journal de connexion de FuzeVPN (il ne garde que 10 minutes), puis celui de cette page.`,
+          ];
+        if (unsaved)
+          return [
+            "warning",
+            "Le journal n'est plus enregistré",
+            "Il disparaîtra avec cette page. Exportez-le maintenant, puis vérifiez que ce navigateur garde les données des sites.",
+          ];
+        if (!known.length)
+          return [
+            "warning",
+            "Adresse de la maison inconnue",
+            "Sans elle, aucune alarme n'est possible. Faites l'étape 1.",
+          ];
+        if (!current || missed)
+          return [
+            "warning",
+            "Pas de réponse",
+            "Normal si Internet est coupé ou si FuzeVPN bloque la navigation. Un témoin muet ne prouve rien.",
+          ];
+        if (!entries.some(({ address }) => known.includes(address)))
+          return [
+            "warning",
+            "Adresse de la maison jamais vue",
+            "Elle est peut-être mal recopiée : aucune alarme ne serait alors possible. VPN coupé, choisissez « Prendre l'adresse vue ».",
+          ];
+        if (!requested())
+          return [
+            "idle",
+            "Protection non demandée",
+            "L'alarme est coupée tant que la case est vide.",
+          ];
+        if (!current.requested) return ["idle", "Lecture en cours", ""];
+        return ["calm", "Rien à signaler", "L'adresse vue n'est pas celle de la maison."];
+      }
+
+      let drawn = "";
+      function render() {
+        const entries = journal();
+        const known = homes();
+        const [level, title, detail] = status(entries, known);
+        element("status").dataset.level = level;
+        for (const [id, text] of [
+          ["title", title],
+          ["detail", detail],
+        ])
+          if (element(id).textContent !== text) element(id).textContent = text;
+        document.title = level === "alarm" ? "ALARME · Témoin d'adresse" : "Témoin d'adresse";
+        element("address").textContent = missed || !current ? "aucune" : current.address;
+        const seen = entries.filter((entry) => entry.kind === "address");
+        const has = (home) => seen.some(({ address }) => known.includes(address) === home);
+        element("seenHome").textContent = has(true) ? "oui" : "non";
+        element("seenOther").textContent = known.length && has(false) ? "oui" : "non";
+        element("requested").checked = requested();
+        // The address of a protected browser is never the one of the house.
+        element("takeHome").disabled = requested() || missed > 0 || !current;
+        const version = `${entries.length}/${entries.at(-1)?.at}/${known.length}`;
+        if (version === drawn) return;
+        drawn = version;
+        element("more").hidden = entries.length <= SHOWN;
+        element("journal").replaceChildren(
+          ...entries
+            .slice(-SHOWN)
+            .reverse()
+            .map((entry) => {
+              const row = document.createElement("tr");
+              if (isLeak(entry, known)) row.dataset.leak = "";
+              for (const text of [time(entry.at), describe(entry, known)]) {
+                const cell = document.createElement("td");
+                cell.textContent = text;
+                row.append(cell);
+              }
+              return row;
+            }),
+        );
+      }
+
+      function saveHome(text) {
+        const address = text.trim();
+        const valid = isAddress(address);
+        element("homeResult").textContent = valid
+          ? "Adresse enregistrée."
+          : "Ce n'est pas une adresse IPv4, comme 203.0.113.7.";
+        if (!valid) return;
+        // An earlier one stays: an Internet box can change address during the test, and the
+        // journal is judged again with every address of the house.
+        if (!homes().includes(address)) {
+          write(HOMES, [...homes(), address]);
+          append({ at: Date.now(), kind: "home" });
+        }
+        element("home").value = address;
+        render();
+      }
+
+      function exported() {
+        const entries = journal();
+        const known = homes();
+        return [
+          "Témoin d'adresse FuzeVPN",
+          `Exporté le ${time(Date.now())} (${new Date().toISOString()})`,
+          `Navigateur : ${navigator.userAgent}`,
+          `Alarmes : ${entries.filter((entry) => isLeak(entry, known)).length}`,
+          `Adresse de la maison connue : ${known.length ? "oui" : "non"}`,
+          "",
+          ...entries.map(
+            (entry) =>
+              `${new Date(entry.at).toISOString()} | ${time(entry.at)} | ${describe(entry, known)}`,
+          ),
+          "",
+        ].join("\r\n");
+      }
+
+      element("saveHome").addEventListener("click", () => saveHome(element("home").value));
+      element("takeHome").addEventListener("click", () => {
+        const address = current?.address ?? "";
+        const underProtection = journal().some(
+          (entry) => entry.requested && entry.address === address && !homes().includes(address),
+        );
+        // Until the reading which follows the stop, the address seen is still the one of the VPN.
+        if (
+          underProtection &&
+          !confirm(
+            "Cette adresse a été vue pendant la protection. FuzeVPN est-il arrêté depuis plus de 10 secondes ? Si oui, choisissez OK : le témoin deviendra rouge. Sinon, choisissez Annuler et attendez.",
+          )
+        )
+          return;
+        saveHome(address);
+      });
+      element("requested").addEventListener("change", (event) => {
+        const value = event.target.checked;
+        write(REQUESTED, value);
+        append({ at: Date.now(), kind: "requested", value });
+        render();
+      });
+      element("export").addEventListener("click", () => {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([exported()], { type: "text/plain" }));
+        link.download = `temoin-adresse-${new Date().toISOString().slice(0, 16).replace(":", "")}.txt`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      });
+      element("clear").addEventListener("click", () => {
+        if (!confirm("Effacer le journal et l'adresse de la maison ? Exportez le journal d'abord."))
+          return;
+        unsaved = false;
+        write(HOMES, []);
+        write(REQUESTED, false);
+        write(JOURNAL, []);
+        append({ at: Date.now(), kind: "open", silence: null });
+        current = null;
+        element("home").value = "";
+        element("homeResult").textContent = "";
+        render();
+      });
+
+      const last = read(LAST, null);
+      append({ at: clock, kind: "open", silence: last === null ? null : clock - last });
+      element("home").value = homes().at(-1) ?? "";
+      tick();
+      setInterval(tick, PERIOD_MS);
+    </script>
+  </body>
+</html>

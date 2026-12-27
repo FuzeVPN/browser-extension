@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Kapcsolat bontása"
   },
+  "disconnectSlow": {
+    "message": "A böngésző lassan válaszol. A kapcsolat bontása még folyamatban van. Ha nem változik semmi, indítsa újra a böngészőt."
+  },
   "subscription": {
     "message": "Előfizetés"
   },
@@ -312,7 +315,7 @@
     "message": "Egy másik bővítmény már kezeli a böngésző kapcsolatát"
   },
   "proxyConflictHelp": {
-    "message": "A böngészője egyszerre csak egy bővítménynek engedi a kapcsolata kezelését, és most egy másik használja. Kapcsolja ki vagy távolítsa el azt a VPN- vagy proxybővítményt a böngésző bővítményei között, majd válassza a(z) „$1” lehetőséget: a FuzeVPN azonnal folytatja a védelmet."
+    "message": "A böngészője egyszerre csak egy bővítménynek engedi a kapcsolata kezelését, és most egy másik használja. Kapcsolja ki vagy távolítsa el azt a VPN- vagy proxybővítményt a böngésző bővítményei között: a FuzeVPN automatikusan visszaállítja a védelmet. Ha a másik bővítményt szeretné megtartani, válassza a „$1” lehetőséget."
   },
   "proxyConflictWhy": {
     "message": "Miért látom ezt most?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Ezt a beállítást nem sikerült beolvasni vagy módosítani. Az újrapróbáláshoz nyissa meg újra a beállításokat."
+  },
+  "adBlockerLevel": {
+    "message": "Blokkolási szint"
+  },
+  "adBlockerLight": {
+    "message": "Enyhe"
+  },
+  "adBlockerMedium": {
+    "message": "Kiegyensúlyozott"
+  },
+  "adBlockerHard": {
+    "message": "Szigorú"
+  },
+  "adBlockerRecommended": {
+    "message": "Ajánlott"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokkolja a leggyakoribb hirdetéseket és nyomkövetőket, anélkül hogy zavarná a webhelyek működését."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Többet blokkol. Ritkán előfordulhat, hogy egy webhely valamelyik funkciója nem működik tovább."
+  },
+  "adBlockerHardHelp": {
+    "message": "A lehető legtöbbet blokkolja. Egyes webhelyek hibásan működhetnek: bejelentkezés a webhelyen lévő fiókjába, videók, gyakoribb CAPTCHA-k."
+  },
+  "adBlockerLevelTip": {
+    "message": "Egy webhely már nem működik? Váltson vissza az „Enyhe” szintre, majd töltse be újra az oldalt."
+  },
+  "adBlockerAccountWide": {
+    "message": "Ez a választás a fiókjához tartozó összes eszközre vonatkozik."
   },
   "killSwitch": {
     "message": "Vészleállító"
@@ -522,7 +555,7 @@
     "message": "Kivételek alkalmazása…"
   },
   "siteExclusionsInterrupted": {
-    "message": "A módosítás megszakadt. Az ideiglenes védelem érvényben marad."
+    "message": "A módosítás megszakadt. Próbálja újra."
   },
   "siteExclusionsSaveError": {
     "message": "Nem sikerült befejezni a módosítást. Ellenőrizze a beállításokat, és próbálja újra."

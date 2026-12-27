@@ -30,14 +30,14 @@ describe("popup compatibility during extension updates", () => {
   });
 
   it("takes the ad blocker for unread when a worker says nothing readable of it", () => {
-    const unread = { enabled: null, available: true };
+    const unread = { enabled: null, level: null, available: true };
     expect(popupSnapshot({ ...connected, adBlocking: undefined }).adBlocking).toEqual(unread);
     for (const adBlocking of [
       null,
       true,
       {},
-      { enabled: "yes", available: true },
-      { enabled: true },
+      { enabled: "yes", level: "light", available: true },
+      { enabled: true, level: "light" },
     ])
       expect(
         popupSnapshot({ ...connected, adBlocking }).adBlocking,
@@ -46,12 +46,21 @@ describe("popup compatibility during extension updates", () => {
   });
 
   it("copies the ad blocker a worker published, and nothing more of it", () => {
-    const published = { enabled: true, available: false, userId: "user" };
+    const published = { enabled: true, level: "hard", available: false, userId: "user" };
     const normalized = popupSnapshot({ ...connected, adBlocking: published });
-    expect(normalized.adBlocking).toEqual({ enabled: true, available: false });
+    expect(normalized.adBlocking).toEqual({ enabled: true, level: "hard", available: false });
     expect(normalized.adBlocking).not.toBe(published);
     // The shared empty state is never handed out to be changed.
     expect(popupSnapshot(connected).adBlocking).not.toBe(EMPTY_SNAPSHOT.adBlocking);
+  });
+
+  it("keeps the switch of the ad blocker usable when only its level is unreadable", () => {
+    for (const level of [undefined, null, "", "extreme", "LIGHT", 1, ["light"]])
+      expect(
+        popupSnapshot({ ...connected, adBlocking: { enabled: true, level, available: true } })
+          .adBlocking,
+        JSON.stringify(level),
+      ).toEqual({ enabled: true, level: null, available: true });
   });
 
   it("keeps legacy capability unavailable across repeated renders and preserves errors/devices", () => {

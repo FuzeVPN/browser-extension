@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "斷開連接"
   },
+  "disconnectSlow": {
+    "message": "瀏覽器回應緩慢。仍在斷開連接。如果沒有變化，請重新啟動瀏覽器。"
+  },
   "subscription": {
     "message": "訂閱"
   },
@@ -312,7 +315,7 @@
     "message": "另一個擴充功能已在管理瀏覽器的連線"
   },
   "proxyConflictHelp": {
-    "message": "您的瀏覽器只允許一個擴充功能管理其連線，而目前另一個擴充功能正在使用它。請在瀏覽器的擴充功能中停用或移除該 VPN 或代理伺服器擴充功能，然後選取「$1」：FuzeVPN 會立即恢復對您的保護。"
+    "message": "您的瀏覽器只允許一個擴充功能管理其連線，而目前另一個擴充功能正在使用它。請在瀏覽器的擴充功能中停用或移除該 VPN 或代理伺服器擴充功能，FuzeVPN 會自動恢復對您的保護。如要保留另一個擴充功能，請選取「$1」。"
   },
   "proxyConflictWhy": {
     "message": "為什麼我現在會看到這則訊息？"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "無法讀取或變更此設定。請重新開啟設定後再試一次。"
+  },
+  "adBlockerLevel": {
+    "message": "攔截等級"
+  },
+  "adBlockerLight": {
+    "message": "輕度"
+  },
+  "adBlockerMedium": {
+    "message": "平衡"
+  },
+  "adBlockerHard": {
+    "message": "嚴格"
+  },
+  "adBlockerRecommended": {
+    "message": "建議"
+  },
+  "adBlockerLightHelp": {
+    "message": "攔截最常見的廣告與追蹤器，不影響網站使用。"
+  },
+  "adBlockerMediumHelp": {
+    "message": "攔截更多內容。在極少數情況下，網站的某項功能可能無法使用。"
+  },
+  "adBlockerHardHelp": {
+    "message": "盡可能攔截最多內容。部分網站可能無法正常使用，例如無法登入網站帳戶、影片無法播放，或更常出現人機驗證（CAPTCHA）。"
+  },
+  "adBlockerLevelTip": {
+    "message": "網站無法正常使用了？請切換回「輕度」，然後重新載入頁面。"
+  },
+  "adBlockerAccountWide": {
+    "message": "此選擇適用於您帳戶下的所有裝置。"
   },
   "killSwitch": {
     "message": "終止開關"
@@ -522,7 +555,7 @@
     "message": "正在套用例外..."
   },
   "siteExclusionsInterrupted": {
-    "message": "變更已中斷。臨時阻止仍然有效。"
+    "message": "變更已中斷。再試一次。"
   },
   "siteExclusionsSaveError": {
     "message": "無法完成更改。檢查您的設定並重試。"

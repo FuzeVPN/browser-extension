@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { extensionApi, registerPlatformEvents, inspectWebRtc } from "@platform/bridge";
+import {
+  ALARMS_CAN_BE_SILENT,
+  extensionApi,
+  registerPlatformEvents,
+  inspectWebRtc,
+} from "@platform/bridge";
 import { ApiClient } from "../api/client";
 import { ExtensionWebAuthService } from "../auth/web-auth";
 import { IndexedDbDeviceIdentityService } from "../device/device-identity";
@@ -26,6 +31,7 @@ import { AccountSessions, RenewingApi } from "./account-sessions";
 import { ProxyAuthHandler } from "./proxy-auth";
 import { PlatformProxyService } from "./proxy-controller";
 import { ExtensionAlarmService } from "./session-refresh";
+import { SilentAlarmWatch } from "./silent-alarms";
 import { AppController, failedCommand } from "./state-machine";
 import { PlatformNetworkSafetyService } from "./network-safety";
 import { PlatformRouteGuard, type RouteGuardState } from "./route-guard";
@@ -75,6 +81,15 @@ function accountContext(snapshot: AppSnapshot): string {
 
 function isCurrentView(message: ExtensionRequest): boolean {
   return message.accountContext === accountContext(controller.getSnapshot());
+}
+
+/**
+ * The account which this sign-out closes has ended by itself, refused by the server for
+ * instance. There is no other to close by mistake, and what protects it is still to be
+ * released: the user has asked for that as well.
+ */
+function closesEndedAccount(message: ExtensionRequest): boolean {
+  return message.type === "logout" && !cancelLoginPreparation && controller.isSignedOut();
 }
 /** Moves whenever something a route decision rests on has changed. */
 let routingRevision = 0;
@@ -201,6 +216,25 @@ const controller = new AppController({
     return (requestedMode ?? preferences.automatic) ? preferences.recommendedLocationId : undefined;
   },
 });
+const LAST_ALARM_KEY = "fuzevpnLastAlarm";
+const silentAlarms = ALARMS_CAN_BE_SILENT
+  ? new SilentAlarmWatch({
+      storage: {
+        async read() {
+          return (await extensionApi.storage.session.get(LAST_ALARM_KEY))[LAST_ALARM_KEY];
+        },
+        async write(at) {
+          await extensionApi.storage.session.set({ [LAST_ALARM_KEY]: at });
+        },
+      },
+      inUse: () => controller.isSessionInUse(),
+      relieve: () => {
+        noteWorkerActivity();
+        return controller.relieveSilentAlarms();
+      },
+      now: Date.now,
+    })
+  : null;
 new PlatformRouteGuard({
   readState: readRouteGuardState,
   extensionRoot: () => extensionApi.runtime.getURL(""),
@@ -393,6 +427,11 @@ new ProxyAuthHandler({
       throw error;
     }
   },
+  onRequest: () => {
+    if (controller.noteRequest()) noteWorkerActivity();
+    // The clock may just have been set back.
+    silentAlarms?.check();
+  },
   now: Date.now,
   restoreTimeoutMs: PROXY_AUTH_RESTORE_TIMEOUT_MS,
 }).register();
@@ -422,7 +461,11 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
     return true;
   }
   if (!isExtensionRequest(message)) return false;
-  if (requiresAccountContext(message.type) && !isCurrentView(message)) {
+  if (
+    requiresAccountContext(message.type) &&
+    !isCurrentView(message) &&
+    !closesEndedAccount(message)
+  ) {
     // Reject before a stale logout can clear the new owner's histories, or a stale
     // location command can cancel an operation. The popup alone knows whether the
     // command still stands: nothing of it is started here.
@@ -434,9 +477,19 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
       } satisfies ExtensionResponse);
     // A restart may first hear from an older popup. Resolve the new worker's
     // selected location before returning the view which the command is sent again from.
-    void restoreForPopup().then(reject, reject);
+    // Preferences which cannot be read do not keep an ended account from being closed.
+    const settle = () => (closesEndedAccount(message) ? carryOut(message, sendResponse) : reject());
+    void restoreForPopup().then(settle, settle);
     return true;
   }
+  carryOut(message, sendResponse);
+  return true;
+});
+
+function carryOut(
+  message: ExtensionRequest,
+  sendResponse: (response: ExtensionResponse) => void,
+): void {
   if (message.type === "logout") diagnostics.syncAccount(true);
   const recordConnection = connectionJournal.capture();
   const finishTrace = beginConnectionCommand(message, recordConnection);
@@ -459,10 +512,10 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
         snapshot: localizedSnapshot(),
       } satisfies ExtensionResponse);
     });
-  return true;
-});
+}
 
 extensionApi.alarms.onAlarm.addListener((alarm) => {
+  silentAlarms?.delivered();
   if (alarm.name === DIAGNOSTIC_HISTORY_ALARM) {
     // Due before this worker existed: the purge started it, and nothing else has.
     if (alarm.scheduledTime <= workerStartedAt && !workerActivity && !purgeOnlyWorker) {
@@ -515,6 +568,7 @@ registerPlatformEvents({
   },
 });
 
+void silentAlarms?.restore();
 runBackgroundEvent("initialize", async () => {
   try {
     await controller.initialize();
@@ -841,7 +895,9 @@ async function handleMessage(
     case "refresh_ad_blocking":
       return controller.refreshAdBlocking();
     case "set_ad_blocking":
-      return controller.setAdBlocking(message.enabled);
+      return controller.setAdBlocking({ enabled: message.enabled });
+    case "set_ad_blocking_level":
+      return controller.setAdBlocking({ level: message.level });
     case "reset_device_identity":
       return controller.resetDeviceIdentity();
   }
@@ -1054,6 +1110,7 @@ function publishSnapshot(snapshot: AppSnapshot): void {
     /* Diagnostics cannot interrupt state publication. */
   }
   network.observe(snapshot);
+  silentAlarms?.check();
   if (
     snapshot.profile &&
     preferenceOwner.isSettled(snapshot.profile.userId) &&
@@ -1284,7 +1341,15 @@ function updateAction(snapshot: AppSnapshot): void {
   const visual = statusVisual(snapshot.status);
   showIcon(visual.icon);
   void clearBadge();
-  showTitle(language.message(visual.titleKey));
+  // Without the kill switch, pages open unprotected until the connection is back, whether it
+  // failed, waits for its turn or needs a new sign-in. A change of location which failed is
+  // an error too, over the protection which it left in place.
+  const exposed =
+    ["error", "disconnected", "logged_out"].includes(snapshot.status) &&
+    snapshot.protectionRequested &&
+    !snapshot.protected &&
+    snapshot.blockingScope === "none";
+  showTitle(language.message(exposed ? "statusProtectionUnavailable" : visual.titleKey));
 }
 
 async function updateActionIcon(name: string, current: () => boolean): Promise<boolean> {

@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Odpojit"
   },
+  "disconnectSlow": {
+    "message": "Prohlížeč reaguje pomalu. Odpojování pokračuje. Pokud se nic nezmění, restartujte prohlížeč."
+  },
   "subscription": {
     "message": "Předplatné"
   },
@@ -312,7 +315,7 @@
     "message": "Připojení prohlížeče už spravuje jiné rozšíření"
   },
   "proxyConflictHelp": {
-    "message": "Váš prohlížeč dovoluje spravovat své připojení jen jednomu rozšíření a právě ho používá jiné. Vypněte nebo odeberte toto rozšíření VPN či proxy v rozšířeních prohlížeče a pak zvolte „$1“: FuzeVPN vaši ochranu ihned obnoví."
+    "message": "Váš prohlížeč dovoluje spravovat své připojení jen jednomu rozšíření a právě ho používá jiné. Vypněte nebo odeberte toto rozšíření VPN či proxy v rozšířeních prohlížeče: FuzeVPN vaši ochranu automaticky obnoví. Chcete-li si druhé rozšíření ponechat, zvolte „$1“."
   },
   "proxyConflictWhy": {
     "message": "Proč to vidím právě teď?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Toto nastavení se nepodařilo načíst ani změnit. Otevřete nastavení znovu a zkuste to ještě jednou."
+  },
+  "adBlockerLevel": {
+    "message": "Úroveň blokování"
+  },
+  "adBlockerLight": {
+    "message": "Mírná"
+  },
+  "adBlockerMedium": {
+    "message": "Vyvážená"
+  },
+  "adBlockerHard": {
+    "message": "Přísná"
+  },
+  "adBlockerRecommended": {
+    "message": "Doporučeno"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokuje nejběžnější reklamy a sledovací prvky, fungování webů přitom nenarušuje."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokuje více. Ve vzácných případech může některá funkce webu přestat fungovat."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokuje co nejvíce. Některé weby nemusí fungovat správně: přihlášení k účtu na daném webu, videa, častější CAPTCHA."
+  },
+  "adBlockerLevelTip": {
+    "message": "Přestal některý web fungovat? Vraťte se na úroveň „Mírná“ a znovu načtěte stránku."
+  },
+  "adBlockerAccountWide": {
+    "message": "Tato volba platí pro všechna zařízení ve vašem účtu."
   },
   "killSwitch": {
     "message": "Kill switch"
@@ -522,7 +555,7 @@
     "message": "Použití výjimek…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Změna přerušena. Dočasné blokování zůstává aktivní."
+    "message": "Změna přerušena. Zkuste to znovu."
   },
   "siteExclusionsSaveError": {
     "message": "Změnu se nepodařilo dokončit. Zkontrolujte nastavení a zkuste to znovu."

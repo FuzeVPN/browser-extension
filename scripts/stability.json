@@ -1433,7 +1433,9 @@
     "group": 6,
     "priority": "P3",
     "status": "corrected",
-    "tests": ["OK C7 is left out alone, without blocking the browser or losing the other sites"]
+    "tests": [
+      "OK C7 a saved site which became a public suffix keeps its subdomains, and nothing is rewritten"
+    ]
   },
   {
     "baseline": "1.1.12",
@@ -1669,8 +1671,8 @@
     "priority": "P3",
     "status": "corrected",
     "tests": [
-      "OK IP3 the answer to an interrupted change already names the location which stands",
-      "OK IP3 the popup says that a disconnection left the location unchanged"
+      "OK IP3 a change interrupted by a stop or an expiry leaves the requested location selected",
+      "OK IP3 the popup shows the location which a disconnection kept, without a message"
     ]
   },
   {
@@ -1705,7 +1707,7 @@
     "group": 4,
     "priority": "P3",
     "status": "corrected",
-    "tests": ["OK REP3 withdraws the message once the WebRTC setting returns, without reconnecting"]
+    "tests": ["OK REP3 withdraws the message once the WebRTC setting returns, then connects again"]
   },
   {
     "baseline": "1.1.12",
@@ -1716,6 +1718,215 @@
     "tests": [
       "OK REP4 an unconfirmed connection is told with what happens next",
       "OK REP4 announces and stores the date of the retry with its alarm"
+    ]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "REP3",
+    "group": 4,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK REP3 connects once by itself after the last held setting is given back",
+      "OK REP3 never connects after a disconnection asked for during the hold or the wait",
+      "OK REP3 a VPN which serves the pages is never replaced without being asked",
+      "OK REP3 extensions which contend for the setting get longer delays, then a click",
+      "OK REP3 names the proxy while another extension holds it along with WebRTC"
+    ]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "N7",
+    "group": 10,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK N7 keeps a favorite and a choice made while another extension refuses the start-up",
+      "OK N7 the explanation which is being read stays open through each new attempt",
+      "OK N7 gives the popup the account and the locations while something refuses the start-up",
+      "OK N7 asks the service for nothing until the popup is opened",
+      "OK N7 chooses a location while the start-up is refused, and keeps the list",
+      "OK N7 says that the list could not be read, then reads it when asked again",
+      "OK N7 leaves an ended account session to the restoration which follows",
+      "OK N7 removes a refused account without giving the pages back",
+      "OK N7 never publishes a new attempt without the cause which it still meets"
+    ]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "IFT1",
+    "group": 11,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK IFT1 an interrupted change of the exclusions only asks to try again, in every language",
+      "OK IFT1 names the sites outside the VPN without a word for removed ones",
+      "OK IFT1 never says that a stopped protection continues",
+      "OK IFT1 addresses the reader in one way in German and in Dutch",
+      "OK IFT1 the excluded sites and the VPN location have two names in Arabic",
+      "OK IFT1 keeps the English name of the Firefox page next to its translation, where Firefox has none",
+      "OK IFT1 the slow disconnection has its own text in every language",
+      "OK IFT1 the text about another extension names one button, in its last sentence",
+      "OK IFT1 it announces neither a block nor a protection when that change left them unverified"
+    ]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "HEURE1",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": ["OK HEURE1 keeps the protection after a clock set back two hours and a restart"]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "TEMPS1",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK TEMPS1 is made by the page which follows its delay when the alarm stays silent"]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "IP3",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK IP3 the popup says that a disconnection could not keep the location asked for",
+      "OK IP3 a newer choice made in another window stands after a stop",
+      "OK IP3 a newer choice made in another window stands after an expiry",
+      "OK IP3 a stop received at any step of the change keeps the location asked for",
+      "OK IP3 the mode asked for is kept with its location",
+      "OK IP3 the next connection goes there, and a restart makes none by itself",
+      "OK IP3 a preference being written holds the stop for three seconds at most",
+      "OK IP3 a refused recording of the location does not prevent the stop",
+      "OK IP3 the account closed during a change does not leave that location to another one"
+    ]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "ECH1",
+    "group": 8,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ECH1 the click shows the stop at once, without waiting for the extension",
+      "OK ECH1 the button of the recovery panel shows it at once as well",
+      "OK ECH1 a stop which the extension does not take up can be asked for again",
+      "OK ECH1 the slow message counts from the click, or from the opening of the popup",
+      "OK ECH1 a refusal, a lost reply or another worker ends what the popup shows by itself",
+      "OK ECH1 each text of a stop is read out once",
+      "OK ECH1 Chromium ends within five seconds a stop which its last worker left",
+      "OK ECH1 Chromium gives its usual time to the connection asked for in place of that stop",
+      "OK ECH1 Chromium is not said to be disconnected while its proxy is not removed",
+      "OK ECH1 Chromium is stopped again, once, when its proxy is found in place later",
+      "OK ECH1 Firefox ends within five seconds a stop which its last worker left",
+      "OK ECH1 Firefox gives its usual time to the connection asked for in place of that stop",
+      "OK ECH1 Firefox is not said to be disconnected while its proxy is not removed",
+      "OK ECH1 Firefox is stopped again, once, when its proxy is found in place later"
+    ]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "C7",
+    "group": 6,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK C7 a kept site stays through a change of another site and an exceptions switch",
+      "OK C7 finishes an interrupted change in which such a site is added",
+      "OK C7 finishes an interrupted change in which such a site is left alone",
+      "OK C7 the background refuses a new public suffix with its subdomains, exceptions on or off",
+      "OK C7 Chromium rules let through a site which became a public suffix, and only that site",
+      "OK C7 Chromium keeps such a site direct through a connection, a change and a restart",
+      "OK C7 Firefox rules let through a site which became a public suffix, and only that site",
+      "OK C7 Firefox keeps such a site direct through a connection, a change and a restart",
+      "OK C7 the Firefox route guard lets through a site which became a public suffix, and no other page",
+      "OK C7 a site typed again is said to be on the list, even one which can no longer be added"
+    ]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "LIV4",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": []
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "LIV5",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": ["OK LIV5 the worker says that it cannot read the reports, until it has read them"]
+  },
+  {
+    "baseline": "1.1.13",
+    "id": "VEILLE1",
+    "group": 9,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK VEILLE1 the wait after the wake never exceeds that delay, and nothing claims protection"
+    ]
+  },
+  {
+    "baseline": "1.1.14",
+    "id": "ATT1",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ATT1 a session is renewed on time while a clock set back keeps its alarms silent",
+      "OK ATT1 nothing changes when the clock goes forward by mistake",
+      "OK ATT1 a page begins the watch of a session whose alarms the browser keeps silent",
+      "OK ATT1 a worker which starts after the clock was set back begins the watch by itself"
+    ]
+  },
+  {
+    "baseline": "1.1.14",
+    "id": "ATT2",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ATT2 a session request cut for a moment is sent again with the same proof",
+      "OK ATT2 a request sent again never leads to a second session",
+      "OK ATT2 the connection resumes within seconds once the session left behind is ended",
+      "OK ATT2 the connection resumes once a lost request can no longer be accepted",
+      "OK ATT2 no second session is asked for while the first request may still arrive",
+      "OK ATT2 a renewal left without an answer is made again without a cut",
+      "OK ATT2 an older session left behind does not settle the request",
+      "OK ATT2 what the service says of a request does not settle the next one"
+    ]
+  },
+  {
+    "baseline": "1.1.14",
+    "id": "ATT3",
+    "group": 2,
+    "priority": "P2",
+    "status": "corrected",
+    "tests": [
+      "OK ATT3 comes back by itself to a location which its maintenance took off the list",
+      "OK ATT3 waits for the user when the location which was chosen stays off the list",
+      "OK ATT3 comes back to a server which closed just as the connection was asked for",
+      "OK ATT3 a click during the maintenance never ends the retry which waits",
+      "OK ATT3 sends no creation after the last attempt either when the whole service is down",
+      "OK ATT3 sends no creation to a service which is down for a moment"
+    ]
+  },
+  {
+    "baseline": "1.1.14",
+    "id": "ATT4",
+    "group": 2,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ATT4 a worker stopped while it waits for the answer leaves an alarm",
+      "OK ATT4 a retry is shown as a connection in progress, without the last error",
+      "OK ATT4 the next worker tells why the connection waits after two of them"
     ]
   }
 ]

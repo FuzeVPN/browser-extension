@@ -144,12 +144,90 @@ describe("a renewal which falls due without a network", () => {
 
   it.each([
     ["a refusal", new ApiError("unauthorized", 401)],
-    ["a server error", new ApiError("server_error", 503)],
     ["an unreadable list", new NetworkError("invalid_response")],
   ])("is not prevented by %s of the read which precedes it", async (_name, error) => {
     const h = await connected();
     vi.spyOn(h.api, "getLocations").mockRejectedValueOnce(error);
     await h.controller.handleAlarm(ALARM_REFRESH);
+    expect(h.proxy.active?.id).toBe("renewed");
+    expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", error: null });
+  });
+
+  it("OK ATT3 sends no creation to a service which is down for a moment", async () => {
+    const h = await connected();
+    const read = vi
+      .spyOn(h.api, "getLocations")
+      .mockRejectedValueOnce(new ApiError("server_error", 502))
+      .mockRejectedValueOnce(new ApiError("server_error", 502));
+    const create = vi.spyOn(h.api, "createProxySession");
+    // The service stops twice in a row, as when it is updated.
+    for (const attempt of [1, 2]) {
+      await h.controller.handleAlarm(ALARM_REFRESH);
+      expect(read).toHaveBeenCalledTimes(attempt);
+      expect(create).not.toHaveBeenCalled();
+      expect(h.securityStorage.state?.proxyCreationUncertain).toBe(false);
+      expect(h.controller.getSnapshot()).toMatchObject({ protected: true });
+      h.setNow(h.alarms.retryAt!);
+    }
+    await h.controller.handleAlarm(ALARM_REFRESH);
+    expect(h.proxy.active?.id).toBe("renewed");
+    expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", error: null });
+  });
+
+  it("OK ATT3 sends no creation after the last attempt either when the whole service is down", async () => {
+    const h = await connected();
+    const down = new ApiError("server_error", 502);
+    vi.spyOn(h.api, "getLocations").mockRejectedValue(down);
+    const sessions = vi.fn(async () => {
+      throw down;
+    });
+    Object.assign(h.api, { getProxySessions: sessions });
+    const create = vi.spyOn(h.api, "createProxySession");
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await h.controller.handleAlarm(ALARM_REFRESH);
+      if (h.alarms.retryAt !== null) h.setNow(h.alarms.retryAt);
+    }
+    expect(sessions).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    // Nothing is left in doubt: the reconnection starts with the end of this session.
+    expect(h.securityStorage.state?.proxyCreationUncertain).toBe(false);
+  });
+
+  it.each([
+    ["the next attempt might come too late", false],
+    ["a user asks for the renewal", true],
+  ])("asks for a session after a failed list when %s", async (_when, manual) => {
+    const h = await connected();
+    const create = vi.spyOn(h.api, "createProxySession");
+    const down = new ApiError("server_error", 502);
+    vi.spyOn(h.api, "getLocations").mockRejectedValue(down);
+    if (manual) {
+      // What a user asks for is sent, whatever these reads tell.
+      Object.assign(h.api, { getProxySessions: () => Promise.reject(down) });
+      await h.controller.retryConnection();
+    } else {
+      // Thirty seconds would do, were the answer not to take its time.
+      h.setNow(RENEWAL + 45_000);
+      await h.controller.handleAlarm(ALARM_REFRESH);
+    }
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(h.proxy.active?.id).toBe("renewed");
+  });
+
+  it("renews before a delay from the server which would outlast the session", async () => {
+    const h = await connected();
+    vi.spyOn(h.api, "getLocations").mockRejectedValue(new ApiError("server_error", 503, 120));
+    await h.controller.handleAlarm(ALARM_REFRESH);
+    expect(h.proxy.active?.id).toBe("renewed");
+  });
+
+  it("still asks for a session when only the list fails and the renewal cannot wait", async () => {
+    const h = await connected();
+    vi.spyOn(h.api, "getLocations").mockRejectedValue(new ApiError("server_error", 503));
+    for (let attempt = 0; attempt < 3 && h.proxy.active?.id !== "renewed"; attempt += 1) {
+      await h.controller.handleAlarm(ALARM_REFRESH);
+      if (h.alarms.retryAt !== null) h.setNow(h.alarms.retryAt);
+    }
     expect(h.proxy.active?.id).toBe("renewed");
     expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", error: null });
   });

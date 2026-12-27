@@ -12,7 +12,13 @@ import {
 } from "../../core/shared/language";
 import { Translator } from "../../core/shared/translator";
 import { configureLegalLinks } from "../../core/shared/legal-links";
-import type { Device, Location } from "../../core/api/types";
+import {
+  AD_BLOCKING_LEVELS,
+  type AdBlockingChange,
+  type AdBlockingLevel,
+  type Device,
+  type Location,
+} from "../../core/api/types";
 import { SITE_URLS } from "../../core/shared/config";
 import {
   requiresAccountContext,
@@ -88,6 +94,13 @@ type PendingRequest = false | object;
 const BOOT_REVEAL_MS = 1_500;
 /** A background which has said nothing after this long is reported as not answering. */
 const BOOT_FAILURE_MS = 10_000;
+/** How long a stop goes on before the popup says that the browser is slow to respond. */
+const STOP_SLOW_MS = 4_000;
+const LEVEL_NAMES: Readonly<Record<AdBlockingLevel, string>> = {
+  light: "adBlockerLight",
+  medium: "adBlockerMedium",
+  hard: "adBlockerHard",
+};
 
 // Apply the saved theme before the popup renders anything.
 const systemDarkTheme = matchMedia("(prefers-color-scheme: dark)");
@@ -123,6 +136,7 @@ const elements = {
   statusCard: element<HTMLElement>("statusCard"),
   statusOrb: element<HTMLElement>("statusOrb"),
   statusLabel: element<HTMLElement>("statusLabel"),
+  statusDetail: element<HTMLElement>("statusDetail"),
   locationCard: element<HTMLElement>("locationCard"),
   locationName: element<HTMLElement>("locationName"),
   publicIp: element<HTMLElement>("publicIp"),
@@ -179,6 +193,16 @@ const elements = {
   adBlockingRow: element<HTMLElement>("adBlockingRow"),
   adBlockingEnabled: element<HTMLInputElement>("adBlockingEnabled"),
   adBlockingNote: element<HTMLElement>("adBlockingNote"),
+  adBlockingLevelRow: element<HTMLElement>("adBlockingLevelRow"),
+  adBlockingLevelButton: element<HTMLButtonElement>("adBlockingLevelButton"),
+  adBlockingLevelValue: element<HTMLElement>("adBlockingLevelValue"),
+  adBlockingLevelDialog: element<HTMLDialogElement>("adBlockingLevelDialog"),
+  closeAdBlockingLevelButton: element<HTMLButtonElement>("closeAdBlockingLevelButton"),
+  adBlockingLevelNote: element<HTMLElement>("adBlockingLevelNote"),
+  adBlockingLevelOptions: element<HTMLElement>("adBlockingLevelOptions"),
+  adBlockingLightOption: element<HTMLInputElement>("adBlockingLightOption"),
+  adBlockingMediumOption: element<HTMLInputElement>("adBlockingMediumOption"),
+  adBlockingHardOption: element<HTMLInputElement>("adBlockingHardOption"),
   killSwitchEnabled: element<HTMLInputElement>("killSwitchEnabled"),
   webRtcProtectionEnabled: element<HTMLInputElement>("webRtcProtectionEnabled"),
   securityState: element<HTMLElement>("securityState"),
@@ -237,7 +261,7 @@ let devicesRefreshPending: PendingRequest = false;
 let adBlockingPending: PendingRequest = false;
 // The choice asked for the ad blocker while its request is on its way: its control
 // shows it, whatever the states published meanwhile still say.
-let adBlockingWanted: boolean | null = null;
+let adBlockingWanted: AdBlockingChange | null = null;
 // The last read or change of the ad blocker failed, and none succeeded since.
 let adBlockingFailed = false;
 let accountEpoch = 0;
@@ -258,6 +282,10 @@ let securityPreferencesPending: PendingRequest = false;
 // The choice on its way, which its controls show as for the ad blocker.
 let securityPreferencesWanted: AppSnapshot["securityPreferences"] | null = null;
 let connectionRetryPending: PendingRequest = false;
+// The stop asked for here, until the extension answers or shows a stop itself.
+let stopRequestPending: PendingRequest = false;
+let stopTimer: ReturnType<typeof setTimeout> | undefined;
+let stopSlow = false;
 let stateReadPending = false;
 let observedNetworkRoute: string | null = null;
 let locationFilter: "all" | "favorites" | "recent" = "all";
@@ -274,6 +302,7 @@ const expandedLocationCities = new Set<string>();
 let locationSelectionRequest = 0;
 let locationDialogEpoch = 0;
 let returnToSettingsAfterExclusions = false;
+let returnToSettingsAfterLevel = false;
 let exclusionRequestPending = false;
 let exclusionRequestFailed = false;
 let exclusionConflict = false;
@@ -400,8 +429,9 @@ function bindEvents(): void {
     // The second click of a double-click finds the button already changed by the
     // first: it would disconnect what that click has just asked to connect.
     if (event.detail > 1) return;
-    if (canDisconnect(snapshot)) {
-      void request({ type: "disconnect" });
+    // The button still offers the stop which was asked for, until its answer comes.
+    if (stopRequestPending || canDisconnect(snapshot)) {
+      void requestStop();
       return;
     }
     const target = displayedLocation(snapshot);
@@ -497,6 +527,34 @@ function bindEvents(): void {
     void refreshAdBlocking();
   });
   elements.adBlockingEnabled.addEventListener("change", () => void changeAdBlocking());
+  elements.adBlockingLevelButton.addEventListener("click", () => {
+    elements.settingsPanel.close();
+    returnToSettingsAfterLevel = true;
+    elements.adBlockingLevelDialog.showModal();
+    levelOption(shownAdBlockingLevel(snapshot) ?? "light").focus();
+  });
+  elements.closeAdBlockingLevelButton.addEventListener("click", () =>
+    elements.adBlockingLevelDialog.close(),
+  );
+  elements.adBlockingLevelDialog.addEventListener("close", () => {
+    const returnToSettings = returnToSettingsAfterLevel;
+    returnToSettingsAfterLevel = false;
+    if (!returnToSettings || !snapshot?.profile || elements.settingsPanel.open) return;
+    elements.settingsPanel.showModal();
+    (elements.adBlockingLevelRow.classList.contains("hidden")
+      ? elements.adBlockingEnabled
+      : elements.adBlockingLevelButton
+    ).focus();
+    // The note of a failure promises that the settings read the choice again.
+    if (adBlockingFailed) void refreshAdBlocking();
+  });
+  // The dialog opens with its options under the pointer: the second click of a
+  // double-click would choose the one which happens to be there.
+  elements.adBlockingLevelOptions.addEventListener("click", (event) => {
+    if (event.detail > 1) event.preventDefault();
+  });
+  for (const level of AD_BLOCKING_LEVELS)
+    levelOption(level).addEventListener("change", () => void changeAdBlockingLevel(level));
   elements.retryButton.addEventListener("click", () => {
     if (communicationFailed) {
       // What the popup shows is not what the worker last said: its state is read again
@@ -515,9 +573,7 @@ function bindEvents(): void {
   elements.retryUncertainConnectionButton.addEventListener("click", () => {
     if (snapshot?.error === "proxy_creation_uncertain") void retryConnection();
   });
-  elements.recoveryDisconnectButton.addEventListener("click", () => {
-    void request({ type: "disconnect" });
-  });
+  elements.recoveryDisconnectButton.addEventListener("click", () => void requestStop());
   elements.killSwitchEnabled.addEventListener("change", () => void updateSecurityPreferences());
   elements.webRtcProtectionEnabled.addEventListener(
     "change",
@@ -667,6 +723,48 @@ async function retryConnection(): Promise<void> {
     renderError(snapshot);
     renderSecurity(snapshot);
   }
+}
+
+/**
+ * Shows the stop at the click, without waiting for an extension which may be slow to start
+ * it. A click repeated later joins the same stop.
+ */
+async function requestStop(): Promise<void> {
+  const pending = {};
+  stopRequestPending = pending;
+  const release = () => {
+    // A newer click, account or worker may already own the stop which is shown.
+    if (stopRequestPending === pending) stopRequestPending = false;
+  };
+  try {
+    const reply = request({ type: "disconnect" }, release);
+    if (snapshot) renderCurrent(snapshot);
+    await reply;
+  } finally {
+    if (stopRequestPending === pending) {
+      release();
+      if (snapshot) renderCurrent(snapshot);
+    }
+  }
+}
+
+/** The state to show: that of a stop once it is asked for, as the extension will publish it. */
+function withRequestedStop<T extends AppSnapshot>(next: T): T {
+  return stopRequestPending ? { ...next, status: "disconnecting", protected: false } : next;
+}
+
+/** Measures how long a stop has been shown: from the click, or from the first state with one. */
+function followStop(stopping: boolean): void {
+  if (!stopping) {
+    clearTimeout(stopTimer);
+    stopTimer = undefined;
+    stopSlow = false;
+    return;
+  }
+  stopTimer ??= setTimeout(() => {
+    stopSlow = true;
+    if (snapshot) renderCurrent(snapshot);
+  }, STOP_SLOW_MS);
 }
 
 async function resendVerification(): Promise<void> {
@@ -915,7 +1013,7 @@ function resetAccountSettings(): void {
   elements.exclusionSubdomains.checked = true;
   setText(elements.exclusionPreview, "");
   // Settings may have opened before the first account was known.
-  if (elements.settingsPanel.open) void refreshAdBlocking();
+  if (elements.settingsPanel.open || elements.adBlockingLevelDialog.open) void refreshAdBlocking();
 }
 
 function completeExclusionIntent(): void {
@@ -955,7 +1053,15 @@ function renderExclusionPreview(): void {
   const input = elements.exclusionInput.value.trim();
   const entry = input ? exclusionCandidate() : null;
   const saved = snapshot?.siteExclusions.saved;
-  const duplicate = Boolean(entry && saved?.entries.some(({ domain }) => domain === entry.domain));
+  // The address alone: the list can hold a site which could no longer be added with its
+  // subdomains, and typing it again is a repetition, not a mistake.
+  let address: string | null = null;
+  try {
+    if (input) address = normalizeSiteExclusion(input, false).domain;
+  } catch {
+    // Not the address of a site: there is no entry either.
+  }
+  const duplicate = saved?.entries.some(({ domain }) => domain === address) ?? false;
   const limit = (saved?.entries.length ?? 0) >= MAX_SITE_EXCLUSIONS;
   const error = limit
     ? "siteExclusionsLimit"
@@ -1119,16 +1225,45 @@ async function changeAdBlocking(): Promise<void> {
   if (await adBlockingRequest({ type: "set_ad_blocking", enabled })) void refreshAdBlocking();
 }
 
+async function changeAdBlockingLevel(level: AdBlockingLevel): Promise<void> {
+  if (!snapshot) return;
+  if (!snapshot.profile || communicationFailed || snapshot.adBlocking.level === null) {
+    renderAdBlocking(snapshot);
+    return;
+  }
+  // Sent even while another request is on its way: the popup may close at any time, and
+  // the worker puts them in order and leaves out a level which a newer one has replaced.
+  if (await adBlockingRequest({ type: "set_ad_blocking_level", level })) void refreshAdBlocking();
+}
+
+function levelOption(level: AdBlockingLevel): HTMLInputElement {
+  return {
+    light: elements.adBlockingLightOption,
+    medium: elements.adBlockingMediumOption,
+    hard: elements.adBlockingHardOption,
+  }[level];
+}
+
+/** The level last chosen here, even on its way; otherwise the one which the service holds. */
+function shownAdBlockingLevel(next: PopupSnapshot | null): AdBlockingLevel | null {
+  if (adBlockingWanted && "level" in adBlockingWanted) return adBlockingWanted.level;
+  return next?.adBlocking.level ?? null;
+}
+
 /** Sends a request about the ad blocker; answers whether the worker abandoned it. */
 async function adBlockingRequest(
-  command: Extract<ExtensionRequest, { type: "refresh_ad_blocking" | "set_ad_blocking" }>,
+  command: Extract<
+    ExtensionRequest,
+    { type: "refresh_ad_blocking" | "set_ad_blocking" | "set_ad_blocking_level" }
+  >,
 ): Promise<boolean> {
   let epoch = accountEpoch;
   const pending = {};
   const sending = () => {
     epoch = accountEpoch;
     adBlockingPending = pending;
-    if (command.type === "set_ad_blocking") adBlockingWanted = command.enabled;
+    if (command.type === "set_ad_blocking") adBlockingWanted = { enabled: command.enabled };
+    if (command.type === "set_ad_blocking_level") adBlockingWanted = { level: command.level };
     if (snapshot) renderAdBlocking(snapshot);
   };
   sending();
@@ -1142,6 +1277,8 @@ async function adBlockingRequest(
   try {
     const response = await request(command, release, sending);
     if (epoch !== accountEpoch) return false;
+    // A newer level is on its way: its own outcome is the one to show.
+    if (adBlockingPending && adBlockingPending !== pending) return false;
     if (response.superseded) return true;
     // The outcome is that of the command, even when the state it answers with was
     // already displayed: a browser may deliver the publication before the reply.
@@ -1156,12 +1293,15 @@ async function adBlockingRequest(
 /**
  * The ad blocker is a choice of the account, which the service applies. Its control is
  * usable once that choice has been read; a note says when the service has turned the
- * blocker off for everyone, or when the last read or change failed.
+ * blocker off for everyone, or when the last read or change failed. The level is offered
+ * while the blocker is on.
  */
 function renderAdBlocking(next: PopupSnapshot): void {
   const { enabled, available } = next.adBlocking;
+  const wanted = adBlockingWanted && "enabled" in adBlockingWanted ? adBlockingWanted : null;
+  const on = wanted ? wanted.enabled : enabled;
   elements.adBlockingRow.classList.toggle("hidden", next.profile === null);
-  elements.adBlockingEnabled.checked = adBlockingWanted ?? enabled ?? false;
+  elements.adBlockingEnabled.checked = on ?? false;
   setDisabled(
     elements.adBlockingEnabled,
     communicationFailed || Boolean(adBlockingPending) || enabled === null,
@@ -1172,8 +1312,24 @@ function renderAdBlocking(next: PopupSnapshot): void {
     : enabled !== null && !available
       ? "adBlockerPaused"
       : null;
-  elements.adBlockingNote.classList.toggle("hidden", note === null);
-  setText(elements.adBlockingNote, note === null ? "" : message(note));
+  const text = note === null ? "" : message(note);
+  elements.adBlockingNote.classList.toggle("hidden", !text);
+  setText(elements.adBlockingNote, text);
+  const level = shownAdBlockingLevel(next);
+  elements.adBlockingLevelRow.classList.toggle("hidden", !next.profile || !on || level === null);
+  setDisabled(elements.adBlockingLevelButton, communicationFailed || wanted !== null);
+  setText(elements.adBlockingLevelValue, level === null ? "" : message(LEVEL_NAMES[level]));
+  // The dialog waits for a choice which is being read again, and ends with the blocker.
+  if (!next.profile || on === false) elements.adBlockingLevelDialog.close();
+  for (const each of AD_BLOCKING_LEVELS) {
+    levelOption(each).checked = each === level;
+    setDisabled(levelOption(each), communicationFailed || level === null);
+  }
+  const levelText = communicationFailed
+    ? message("extensionCommunicationError")
+    : abandonedNotice(next, ["set_ad_blocking_level"]) || text;
+  elements.adBlockingLevelNote.classList.toggle("hidden", !levelText);
+  setText(elements.adBlockingLevelNote, levelText);
 }
 
 async function refreshDevices(): Promise<void> {
@@ -1292,6 +1448,7 @@ function render(value: unknown, confirmed = false): boolean {
     adBlockingFailed = false;
     locationsRefreshPending = false;
     connectionRetryPending = false;
+    stopRequestPending = false;
     securityPreferencesPending = false;
     securityPreferencesWanted = null;
     automaticSelectionPending = false;
@@ -1323,6 +1480,8 @@ function render(value: unknown, confirmed = false): boolean {
   if (confirmed) accountKnown = true;
   if (accountChanged) resetAccountSettings();
   if (confirmed) {
+    // From here on, the states of the extension say how that stop goes.
+    if (next.status === "disconnecting") stopRequestPending = false;
     ++confirmedSnapshotSequence;
     snapshotOrder.cancelNetworkExpiry();
     communicationFailed = false;
@@ -1409,7 +1568,7 @@ function renderCommunicationFailure(): void {
   // Preserve the authoritative state for subsequent commands. Only the display
   // loses its protection claim when the current state cannot be verified.
   renderError(current);
-  setDisabled(elements.adBlockingEnabled, true);
+  renderAdBlocking(current);
   renderSecurity({
     ...current,
     protected: false,
@@ -1516,7 +1675,8 @@ function renderCurrent(next: PopupSnapshot): void {
   const exclusionCount = next.siteExclusions.applied.enabled
     ? next.siteExclusions.applied.entries.length
     : 0;
-  const status = statusKey(next);
+  const shown = withRequestedStop(next);
+  const status = statusKey(shown);
   setText(
     elements.statusLabel,
     status === "statusProtected" && exclusionCount > 0
@@ -1526,10 +1686,11 @@ function renderCurrent(next: PopupSnapshot): void {
   elements.statusOrb.className = `status-orb ${
     communicationFailed
       ? "unverified"
-      : isConnectionProgress(next)
+      : isConnectionProgress(shown)
         ? "reconnecting"
-        : statusClass(next.status, next.protected)
+        : statusClass(shown.status, shown.protected)
   }`;
+  setText(elements.statusDetail, message(stopSlow ? "disconnectSlow" : "browserOnlyDetail"));
   const selected = displayedLocation(next);
   const selectedLabel = selected
     ? locationLabel(selected, next)
@@ -1547,14 +1708,15 @@ function renderCurrent(next: PopupSnapshot): void {
     },
   );
   renderNetwork(next);
-  setText(elements.protectButton, message(canDisconnect(next) ? "disconnect" : "protectBrowser"));
+  const stoppable = Boolean(stopRequestPending) || canDisconnect(next);
+  setText(elements.protectButton, message(stoppable ? "disconnect" : "protectBrowser"));
   setDisabled(
     elements.protectButton,
-    canDisconnect(next)
-      ? next.status === "disconnecting"
+    stoppable
+      ? stopUnderWay(shown)
       : isBusy(next.status) || !selected || !next.subscription?.hasAccess,
   );
-  setDisabled(elements.changeLocationButton, isBusy(next.status));
+  setDisabled(elements.changeLocationButton, isBusy(shown.status));
   setText(
     elements.subscriptionStatus,
     message(
@@ -1829,7 +1991,14 @@ function showsProxyConflict(next: AppSnapshot): boolean {
   );
 }
 
-function renderSecurity(next: PopupSnapshot): void {
+/** Whether a stop leaves nothing to ask for: one which the extension did not take up can be. */
+function stopUnderWay(next: AppSnapshot): boolean {
+  return next.status === "disconnecting" && !(stopRequestPending && stopSlow);
+}
+
+function renderSecurity(state: PopupSnapshot): void {
+  const next = withRequestedStop(state);
+  followStop(next.status === "disconnecting");
   setDisabled(elements.logoutButton, communicationFailed || !next.profile);
   setDisabled(elements.manageDevicesButton, communicationFailed || !next.profile);
   const showRecovery = showsRecovery(next);
@@ -1846,9 +2015,19 @@ function renderSecurity(next: PopupSnapshot): void {
     !next.protectionRequested &&
     !next.trafficBlocked &&
     !next.protected;
+  // An extension which no longer answers may not be stopping anything, unless it was just asked.
+  const stopping =
+    next.status === "disconnecting" && (!communicationFailed || Boolean(stopRequestPending));
+  // The panel is read out: a stop which its title already announces is not said twice.
+  const announced = !proxyConflict && !communicationFailed && next.blockingScope !== "unverified";
+  const stopHelp = stopSlow
+    ? message("disconnectSlow")
+    : announced
+      ? ""
+      : message("statusDisconnecting");
   elements.recoveryPanel.classList.toggle("hidden", !showRecovery);
   elements.recoveryDisconnectButton.classList.toggle("hidden", accountOnly);
-  elements.recoveryHelp.classList.toggle("hidden", accountOnly);
+  elements.recoveryHelp.classList.toggle("hidden", accountOnly || (stopping && !stopHelp));
   elements.statusCard.classList.toggle("hidden", showRecovery);
   // Recovery must retain access to the selector so an empty catalogue can be refreshed.
   elements.locationCard.classList.remove("hidden");
@@ -1883,22 +2062,26 @@ function renderSecurity(next: PopupSnapshot): void {
   );
   setText(
     elements.recoveryHelp,
-    proxyConflict
-      ? // The instruction names the button by the label it has in this language.
-        message("proxyConflictHelp", [message("retryConnection")])
-      : signIn
-        ? message("sessionRefusedHelp")
-        : !communicationFailed &&
-            (action === "resume_exclusions" ||
-              // Reconnecting finishes that change first. Without a request, it does nothing else.
-              (next.siteExclusionsAvailable &&
-                next.siteExclusions.error &&
-                (next.error === null ||
-                  (!next.protectionRequested && !exclusionsUnread(next.siteExclusions)))))
-          ? exclusionRequestFailed
-            ? exclusionTrouble(next.siteExclusions)
-            : message("siteExclusionsInterrupted")
-          : message("recoveryHelp"),
+    stopping
+      ? stopHelp
+      : proxyConflict && next.protectionRequested
+        ? // Protection comes back by itself: the button which the text names, by the label it
+          // has in this language, is the one which gives it up. Without a request, there is
+          // none to bring back: only a change of the exclusions to finish.
+          message("proxyConflictHelp", [message("disconnect")])
+        : signIn
+          ? message("sessionRefusedHelp")
+          : !communicationFailed &&
+              (action === "resume_exclusions" ||
+                // Reconnecting finishes that change first. Without a request, it does nothing else.
+                (next.siteExclusionsAvailable &&
+                  next.siteExclusions.error &&
+                  (next.error === null ||
+                    (!next.protectionRequested && !exclusionsUnread(next.siteExclusions)))))
+            ? exclusionRequestFailed
+              ? exclusionTrouble(next.siteExclusions)
+              : message("siteExclusionsInterrupted")
+            : message("recoveryHelp"),
   );
   // It worked for days, then this: the reason is one question away, closed by default.
   elements.recoveryWhy.classList.toggle("hidden", !proxyConflict);
@@ -1918,7 +2101,7 @@ function renderSecurity(next: PopupSnapshot): void {
               isBusy(next.status))) ||
           (action === "sign_in" && isBusy(next.status)),
   );
-  setDisabled(elements.recoveryDisconnectButton, next.status === "disconnecting");
+  setDisabled(elements.recoveryDisconnectButton, stopUnderWay(next));
   const preferences = securityPreferencesWanted ?? next.securityPreferences;
   // Choices which could not be read are neither on nor off, and cannot be changed blindly.
   const unread = next.securityPreferencesUnread === true;
@@ -1981,8 +2164,14 @@ function renderError(next: AppSnapshot): void {
     (timedOutCommand && !communicationFailed && !error ? message("error_request_timeout") : "");
   const lines = (...texts: string[]) => [...new Set(texts.filter(Boolean))].join("\n");
   const text = lines(stateText, commandText);
-  // The recovery panel says a conflict over the proxy itself, with what to do.
-  const bannerText = showsProxyConflict(next) ? commandText : text;
+  // The recovery panel says a conflict over the proxy itself, with what to do. The stop which
+  // takes the place of that panel ends the conflict: it is no news to alert to by then.
+  const conflictTold =
+    showsProxyConflict(next) ||
+    (!communicationFailed &&
+      next.status === "disconnecting" &&
+      error === "proxy_controlled_by_extension");
+  const bannerText = conflictTold ? commandText : text;
   elements.errorBanner.classList.toggle("hidden", !bannerText || next.profile === null);
   elements.loginErrorBanner.classList.toggle("hidden", !text || next.profile !== null);
   setText(elements.errorMessage, bannerText);
@@ -2017,7 +2206,8 @@ function abandonedNotice(next: AppSnapshot, types?: readonly CommandType[]): str
     (isBusy(next.status) && followsConnection(abandoned.type)) ||
     (next.webLoginPending && abandoned.type === "web_login") ||
     // The service is asked again what it holds before anything is said of this choice.
-    (abandoned.type === "set_ad_blocking" && adBlockingPending) ||
+    ((abandoned.type === "set_ad_blocking" || abandoned.type === "set_ad_blocking_level") &&
+      adBlockingPending) ||
     (types && !types.includes(abandoned.type))
   )
     return "";
@@ -2058,6 +2248,8 @@ function renderLocations(next: AppSnapshot): void {
   elements.refreshLocationsButton.classList.toggle("refreshing", loading);
   elements.locationList.setAttribute("aria-busy", String(loading));
   elements.locationLoadStatus.classList.toggle("hidden", !loading && !failed);
+  // Read out only: shown, it would move the rows which are already there.
+  elements.locationLoadStatus.classList.toggle("sr-only", loading && next.locations.length > 0);
   setText(
     elements.locationLoadStatus,
     message(failed ? "locationsRefreshError" : "refreshingLocations"),
@@ -2997,6 +3189,8 @@ function connectionRequestState(
       return next.devices.some(({ deviceId }) => deviceId === command.deviceId) ? null : "deleted";
     case "set_ad_blocking":
       return next.adBlocking?.enabled === command.enabled ? String(command.enabled) : null;
+    case "set_ad_blocking_level":
+      return next.adBlocking?.level === command.level ? command.level : null;
     case "update_security_preferences":
       return next.securityPreferences.killSwitchEnabled === command.killSwitchEnabled &&
         next.securityPreferences.webRtcProtectionEnabled === command.webRtcProtectionEnabled

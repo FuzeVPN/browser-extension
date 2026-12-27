@@ -154,9 +154,12 @@ describe("a device whose clock is behind the one of the server", () => {
       };
       const earlier = issuedAt(NOW, "earlier");
       expect(await read(earlier)).toEqual(earlier);
-      const late: ProxySession = { ...earlier, clockLagMs: 120_000 };
-      expect(await read(late)).toEqual(late);
-      for (const clockLagMs of [0, -1, 1.5, "120000", null])
+      // Behind the server, or ahead of it.
+      for (const clockLagMs of [120_000, -7_200_000]) {
+        const wrong: ProxySession = { ...earlier, clockLagMs };
+        expect(await read(wrong)).toEqual(wrong);
+      }
+      for (const clockLagMs of [0, 1.5, "120000", null])
         expect(await read({ ...earlier, clockLagMs })).toBeNull();
     } finally {
       vi.unstubAllGlobals();

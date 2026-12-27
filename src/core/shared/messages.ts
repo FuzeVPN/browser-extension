@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { isAdBlockingLevel, type AdBlockingLevel } from "../api/types";
 import type { AppErrorCode, AppSnapshot } from "./state";
 import { isLanguagePreference, type LanguagePreference } from "./language";
 import { isLocationId } from "./location-preferences";
@@ -38,6 +39,7 @@ type ExtensionCommand =
   | { type: "refresh_devices" }
   | { type: "refresh_ad_blocking" }
   | { type: "set_ad_blocking"; enabled: boolean }
+  | { type: "set_ad_blocking_level"; level: AdBlockingLevel }
   | { type: "delete_device"; deviceId: string }
   | { type: "reset_device_identity" };
 
@@ -50,6 +52,7 @@ export function requiresAccountContext(type: ExtensionCommand["type"]): boolean 
     case "logout":
     case "resend_verification":
     case "set_ad_blocking":
+    case "set_ad_blocking_level":
     case "delete_device":
     case "reset_device_identity":
     case "set_location_favorite":
@@ -132,6 +135,13 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
       typeof candidate.enabled === "boolean" &&
       Object.keys(candidate).every(
         (key) => key === "type" || key === "enabled" || key === "accountContext",
+      )
+    );
+  if (type === "set_ad_blocking_level")
+    return (
+      isAdBlockingLevel(candidate.level) &&
+      Object.keys(candidate).every(
+        (key) => key === "type" || key === "level" || key === "accountContext",
       )
     );
   if (type === "delete_device") {

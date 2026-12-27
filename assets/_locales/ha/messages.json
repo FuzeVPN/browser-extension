@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Cire haɗi"
   },
+  "disconnectSlow": {
+    "message": "Burauza tana jinkirin amsawa. Ana ci gaba da cire haɗi. Idan babu abin da ya canza, rufe burauzar ka sake buɗe ta."
+  },
   "subscription": {
     "message": "Biyan kuɗi"
   },
@@ -312,7 +315,7 @@
     "message": "Wani ƙari yana sarrafa haɗin burauza tuni"
   },
   "proxyConflictHelp": {
-    "message": "Burauzarka tana barin ƙari ɗaya kawai ya sarrafa haɗinta, kuma wani ƙari yana amfani da shi a yanzu. Kashe ko cire wannan ƙarin VPN ko proxy daga ƙare-ƙaren burauza, sannan ka zaɓi “$1”: FuzeVPN zai ci gaba da kare ka nan take."
+    "message": "Burauzarka tana barin ƙari ɗaya kawai ya sarrafa haɗinta, kuma wani ƙari yana amfani da shi a yanzu. Kashe ko cire wannan ƙarin VPN ko proxy daga ƙare-ƙaren burauza: FuzeVPN zai dawo da kariyarka ta atomatik. Don ci gaba da amfani da ɗayan ƙarin, zaɓi “$1”."
   },
   "proxyConflictWhy": {
     "message": "Me ya sa nake ganin wannan yanzu?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Ba a iya karanta ko canza wannan saitin ba. Sake buɗe saituna don sake gwadawa."
+  },
+  "adBlockerLevel": {
+    "message": "Matakin toshewa"
+  },
+  "adBlockerLight": {
+    "message": "Mai sauƙi"
+  },
+  "adBlockerMedium": {
+    "message": "Daidaitacce"
+  },
+  "adBlockerHard": {
+    "message": "Mai tsauri"
+  },
+  "adBlockerRecommended": {
+    "message": "Shawararmu"
+  },
+  "adBlockerLightHelp": {
+    "message": "Yana toshe tallace-tallace da bin diddigi da aka fi samu, ba tare da kawo wa shafuka cikas ba."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Yana toshe ƙarin abubuwa. A lokuta kaɗan, wani fasalin shafi na iya daina aiki."
+  },
+  "adBlockerHardHelp": {
+    "message": "Yana toshe iyakar abin da zai yiwu. Wasu shafuka na iya gaza aiki yadda ya kamata: shiga asusunka na shafin, bidiyo, CAPTCHA da ke fitowa fiye da yadda aka saba."
+  },
+  "adBlockerLevelTip": {
+    "message": "Wani shafi ya daina aiki? Koma matakin “Mai sauƙi”, sannan ka sake loda shafin."
+  },
+  "adBlockerAccountWide": {
+    "message": "Wannan zaɓi ya shafi dukkan na'urorin asusunka."
   },
   "killSwitch": {
     "message": "Maɓallin katsewa"
@@ -522,7 +555,7 @@
     "message": "Ana aiwatar da keɓancewa…"
   },
   "siteExclusionsInterrupted": {
-    "message": "An katse canjin. Kariyar wucin gadi tana nan a wurinta."
+    "message": "An katse canjin. Sake gwadawa."
   },
   "siteExclusionsSaveError": {
     "message": "Ba a iya kammala canjin ba. Duba saitunanka kuma sake gwadawa."

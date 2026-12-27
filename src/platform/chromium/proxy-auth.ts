@@ -76,6 +76,11 @@ export class ProxyAuthHandler {
     chrome.webRequest.onBeforeRequest.addListener(
       (details) => {
         this.rememberRequest(details.requestId, details.tabId);
+        try {
+          this.dependencies.onRequest?.();
+        } catch {
+          // What a request wakes costs it neither its provenance nor its answer.
+        }
         return undefined;
       },
       { urls: ["<all_urls>"] },

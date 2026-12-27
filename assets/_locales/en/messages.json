@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Disconnect"
   },
+  "disconnectSlow": {
+    "message": "The browser is slow to respond. FuzeVPN is still disconnecting. If nothing changes, restart the browser."
+  },
   "subscription": {
     "message": "Subscription"
   },
@@ -312,7 +315,7 @@
     "message": "Another extension is already managing this browser’s connection"
   },
   "proxyConflictHelp": {
-    "message": "Your browser lets only one extension manage its connection, and another one is using it right now. Turn off or remove that VPN or proxy extension from your browser’s extensions, then select “$1”: FuzeVPN will resume your protection right away."
+    "message": "Your browser lets only one extension manage its connection, and another one is using it right now. Turn off or remove that VPN or proxy extension from your browser’s extensions: FuzeVPN will resume your protection automatically. To keep the other extension, select “$1”."
   },
   "proxyConflictWhy": {
     "message": "Why am I seeing this now?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "This setting could not be read or changed. Reopen the settings to try again."
+  },
+  "adBlockerLevel": {
+    "message": "Blocking level"
+  },
+  "adBlockerLight": {
+    "message": "Light"
+  },
+  "adBlockerMedium": {
+    "message": "Balanced"
+  },
+  "adBlockerHard": {
+    "message": "Strict"
+  },
+  "adBlockerRecommended": {
+    "message": "Recommended"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blocks the most common ads and trackers without getting in the way of websites."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blocks more. On rare occasions, a feature of a website may stop working."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blocks as much as possible. Some websites may not work properly: signing in to your account, videos, more frequent CAPTCHAs."
+  },
+  "adBlockerLevelTip": {
+    "message": "Is a website no longer working? Switch back to Light, then reload the page."
+  },
+  "adBlockerAccountWide": {
+    "message": "This choice applies to all the devices on your account."
   },
   "killSwitch": {
     "message": "Kill switch"
@@ -522,7 +555,7 @@
     "message": "Applying exceptions…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Change interrupted. The temporary guard remains in place."
+    "message": "Change interrupted. Try again."
   },
   "siteExclusionsSaveError": {
     "message": "Could not finish the change. Check your settings and try again."

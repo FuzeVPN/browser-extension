@@ -141,12 +141,12 @@ describe("a stop which its worker did not finish", () => {
         const browser = await duringOperation("firefox", "a privacy event", {}, 1_000);
         await within(globalThis.browser.storage.local.set({ fuzevpnStopOrder: order }), 0);
         browser.probe.silent = (key) => key === call;
-        // The guard is closed before the order is read: only what follows is hurried.
+        // The order is read while the guard is being closed, and hurries that closure too.
         const started = browser.restart().initialize();
         expect(
           await within(
             started.then(() => "done"),
-            12_000,
+            5_000,
           ),
           call,
         ).toBe("done");

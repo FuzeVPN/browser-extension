@@ -19,6 +19,7 @@ describe("proxy capacity refusal contracts", () => {
   it.each([
     [409, "server_full"],
     [503, "capacity_unavailable"],
+    [503, "proxy_unavailable"],
   ] as const)(
     "preserves HTTP %i %s as a definite refusal with Retry-After",
     async (status, code) => {
@@ -41,6 +42,8 @@ describe("proxy capacity refusal contracts", () => {
     [503, '{"reason":"capacity_unavailable"}'],
     [503, '[{"error":"capacity_unavailable"}]'],
     [503, '{"error":"server_full"}'],
+    [503, '{"error":"proxy_unavailable"'],
+    [502, '{"error":"proxy_unavailable"}'],
     [503, '{"error":"server_error"}'],
     [500, '{"error":"capacity_unavailable"}'],
     [502, '{"error":"capacity_unavailable"}'],
@@ -112,9 +115,14 @@ describe("proxy capacity refusal contracts", () => {
   );
 
   it("keeps a lost creation response uncertain", async () => {
-    const client = new ApiClient(async () => {
-      throw new TypeError("synthetic connection lost");
-    });
+    const client = new ApiClient(
+      async () => {
+        throw new TypeError("synthetic connection lost");
+      },
+      undefined,
+      undefined,
+      [0],
+    );
     await expect(client.createProxySession("token", "location", proof)).rejects.toBeInstanceOf(
       ProxyCreationUncertainError,
     );

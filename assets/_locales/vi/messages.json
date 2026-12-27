@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Ngắt kết nối"
   },
+  "disconnectSlow": {
+    "message": "Trình duyệt phản hồi chậm. Quá trình ngắt kết nối vẫn đang tiếp tục. Nếu không có gì thay đổi, hãy khởi động lại trình duyệt."
+  },
   "subscription": {
     "message": "Gói đăng ký"
   },
@@ -312,7 +315,7 @@
     "message": "Một tiện ích mở rộng khác đang quản lý kết nối của trình duyệt"
   },
   "proxyConflictHelp": {
-    "message": "Trình duyệt của bạn chỉ cho phép một tiện ích mở rộng quản lý kết nối, và hiện một tiện ích khác đang sử dụng quyền đó. Hãy tắt hoặc gỡ tiện ích mở rộng VPN hoặc proxy đó trong phần tiện ích mở rộng của trình duyệt, rồi chọn “$1”: FuzeVPN sẽ tiếp tục bảo vệ bạn ngay."
+    "message": "Trình duyệt của bạn chỉ cho phép một tiện ích mở rộng quản lý kết nối, và hiện một tiện ích khác đang sử dụng quyền đó. Hãy tắt hoặc gỡ tiện ích mở rộng VPN hoặc proxy đó trong phần tiện ích mở rộng của trình duyệt: FuzeVPN sẽ tự động bảo vệ bạn trở lại. Để giữ tiện ích mở rộng kia, hãy chọn “$1”."
   },
   "proxyConflictWhy": {
     "message": "Vì sao tôi thấy thông báo này lúc này?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Không thể đọc hoặc thay đổi cài đặt này. Hãy mở lại phần cài đặt để thử lại."
+  },
+  "adBlockerLevel": {
+    "message": "Mức chặn"
+  },
+  "adBlockerLight": {
+    "message": "Nhẹ"
+  },
+  "adBlockerMedium": {
+    "message": "Cân bằng"
+  },
+  "adBlockerHard": {
+    "message": "Nghiêm ngặt"
+  },
+  "adBlockerRecommended": {
+    "message": "Khuyên dùng"
+  },
+  "adBlockerLightHelp": {
+    "message": "Chặn các quảng cáo và trình theo dõi phổ biến nhất mà không cản trở các trang web."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Chặn nhiều hơn. Trong một số ít trường hợp, một tính năng của trang web có thể ngừng hoạt động."
+  },
+  "adBlockerHardHelp": {
+    "message": "Chặn nhiều nhất có thể. Một số trang web có thể không hoạt động bình thường: đăng nhập tài khoản của bạn trên trang đó, video, CAPTCHA xuất hiện thường xuyên hơn."
+  },
+  "adBlockerLevelTip": {
+    "message": "Trang web không còn hoạt động? Hãy chuyển về mức “Nhẹ” rồi tải lại trang."
+  },
+  "adBlockerAccountWide": {
+    "message": "Lựa chọn này áp dụng cho tất cả thiết bị trong tài khoản của bạn."
   },
   "killSwitch": {
     "message": "Kill switch (ngắt khẩn cấp)"
@@ -522,7 +555,7 @@
     "message": "Đang áp dụng ngoại lệ…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Thay đổi bị gián đoạn. Việc chặn tạm thời vẫn có hiệu lực."
+    "message": "Thay đổi bị gián đoạn. Hãy thử lại."
   },
   "siteExclusionsSaveError": {
     "message": "Không thể hoàn tất thay đổi. Hãy kiểm tra cài đặt của bạn và thử lại."

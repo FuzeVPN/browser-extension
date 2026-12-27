@@ -12,7 +12,7 @@
     "message": "De extensie reageert niet. Sluit dit venster en laad FuzeVPN opnieuw via de extensiebeheerder van de browser."
   },
   "actionDisconnected": {
-    "message": "FuzeVPN — Verbinding verbroken"
+    "message": "FuzeVPN — Niet verbonden"
   },
   "actionConnected": {
     "message": "FuzeVPN — Beschermd in deze browser"
@@ -63,7 +63,7 @@
     "message": "Sluiten"
   },
   "statusDisconnected": {
-    "message": "Verbinding verbroken"
+    "message": "Niet verbonden"
   },
   "statusConnecting": {
     "message": "Verbinden…"
@@ -103,6 +103,9 @@
   },
   "disconnect": {
     "message": "Verbinding verbreken"
+  },
+  "disconnectSlow": {
+    "message": "De browser reageert traag. Het verbreken van de verbinding is nog bezig. Verandert er niets, start de browser dan opnieuw."
   },
   "subscription": {
     "message": "Abonnement"
@@ -312,7 +315,7 @@
     "message": "Een andere extensie beheert de verbinding van de browser al"
   },
   "proxyConflictHelp": {
-    "message": "Je browser laat maar één extensie de verbinding beheren, en op dit moment gebruikt een andere die. Schakel die VPN- of proxy-extensie uit of verwijder deze via de extensies van je browser en kies daarna ‘$1’: FuzeVPN hervat je bescherming meteen."
+    "message": "Je browser laat maar één extensie de verbinding beheren, en op dit moment gebruikt een andere die. Schakel die VPN- of proxy-extensie uit of verwijder deze via de extensies van je browser: FuzeVPN hervat je bescherming automatisch. Wil je de andere extensie houden, kies dan ‘$1’."
   },
   "proxyConflictWhy": {
     "message": "Waarom zie ik dit nu?"
@@ -335,8 +338,38 @@
   "adBlockerFailed": {
     "message": "Deze instelling kon niet worden gelezen of gewijzigd. Open de instellingen opnieuw om het nog eens te proberen."
   },
+  "adBlockerLevel": {
+    "message": "Blokkeerniveau"
+  },
+  "adBlockerLight": {
+    "message": "Mild"
+  },
+  "adBlockerMedium": {
+    "message": "Gebalanceerd"
+  },
+  "adBlockerHard": {
+    "message": "Streng"
+  },
+  "adBlockerRecommended": {
+    "message": "Aanbevolen"
+  },
+  "adBlockerLightHelp": {
+    "message": "Blokkeert de meest voorkomende advertenties en trackers zonder websites te hinderen."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Blokkeert meer. In zeldzame gevallen werkt een functie van een website mogelijk niet meer."
+  },
+  "adBlockerHardHelp": {
+    "message": "Blokkeert zo veel mogelijk. Sommige websites werken dan misschien niet goed: aanmelden bij je account op de website, video’s, vaker CAPTCHA’s."
+  },
+  "adBlockerLevelTip": {
+    "message": "Werkt een website niet meer? Kies weer ‘Mild’ en laad de pagina opnieuw."
+  },
+  "adBlockerAccountWide": {
+    "message": "Deze keuze geldt voor alle apparaten van je account."
+  },
   "killSwitch": {
-    "message": "Noodstop"
+    "message": "Noodblokkering"
   },
   "killSwitchHelp": {
     "message": "Blokkeert nieuwe webverzoeken als de VPN-verbinding uitvalt. Uitgesloten websites blijven zonder VPN bereikbaar."
@@ -408,7 +441,7 @@
     "message": "Niet beschikbaar"
   },
   "ipLookupExplanation": {
-    "message": "Het IP-adres wordt via uw huidige verbinding gecontroleerd met ipify, of met icanhazip als alternatief. Er wordt geen browsegeschiedenis verzonden."
+    "message": "Het IP-adres wordt via je huidige verbinding gecontroleerd met ipify, of met icanhazip als alternatief. Er wordt geen browsegeschiedenis verzonden."
   },
   "automaticLocation": {
     "message": "Automatisch"
@@ -522,7 +555,7 @@
     "message": "Uitzonderingen toepassen…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Wijziging onderbroken. De tijdelijke beveiliging blijft actief."
+    "message": "Wijziging onderbroken. Probeer het opnieuw."
   },
   "siteExclusionsSaveError": {
     "message": "De wijziging kon niet worden voltooid. Controleer je instellingen en probeer het opnieuw."
@@ -591,7 +624,7 @@
     "message": "Je opgeslagen website-uitzonderingen zijn gewist omdat ze niet konden worden gelezen. Voeg de websites die je wilt uitsluiten opnieuw toe."
   },
   "siteExclusionsConflict": {
-    "message": "De lijst met uitgesloten sites is gewijzigd. Controleer de lijst en probeer uw wijziging opnieuw."
+    "message": "De lijst met uitgesloten websites is gewijzigd. Controleer de lijst en probeer je wijziging opnieuw."
   },
   "unavailableLocation": {
     "message": "Locatie niet beschikbaar"
@@ -600,7 +633,7 @@
     "message": "Verificatie-e-mail wordt verzonden…"
   },
   "verificationSent": {
-    "message": "Verificatie-e-mail verzonden. Controleer uw inbox en spammap."
+    "message": "Verificatie-e-mail verzonden. Controleer je inbox en spammap."
   },
   "error_login_requires_disconnect": {
     "message": "Verbreek de huidige VPN-verbinding voordat je je bij een ander account aanmeldt."
@@ -615,13 +648,13 @@
     "message": "Diagnose"
   },
   "diagnosticsIntro": {
-    "message": "Controleer FuzeVPN en de huidige verbinding zonder uw bescherming te wijzigen."
+    "message": "Controleer FuzeVPN en de huidige verbinding zonder je bescherming te wijzigen."
   },
   "diagnosticsPrivacyTitle": {
-    "message": "Uw gegevens"
+    "message": "Je gegevens"
   },
   "diagnosticsPrivacy": {
-    "message": "De JSON van het rapport bevat technische statussen en foutcodes, zonder wachtwoorden, tokens, e-mailadressen, IP-adressen, bezochte URL’s of uitgesloten domeinen. Verzending wordt geauthenticeerd en koppelt het rapport aan uw account. Lees de privacyverklaring voor informatie over netwerkgegevens."
+    "message": "De JSON van het rapport bevat technische statussen en foutcodes, zonder wachtwoorden, tokens, e-mailadressen, IP-adressen, bezochte URL’s of uitgesloten domeinen. Verzending wordt geauthenticeerd en koppelt het rapport aan je account. Lees de privacyverklaring voor informatie over netwerkgegevens."
   },
   "diagnosticsAuto": {
     "message": "Rapporten over belangrijke fouten automatisch verzenden"
@@ -639,7 +672,7 @@
     "message": "Verbindingslogboek exporteren"
   },
   "diagnosticsAccountRequired": {
-    "message": "Meld u aan om verzenden in te schakelen. Zonder account kunt u een rapport bekijken en exporteren."
+    "message": "Meld je aan om verzenden in te schakelen. Zonder account kun je een rapport bekijken en exporteren."
   },
   "diagnosticsRun": {
     "message": "Diagnose uitvoeren"
@@ -690,7 +723,7 @@
     "message": "Firefox moet het verzamelen van technische gegevens toestaan om diagnostiek te versturen. Probeer het opnieuw en geef deze toestemming."
   },
   "diagnosticsSendHelp": {
-    "message": "Verzenden is optioneel. Na toestemming kan dit maximaal 24 uur opnieuw worden geprobeerd met een geldige sessie voor hetzelfde account. U kunt verdere pogingen annuleren. Een late annulering garandeert niet dat de server het rapport niet al heeft ontvangen."
+    "message": "Verzenden is optioneel. Na toestemming kan dit maximaal 24 uur opnieuw worden geprobeerd met een geldige sessie voor hetzelfde account. Je kunt verdere pogingen annuleren. Een late annulering garandeert niet dat de server het rapport niet al heeft ontvangen."
   },
   "diagnosticsSend": {
     "message": "Rapport verzenden"
@@ -702,7 +735,7 @@
     "message": "Deze pagina vernieuwen"
   },
   "diagnosticsUnavailable": {
-    "message": "Diagnose is niet beschikbaar. Laad FuzeVPN opnieuw via de extensiebeheerder van de browser en open deze pagina opnieuw. Uw VPN blijft ongewijzigd."
+    "message": "Diagnose is niet beschikbaar. Laad FuzeVPN opnieuw via de extensiebeheerder van de browser en open deze pagina opnieuw. Je VPN blijft ongewijzigd."
   },
   "diagnosticsQueueFull": {
     "message": "De verzendwachtrij is vol. Verwijder een lokaal rapport of wacht tot een wachtend rapport is verzonden."
@@ -711,7 +744,7 @@
     "message": "De rapportinhoud is niet beschikbaar. Exporteer het lokale rapport als het beschikbaar is en neem contact op met ondersteuning."
   },
   "diagnosticsFailure": {
-    "message": "De diagnoseactie kon niet worden voltooid. Uw VPN blijft ongewijzigd."
+    "message": "De diagnoseactie kon niet worden voltooid. Je VPN blijft ongewijzigd."
   },
   "diagnosticsChecks": {
     "message": "Controles"
@@ -909,28 +942,28 @@
     "message": "De extensie wisselt authenticatie-, account-, abonnements-, apparaat- en proxysessiegegevens uit met api.fuzevpn.com. De VPN-proxy vervoert het verkeer dat erdoorheen wordt geleid. Deze verbindingen maken netwerkmetagegevens zichtbaar voor de ontvangende dienst; deze verklaring doet geen aanvullende toezegging over logregistratie op de server."
   },
   "privacyNoticeLocalTitle": {
-    "message": "Gegevens die in uw browser worden opgeslagen"
+    "message": "Gegevens die in je browser worden opgeslagen"
   },
   "privacyNoticeLocal": {
-    "message": "De browseropslag bevat uw sessie, accountgegevens, voorkeuren, website-uitzonderingen en apparaatidentiteit. Het laatst gemeten uitgaande IP-adres van de VPN voor elke locatie wordt maximaal 30 dagen bewaard, zodat het direct kan worden getoond wanneer u opnieuw verbinding maakt. Technische logboeken worden maximaal 10 minuten lokaal bewaard, ook als automatisch rapporteren is uitgeschakeld. Diagnostische concepten en rapporten in de wachtrij verlopen lokaal na 24 uur; het opschonen gebeurt wanneer de extensie kan worden uitgevoerd."
+    "message": "De browseropslag bevat je sessie, accountgegevens, voorkeuren, website-uitzonderingen en apparaatidentiteit. Het laatst gemeten uitgaande IP-adres van de VPN voor elke locatie wordt maximaal 30 dagen bewaard, zodat het direct kan worden getoond wanneer je opnieuw verbinding maakt. Technische logboeken worden maximaal 10 minuten lokaal bewaard, ook als automatisch rapporteren is uitgeschakeld. Diagnostische concepten en rapporten in de wachtrij verlopen lokaal na 24 uur; het opschonen gebeurt wanneer de extensie kan worden uitgevoerd."
   },
   "privacyNoticeIpTitle": {
     "message": "Openbare IP-controles en derden"
   },
   "privacyNoticeIp": {
-    "message": "De IP-weergave en netwerkdiagnostiek maken verbinding met api.ipify.org. De IP-weergave kan ipv4.icanhazip.com als alternatief gebruiken. De aanbieder ontvangt het IP-adres van de verbinding en gebruikelijke metagegevens van de aanvraag: uw openbare IP-adres in directe modus of het uitgaande IP-adres van de VPN bij gebruik van de proxy. Deze aanvragen bevatten geen cookies of verwijzende adressen en versturen geen accounttoken of browsegeschiedenis."
+    "message": "De IP-weergave en netwerkdiagnostiek maken verbinding met api.ipify.org. De IP-weergave kan ipv4.icanhazip.com als alternatief gebruiken. De aanbieder ontvangt het IP-adres van de verbinding en gebruikelijke metagegevens van de aanvraag: je openbare IP-adres in directe modus of het uitgaande IP-adres van de VPN bij gebruik van de proxy. Deze aanvragen bevatten geen cookies of verwijzende adressen en versturen geen accounttoken of browsegeschiedenis."
   },
   "privacyNoticeReportsTitle": {
     "message": "Inhoud van diagnostische rapporten"
   },
   "privacyNoticeReports": {
-    "message": "Rapporten kunnen een willekeurige rapport-ID, tijdstempels, extensie- en browserversies, besturingssysteemfamilie en architectuur, verbindings- en beveiligingsstatussen, foutcodes, aantallen, tijdsduren en controleresultaten bevatten. Volledige rapporten kunnen recente technische gebeurtenissen bevatten. Hun JSON bevat geen wachtwoorden, authenticatietokens, e-mailadressen, IP-adressen, bezochte URL’s of uitgesloten domeinen. U kunt een volledig rapport vóór verzending bekijken en exporteren."
+    "message": "Rapporten kunnen een willekeurige rapport-ID, tijdstempels, extensie- en browserversies, besturingssysteemfamilie en architectuur, verbindings- en beschermingsstatussen, foutcodes, aantallen, tijdsduren en controleresultaten bevatten. Volledige rapporten kunnen recente technische gebeurtenissen bevatten. Hun JSON bevat geen wachtwoorden, authenticatietokens, e-mailadressen, IP-adressen, bezochte URL’s of uitgesloten domeinen. Je kunt een volledig rapport vóór verzending bekijken en exporteren."
   },
   "privacyNoticeAccountTitle": {
     "message": "Ontvanger en koppeling aan het account"
   },
   "privacyNoticeAccount": {
-    "message": "Rapporten worden via een geauthenticeerde verbinding naar FuzeVPN gestuurd op api.fuzevpn.com/v1/diagnostics. Deze API-verbinding omzeilt de VPN-proxy: FuzeVPN ontvangt uw directe openbare IP-adres, ook wanneer de VPN actief is. Rapporten zijn gekoppeld aan het ingelogde account en zijn niet anoniem. De authenticatieheader en het IP-adres staan los van de JSON van het rapport. Een geslaagde ontvangst bevestigt dat dit eindpunt het rapport heeft geaccepteerd, niet dat een ondersteuningsmedewerker het heeft gelezen."
+    "message": "Rapporten worden via een geauthenticeerde verbinding naar FuzeVPN gestuurd op api.fuzevpn.com/v1/diagnostics. Deze API-verbinding omzeilt de VPN-proxy: FuzeVPN ontvangt je directe openbare IP-adres, ook wanneer de VPN actief is. Rapporten zijn gekoppeld aan het ingelogde account en zijn niet anoniem. De authenticatieheader en het IP-adres staan los van de JSON van het rapport. Een geslaagde ontvangst bevestigt dat dit eindpunt het rapport heeft geaccepteerd, niet dat een ondersteuningsmedewerker het heeft gelezen."
   },
   "privacyNoticeChoiceTitle": {
     "message": "Optionele verzending en intrekking"
@@ -942,7 +975,7 @@
     "message": "Lokaal verwijderen en gedownloade bestanden"
   },
   "privacyNoticeDelete": {
-    "message": "Wis in Diagnose de technische geschiedenis of verwijder een afzonderlijk lokaal rapport. De geschiedenis wissen verwijdert geen bestaande rapportkopieën. Lokaal annuleren of verwijderen kan gegevens die de dienst al heeft ontvangen niet terughalen, ook niet als een upload vóór de annulering is aangekomen. Gedownloade exports zijn afzonderlijke bestanden die u zelf moet verwijderen."
+    "message": "Wis in Diagnose de technische geschiedenis of verwijder een afzonderlijk lokaal rapport. De geschiedenis wissen verwijdert geen bestaande rapportkopieën. Lokaal annuleren of verwijderen kan gegevens die de dienst al heeft ontvangen niet terughalen, ook niet als een upload vóór de annulering is aangekomen. Gedownloade exports zijn afzonderlijke bestanden die je zelf moet verwijderen."
   },
   "privacyNoticeServerTitle": {
     "message": "Bewaring op de server en verzoeken"
@@ -954,7 +987,7 @@
     "message": "Diagnostiek en ondersteuning staan los van elkaar"
   },
   "privacyNoticeSupport": {
-    "message": "Een diagnostisch rapport versturen verzendt op zichzelf geen ondersteuningsbericht vanuit de extensie. Gebruik het onderstaande contactkanaal van FuzeVPN om een probleem toe te lichten of om verwijdering van een ontvangen rapport te vragen. Als u een geëxporteerd bestand via een ander kanaal wilt delen, controleer dan eerst de inhoud."
+    "message": "Een diagnostisch rapport versturen verzendt op zichzelf geen ondersteuningsbericht vanuit de extensie. Gebruik het onderstaande contactkanaal van FuzeVPN om een probleem toe te lichten of om verwijdering van een ontvangen rapport te vragen. Als je een geëxporteerd bestand via een ander kanaal wilt delen, controleer dan eerst de inhoud."
   },
   "privacyNoticeManage": {
     "message": "Diagnose openen"

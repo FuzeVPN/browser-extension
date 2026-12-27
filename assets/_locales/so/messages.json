@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Ka goo"
   },
+  "disconnectSlow": {
+    "message": "Biraawsarku si gaabis ah ayuu u jawaabayaa. Ka goyntu weli way socotaa. Haddii aan waxba isbeddelin, xidh biraawsarka oo mar kale fur."
+  },
   "subscription": {
     "message": "Is-diiwaangelinta"
   },
@@ -312,7 +315,7 @@
     "message": "Kordhin kale ayaa hore u maamusha xiriirka biraawsarka"
   },
   "proxyConflictHelp": {
-    "message": "Biraawsarkaagu wuxuu u oggolaadaa hal kordhin oo keliya inuu maamulo xiriirkiisa, haddana mid kale ayaa isticmaalaya. Dami ama ka saar kordhintaas VPN ama proxy-ga ah kordhinnada biraawsarka, kadibna dooro “$1”: FuzeVPN isla markiiba wuxuu sii wadi doonaa ilaalintaada."
+    "message": "Biraawsarkaagu wuxuu u oggolaadaa hal kordhin oo keliya inay maamusho xiriirkiisa, waxaana hadda isticmaalaysa mid kale. Dami ama ka saar kordhintaas VPN ama proxy-ga ah kordhinnada biraawsarka: FuzeVPN si toos ah ayuu dib ugu bilaabi doonaa ilaalintaada. Si aad u haysato kordhinta kale, dooro “$1”."
   },
   "proxyConflictWhy": {
     "message": "Maxaan hadda tan u arkayaa?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Dejintan lama akhriyi karin ama lama beddeli karin. Dib u fur dejinta si aad mar kale isugu daydo."
+  },
+  "adBlockerLevel": {
+    "message": "Heerka xannibaadda"
+  },
+  "adBlockerLight": {
+    "message": "Khafiif"
+  },
+  "adBlockerMedium": {
+    "message": "Dheellitiran"
+  },
+  "adBlockerHard": {
+    "message": "Xooggan"
+  },
+  "adBlockerRecommended": {
+    "message": "Lagu taliyay"
+  },
+  "adBlockerLightHelp": {
+    "message": "Wuxuu xannibaa xayeysiisyada iyo raadraaca ugu caamsan isagoon bogagga carqaladayn."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Wuxuu xannibaa wax ka badan. Marar dhif ah, qayb ka mid ah bog ayaa shaqada joojin karta."
+  },
+  "adBlockerHardHelp": {
+    "message": "Wuxuu xannibaa intii suurtogal ah. Bogagga qaar waxaa laga yaabaa inaysan si fiican u shaqayn: gelitaanka akoonkaaga bogga, fiidiyowyada, CAPTCHA-yo ka badan intii hore."
+  },
+  "adBlockerLevelTip": {
+    "message": "Bog miyuu shaqayn waayay? Ku noqo heerka “Khafiif”, kadibna dib u shub bogga."
+  },
+  "adBlockerAccountWide": {
+    "message": "Doorashadani waxay khusaysaa dhammaan qalabka akoonkaaga."
   },
   "killSwitch": {
     "message": "Joojiyaha degdegga ah"
@@ -522,7 +555,7 @@
     "message": "Ka-reebisyada waa la dabaqayaa…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Isbeddelka waa la hakiyay. Ilaalinta ku meel gaadhka ah way sii jirtaa."
+    "message": "Isbeddelka waa la hakiyay. Isku day mar kale."
   },
   "siteExclusionsSaveError": {
     "message": "Isbeddelka lama dhammaystiri karin. Hubi dejintaada oo isku day mar kale."

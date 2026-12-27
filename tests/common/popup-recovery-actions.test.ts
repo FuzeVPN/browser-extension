@@ -5,13 +5,15 @@ import { ApiError, ProxyCreationUncertainError } from "../../src/core/api/client
 import type { CommandResult, ExtensionRequest } from "../../src/core/shared/messages";
 import { SafetyError } from "../../src/core/background/network-safety";
 import { ProxyControlError } from "../../src/core/background/proxy-controller";
+import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
+import { ALARM_RECONNECT } from "../../src/core/shared/config";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import type { Catalog } from "../../src/core/shared/translator";
 import {
   emptySiteExclusionRecord,
   type SiteExclusionStorage,
 } from "../../src/core/storage/site-exclusion-storage";
-import { authenticatedState, createHarness } from "./helpers";
+import { authenticatedState, createHarness, NOW, proxySession } from "./helpers";
 import {
   openAuditPopup,
   settle,
@@ -336,6 +338,53 @@ describe("the Retry button of the recovery panel", () => {
     });
   });
 
+  it("OK IFT1 it announces neither a block nor a protection when that change left them unverified", async () => {
+    const h = createHarness({
+      persisted: authenticatedState(),
+      siteExclusionStorage: exclusionStorage().storage,
+    });
+    await h.controller.initialize();
+    await h.controller.updateSiteExclusions(0, true, EXCLUDED);
+    vi.spyOn(h.safety, "setWebRtc").mockRejectedValue(
+      new SafetyError("webrtc_control_unavailable"),
+    );
+    await expect(h.controller.updateSiteExclusions(1, true, [])).rejects.toThrow();
+    const p = await openOn(h);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protected: false,
+      trafficBlocked: false,
+      blockingScope: "unverified",
+      siteExclusions: { pending: true, error: true },
+    });
+    const { statusLabel, recoveryPanel, recoveryStatus, recoveryHelp, exclusionsState } =
+      p.elements;
+    expect(recoveryPanel!.visible).toBe(true);
+    const shown = [statusLabel, recoveryStatus, recoveryHelp, exclusionsState].map(
+      (element) => element!.textContent,
+    );
+    expect(shown).toEqual([
+      "statusDisconnected",
+      "securityBlockUnverified",
+      "siteExclusionsInterrupted",
+      "siteExclusionsInterrupted",
+    ]);
+    // Pages may be leaving without the VPN: no word may say that they are held back.
+    for (const [language, reassuring] of [
+      ["en", /guard|protect|blocked|in place|active/i],
+      ["fr", /garde|prot[eé]g|protection|bloqué|reste|activ/i],
+    ] as const) {
+      const catalog = JSON.parse(
+        readFileSync(
+          new URL(`../../assets/_locales/${language}/messages.json`, import.meta.url),
+          "utf8",
+        ),
+      ) as Catalog;
+      const texts = shown.map((key) => catalog[key]?.message ?? "");
+      expect(texts).not.toContain("");
+      expect(texts.filter((text) => reassuring.test(text))).toEqual([]);
+    }
+  });
+
   it("it finishes that change as well once the storage which refused the account is back", async () => {
     const { storage, policy } = exclusionStorage();
     const h = createHarness({ persisted: authenticatedState(), siteExclusionStorage: storage });
@@ -492,6 +541,36 @@ describe("the Retry button of the recovery panel", () => {
     });
   });
 
+  it("promises no protection when another extension only holds back such a change", async () => {
+    const { storage, policy } = exclusionStorage();
+    const h = createHarness({ persisted: authenticatedState(), siteExclusionStorage: storage });
+    await h.controller.initialize();
+    policy.refuseAfterFirst = true;
+    await expect(h.controller.updateSiteExclusions(0, true, EXCLUDED)).rejects.toThrow();
+    policy.refuseAfterFirst = false;
+    Object.assign(h.proxy, { level: "controlled_by_other_extensions", blockingRoute: false });
+    await h.controller.handleProxyControlLost("controlled_by_other_extensions");
+    const p = await openOn(h);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      protectionRequested: false,
+      error: "proxy_controlled_by_extension",
+    });
+    expect(p.elements.recoveryStatus!.textContent).toBe("proxyConflictTitle");
+    expect(p.elements.recoveryHelp!.textContent).toBe("siteExclusionsInterrupted");
+    expect(p.elements.errorBanner!.visible).toBe(false);
+
+    // The button does what the text says, once the other extension is gone.
+    h.proxy.level = "controllable_by_this_extension";
+    p.elements.retryButton!.click();
+    await vi.waitFor(() => expect(p.elements.recoveryPanel!.visible).toBe(false));
+    expect(p.sent).toEqual(["retry_site_exclusions"]);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "disconnected",
+      protectionRequested: false,
+      siteExclusions: { pending: false, error: false, applied: { entries: EXCLUDED } },
+    });
+  });
+
   it("OK V1 it reconnects after the storage refused one write of the account", async () => {
     const h = createHarness({ persisted: authenticatedState() });
     await h.controller.initialize();
@@ -545,12 +624,15 @@ describe("the Retry button of the recovery panel", () => {
   });
 });
 
-describe("the Retry button of a protection which nothing resumes by itself", () => {
-  async function reconnects(h: Harness) {
+describe("the Retry button of a protection which waits", () => {
+  async function reconnects(h: Harness, status: "statusBlockedAction" | "statusBlockedRetry") {
     const p = await openOn(h);
-    expect(h.controller.getSnapshot()).toMatchObject({ status: "blocked", nextRetryAt: null });
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "blocked",
+      nextRetryAt: status === "statusBlockedRetry" ? NOW + 1_000 : null,
+    });
     expect(p.elements.recoveryPanel!.visible).toBe(true);
-    expect(p.elements.recoveryStatus!.textContent).toBe("statusBlockedAction");
+    expect(p.elements.recoveryStatus!.textContent).toBe(status);
     expect(p.elements.retryButton!.textContent).toBe("retryConnection");
     expect(p.elements.retryButton!.disabled).toBe(false);
     p.elements.retryButton!.click();
@@ -561,7 +643,7 @@ describe("the Retry button of a protection which nothing resumes by itself", () 
   }
 
   it.each(["proxy", "WebRTC"])(
-    "is offered once the other extension has given the %s setting back",
+    "makes at once the connection which follows the %s setting given back",
     async (setting) => {
       const h = await connected();
       const takeover = async (held: boolean) => {
@@ -581,7 +663,9 @@ describe("the Retry button of a protection which nothing resumes by itself", () 
       expect(h.controller.getSnapshot().error).not.toBeNull();
       await takeover(false);
       expect(h.controller.getSnapshot().error).toBeNull();
-      await reconnects(h);
+      const proofs = h.api.proofs.length;
+      await reconnects(h, "statusBlockedRetry");
+      expect(h.api.proofs).toHaveLength(proofs + 1);
     },
   );
 
@@ -590,9 +674,75 @@ describe("the Retry button of a protection which nothing resumes by itself", () 
     await h.controller.initialize();
     h.api.createError = new ApiError("device_proof_invalid", 403);
     expect(await h.controller.connect("frankfurt-01")).toMatchObject({ ok: false });
+    // It is tried again a few times by itself, then left to the user.
+    let now = NOW;
+    while (h.alarms.reconnectAt !== null) {
+      h.setNow((now = h.alarms.reconnectAt));
+      h.alarms.reconnectAt = null;
+      await h.controller.handleAlarm(ALARM_RECONNECT);
+    }
     expect(h.controller.getSnapshot().error).toBe("device_proof_invalid");
     h.api.createError = undefined;
-    await reconnects(h);
+    h.api.sessions = [
+      proxySession(
+        "retried",
+        "frankfurt-01",
+        new Date(now).toISOString(),
+        new Date(now + 600_000).toISOString(),
+      ),
+    ];
+    await reconnects(h, "statusBlockedAction");
+  });
+});
+
+describe("the popup of a start-up which another extension refuses", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("OK N7 the explanation which is being read stays open through each new attempt", async () => {
+    let elapsed = 0;
+    const clock = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => clock() + elapsed);
+    const h = createHarness({
+      persisted: authenticatedState(),
+      security: { ...DEFAULT_SECURITY_STATE, protectionRequested: true },
+    });
+    h.proxy.level = "controlled_by_other_extensions";
+    await h.controller.initialize();
+    const p = await openOn(h);
+    expect(p.elements.recoveryWhy!.visible).toBe(true);
+    (p.elements.recoveryWhy as unknown as HTMLDetailsElement).open = true;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const from = h.snapshots.length;
+      elapsed += 31_000;
+      await (attempt === 1 ? h.controller.retryConnection() : h.controller.ready());
+      const states = h.snapshots.slice(from);
+      expect(states.length).toBeGreaterThan(0);
+      for (const state of states) {
+        p.render(state);
+        expect((p.elements.recoveryWhy as unknown as HTMLDetailsElement).open).toBe(true);
+      }
+    }
+  });
+
+  it("a stop asked for there does not raise as an alert what the panel said", async () => {
+    const h = createHarness({
+      persisted: authenticatedState(),
+      security: { ...DEFAULT_SECURITY_STATE, protectionRequested: true, killSwitchEnabled: false },
+    });
+    h.proxy.level = "controlled_by_other_extensions";
+    await h.controller.initialize();
+    const p = await openOn(h);
+    expect(p.elements.recoveryStatus!.textContent).toBe("proxyConflictTitle");
+    expect(p.elements.errorBanner!.visible).toBe(false);
+    const from = h.snapshots.length;
+    expect(await h.controller.disconnect()).toEqual({ ok: true });
+    const stop = h.snapshots.slice(from).map((state) => {
+      const { status } = p.render(state);
+      return { status, alert: p.elements.errorBanner!.visible };
+    });
+    expect(stop).toContainEqual({ status: "statusDisconnecting", alert: false });
+    expect(stop.at(-1)).toEqual({ status: "statusDisconnected", alert: false });
+    expect(stop.filter(({ alert }) => alert)).toEqual([]);
   });
 });
 

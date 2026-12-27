@@ -100,7 +100,7 @@ const received = {
   adBlocker: [],
 };
 /** The ad blocker choice which the synthetic account API holds, and how it answers. */
-const adBlockerService = { enabled: false, available: true, mode: "normal" };
+const adBlockerService = { enabled: false, level: "light", available: true, mode: "normal" };
 let diagnosticResponseMode = "success";
 const legalFixtureRequests = [];
 const fixtureDevices = new Map([
@@ -296,13 +296,19 @@ function apiReply(path, method, payload = {}) {
     fixtureDevices.set(device.device_id, device);
     return [201, device];
   }
-  if (path === "/v1/me/dns-filter") {
-    if (adBlockerService.mode === "limited") return [429, { error: "rate_limited" }];
+  if (path === "/v1/me/dns-filter/profile") {
+    if (adBlockerService.mode === "limited" && method === "PUT")
+      return [429, { error: "rate_limited" }];
     if (method === "PUT") {
       // The contract of the route: the whole choice, and nothing else.
-      if (Object.keys(payload).join() !== "ad_blocking" || typeof payload.ad_blocking !== "boolean")
+      if (
+        Object.keys(payload).sort().join() !== "ad_blocking,level" ||
+        typeof payload.ad_blocking !== "boolean" ||
+        !["light", "medium", "hard"].includes(payload.level)
+      )
         return [400, { error: "invalid_request" }];
       adBlockerService.enabled = payload.ad_blocking;
+      adBlockerService.level = payload.level;
     } else if (method !== "GET") return [404, { error: "not_found" }];
     return [
       200,
@@ -310,6 +316,7 @@ function apiReply(path, method, payload = {}) {
         ad_blocking: adBlockerService.enabled,
         available: adBlockerService.available,
         updated_at: null,
+        level: adBlockerService.level,
       },
     ];
   }
@@ -328,12 +335,18 @@ function apiReply(path, method, payload = {}) {
     return [204, null];
   }
   if (path === "/v1/proxy/sessions" && method === "POST") {
-    received.sessionAttempts.push({ locationId: payload.location_id, deviceId: payload.device_id });
+    received.sessionAttempts.push({
+      locationId: payload.location_id,
+      deviceId: payload.device_id,
+      signedAt: payload.device_timestamp * 1000,
+    });
     const rejection = proxyRejections.shift();
     if (rejection) {
       if (["server_full", "capacity_unavailable"].includes(rejection.code))
         unavailableLocations.set(payload.location_id, rejection.code);
-      return [rejection.status, { error: rejection.code }];
+      // The server dates each answer: this one can say another time than this machine.
+      const headers = rejection.date ? { Date: new Date(rejection.date).toUTCString() } : {};
+      return [rejection.status, { error: rejection.code }, headers];
     }
     if (vpnTunnelReadyDelayMs) vpnTunnelReadyAt = Date.now() + vpnTunnelReadyDelayMs;
     return [
@@ -842,6 +855,7 @@ async function locationsUi() {
     loadVisible:visible('locationLoadStatus'),loadMessage:document.querySelector('#locationLoadStatus').textContent,
     emptyVisible:visible('locationEmpty'),emptyMessage:document.querySelector('#locationEmpty').textContent,
     retryDisabled:document.querySelector('#refreshLocationsButton').disabled,
+    listTop:document.querySelector('#locationList').getBoundingClientRect().top,
     location:document.querySelector('#locationName').textContent,
     locations:[...document.querySelectorAll('#locationList > .location-country-group > .location-group-row .option-title, #locationList > .location-row .option-title')].map(e=>e.textContent)
   }`);
@@ -849,7 +863,7 @@ async function locationsUi() {
 async function verifyLocationRefreshUi(protectedUrl) {
   await openPopup();
   await click("#changeLocationButton");
-  await waitFor(
+  const loaded = await waitFor(
     locationsUi,
     (value) => value.open && value.locations.length === 1 && !value.retryDisabled,
     "Loaded location dialog",
@@ -857,11 +871,12 @@ async function verifyLocationRefreshUi(protectedUrl) {
   locationsReplyMode = "failure";
   apiDelays.set("/v1/locations", 500);
   await click("#refreshLocationsButton");
-  await waitFor(
+  const refreshing = await waitFor(
     locationsUi,
     (value) => value.loadVisible && value.retryDisabled,
-    "Location refresh has visible loading state",
+    "Location refresh announces its loading state",
   );
+  assert(Math.abs(refreshing.listTop - loaded.listTop) < 0.5, "A refresh moves the locations");
   await waitFor(
     snapshot,
     (value) => value.locationsStatus === "error",
@@ -1295,6 +1310,23 @@ async function verifyDeviceDeletionUi(protectedUrl) {
 async function captureBackgroundErrors() {
   await driver.executeScript(`window.auditErrors=[];
     if(!window.auditErrorListener){window.auditErrorListener=message=>{if(message.type==='state_changed' && message.snapshot?.error)window.auditErrors.push(message.snapshot.error)};browser.runtime.onMessage.addListener(window.auditErrorListener)}`);
+}
+/** Firefox lets the extension read the date of a refusal, by which its next proof is signed. */
+async function verifyRefusalDate() {
+  await openPopup();
+  for (const offset of [3 * 3_600_000, -3 * 3_600_000]) {
+    assert.equal((await send({ type: "disconnect" })).ok, true);
+    const previousAttempts = received.sessionAttempts.length;
+    proxyRejections.push({ code: "device_proof_invalid", status: 403, date: Date.now() + offset });
+    const connected = await send({ type: "connect", locationId: "local-audit" });
+    assert.equal(connected.ok, true, JSON.stringify(connected));
+    assert.equal(connected.snapshot.protected, true);
+    const attempts = received.sessionAttempts.slice(previousAttempts);
+    assert.equal(attempts.length, 2);
+    const moved = attempts[1].signedAt - attempts[0].signedAt;
+    assert(Math.abs(moved - offset) < 60_000, String(moved));
+  }
+  record("Firefox reads the Date header of a refused proof and signs the next one by it, once");
 }
 async function verifyDeviceRecovery(protectedUrl) {
   await openPopup();
@@ -2342,7 +2374,7 @@ try {
           if (payload.length > 100_000) throw new Error("Oversized synthetic API request");
         }
         const parsed = payload ? JSON.parse(payload) : {};
-        if (path === "/v1/me/dns-filter")
+        if (path === "/v1/me/dns-filter/profile")
           received.adBlocker.push({
             method: request.method,
             // Whether a credential came with it; the credential itself is not kept.
@@ -2364,12 +2396,13 @@ try {
           if (diagnosticResponseMode === "hold") return;
         }
         const reply = () => {
-          const [status, body] =
+          const [status, body, headers = {}] =
             webAuthFixture.exchange(path, request.method, parsed, request.headers) ??
             apiReply(path, request.method, parsed);
           response.writeHead(status, {
             "Content-Type": "application/json",
             "Cache-Control": "no-store",
+            ...headers,
           });
           response.end(body ? JSON.stringify(body) : undefined);
         };
@@ -2670,6 +2703,9 @@ try {
         waitFor,
         record,
         loginViaWeb,
+        extensionId,
+        received,
+        sessionCounts,
       });
       report.success = true;
       break runtimeValidation;
@@ -2802,6 +2838,7 @@ try {
       break runtimeValidation;
     }
     await verifyDeviceDeletionUi(protectedUrl);
+    await verifyRefusalDate();
     await verifyDeviceRecovery(protectedUrl);
     await verifyCapacityAndHierarchy(protectedUrl);
     await verifyUnavailableFavorites(protectedUrl);

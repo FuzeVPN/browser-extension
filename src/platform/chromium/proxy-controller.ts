@@ -5,6 +5,7 @@ import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../core/shared/config";
 import {
   boundedCall,
   boundedRead,
+  helpfulRead,
   nativeRead,
   unlessSilent,
   withReadDeadline,
@@ -138,6 +139,15 @@ export class PlatformProxyService implements ProxyService {
     }
   }
 
+  async isFree(): Promise<boolean> {
+    return (await this.readSettings()).every(
+      ({ levelOfControl, value }) =>
+        levelOfControl === "controlled_by_this_extension" ||
+        (levelOfControl === "controllable_by_this_extension" &&
+          ["system", "direct", "auto_detect"].includes(value.mode)),
+    );
+  }
+
   async apply(session: ProxySession): Promise<void> {
     await this.assertControllable();
     // The endpoint being replaced may have been inherited from an earlier browser
@@ -203,9 +213,7 @@ export class PlatformProxyService implements ProxyService {
 
   /** Records the endpoint this extension owns before it is replaced or cleared. */
   private async rememberOwnedEndpoint(): Promise<{ saved: Promise<void> }> {
-    const current = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
-      wait(chrome.proxy.settings.get({ incognito: false })),
-    ).catch(() => null);
+    const current = await helpfulRead(() => chrome.proxy.settings.get({ incognito: false }));
     const endpoint = current?.value.rules?.singleProxy;
     if (
       current?.levelOfControl === "controlled_by_this_extension" &&

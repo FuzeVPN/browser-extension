@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { runInNewContext } from "node:vm";
 import {
   PlatformProxyService,
   proxyConfig,
   readProxyConfiguration,
 } from "../../../src/core/background/proxy-controller";
 import type { SiteExclusion } from "../../../src/core/shared/site-exclusions";
+import { SITE_EXCLUSIONS_KEY } from "../../../src/core/storage/site-exclusion-storage";
 import { proxySession } from "../../common/helpers";
+import { nativeBrowser } from "../../common/native-browser";
 
 const previous: SiteExclusion[] = [{ domain: "example.com", includeSubdomains: true }];
 const next: SiteExclusion[] = [{ domain: "shop.example.com", includeSubdomains: false }];
@@ -34,6 +37,13 @@ function fixture(initial = proxyConfig(proxySession(), previous)) {
       levelOfControl = level;
     },
   };
+}
+
+/** What the generated PAC answers for a page of this host. */
+function pacRoute(config: browser.proxy.ProxyConfig, host: string): unknown {
+  const script = decodeURIComponent(config.autoConfigUrl!.split(",").slice(1).join(","));
+  const url = `https://${host}/`;
+  return runInNewContext(`${script}; FindProxyForURL(url, host)`, { url, host });
 }
 
 describe("proxy site exclusions", () => {
@@ -170,5 +180,40 @@ describe("proxy site exclusions", () => {
     await expect(
       new PlatformProxyService().updateExistingExclusions(previous, next),
     ).rejects.toThrow();
+  });
+});
+
+describe("a saved site which became a public suffix, over the real adapters", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("OK C7 Firefox keeps such a site direct through a connection, a change and a restart", async () => {
+    const kept: SiteExclusion = { domain: "github.io", includeSubdomains: true };
+    const policy = { revision: 4, enabled: true, entries: [kept] };
+    const h = nativeBrowser("firefox");
+    await browser.storage.local.set({
+      [SITE_EXCLUSIONS_KEY]: { version: 1, saved: policy, applied: policy, pending: false },
+    });
+    const expectKept = (entries: SiteExclusion[]) => {
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: "connected",
+        protected: true,
+        error: null,
+        siteExclusions: { saved: { entries }, applied: { entries }, pending: false, error: false },
+      });
+      expect(h.allowed()).toBe(true);
+      const config = h.settings.proxy.value as browser.proxy.ProxyConfig;
+      expect(readProxyConfiguration(config)?.exclusions).toEqual(entries);
+      expect(pacRoute(config, "www.github.io")).toBe("DIRECT");
+      expect(pacRoute(config, "example.org")).toMatch(/^HTTPS /);
+    };
+    expect(await h.controller.connect("frankfurt-01")).toEqual({ ok: true });
+    expectKept([kept]);
+
+    await h.controller.updateSiteExclusions(4, true, [kept, ...next]);
+    expectKept([kept, ...next]);
+
+    await h.restart().initialize();
+    await h.controller.startupConnectionSettled();
+    expectKept([kept, ...next]);
   });
 });

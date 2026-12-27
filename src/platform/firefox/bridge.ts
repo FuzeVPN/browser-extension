@@ -8,6 +8,9 @@ import {
 } from "../contracts/extension-api";
 import { requestUsesProxy } from "./proxy-controller";
 
+/** Firefox counts the delay of an alarm from the time it is set at, whatever came before. */
+export const ALARMS_CAN_BE_SILENT = false as boolean;
+
 export function hasExtensionApi(): boolean {
   return typeof browser !== "undefined";
 }

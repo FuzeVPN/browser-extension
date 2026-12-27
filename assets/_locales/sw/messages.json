@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Tenganisha"
   },
+  "disconnectSlow": {
+    "message": "Kivinjari kinachelewa kujibu. Utenganishaji bado unaendelea. Ikiwa hakuna kinachobadilika, anzisha upya kivinjari."
+  },
   "subscription": {
     "message": "Usajili"
   },
@@ -312,7 +315,7 @@
     "message": "Kiendelezi kingine tayari kinasimamia muunganisho wa kivinjari"
   },
   "proxyConflictHelp": {
-    "message": "Kivinjari chako kinaruhusu kiendelezi kimoja tu kusimamia muunganisho wake, na kwa sasa kingine kinautumia. Zima au ondoa kiendelezi hicho cha VPN au proksi kwenye viendelezi vya kivinjari, kisha chagua “$1”: FuzeVPN itarejesha ulinzi wako mara moja."
+    "message": "Kivinjari chako kinaruhusu kiendelezi kimoja tu kusimamia muunganisho wake, na kwa sasa kingine kinautumia. Zima au ondoa kiendelezi hicho cha VPN au proksi kwenye viendelezi vya kivinjari: FuzeVPN itarejesha ulinzi wako kiotomatiki. Ili kubaki na kiendelezi kile kingine, chagua “$1”."
   },
   "proxyConflictWhy": {
     "message": "Kwa nini ninaona hili sasa?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "Mpangilio huu haukuweza kusomwa wala kubadilishwa. Fungua tena mipangilio ili ujaribu tena."
+  },
+  "adBlockerLevel": {
+    "message": "Kiwango cha uzuiaji"
+  },
+  "adBlockerLight": {
+    "message": "Nyepesi"
+  },
+  "adBlockerMedium": {
+    "message": "Wastani"
+  },
+  "adBlockerHard": {
+    "message": "Kali"
+  },
+  "adBlockerRecommended": {
+    "message": "Inapendekezwa"
+  },
+  "adBlockerLightHelp": {
+    "message": "Huzuia matangazo na vifuatiliaji vya kawaida zaidi bila kutatiza tovuti."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Huzuia zaidi. Mara chache, kipengele cha tovuti kinaweza kuacha kufanya kazi."
+  },
+  "adBlockerHardHelp": {
+    "message": "Huzuia kadiri inavyowezekana. Baadhi ya tovuti huenda zisifanye kazi vizuri: kuingia kwenye akaunti yako ya tovuti husika, video, CAPTCHA za mara kwa mara zaidi."
+  },
+  "adBlockerLevelTip": {
+    "message": "Je, tovuti haifanyi kazi tena? Rudi kwenye kiwango cha “Nyepesi”, kisha pakia upya ukurasa."
+  },
+  "adBlockerAccountWide": {
+    "message": "Chaguo hili linatumika kwa vifaa vyote vya akaunti yako."
   },
   "killSwitch": {
     "message": "Swichi ya dharura"
@@ -522,7 +555,7 @@
     "message": "Inatumia vighairi…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Mabadiliko yamekatizwa. Kinga ya muda bado ipo."
+    "message": "Mabadiliko yamekatizwa. Jaribu tena."
   },
   "siteExclusionsSaveError": {
     "message": "Imeshindwa kukamilisha mabadiliko. Angalia mipangilio yako kisha ujaribu tena."
@@ -777,7 +810,7 @@
     "message": "Firefox inahitaji ruhusa hii ili kusanidi VPN, hata katika madirisha ya kawaida. Fungua about:addons → FuzeVPN, iruhusu iendeshwe katika madirisha ya faragha, kisha ujaribu tena."
   },
   "error_host_permissions_required": {
-    "message": "Katika Firefox, fungua about:addons → FuzeVPN → Ruhusa na uruhusu ufikiaji wa tovuti zote, kisha ujaribu tena."
+    "message": "Katika Firefox, fungua about:addons → FuzeVPN → Ruhusa (Permissions) na uruhusu ufikiaji wa tovuti zote, kisha ujaribu tena."
   },
   "error_host_permissions_required_chromium": {
     "message": "FuzeVPN inahitaji ufikiaji wa tovuti zote. Bofya kulia aikoni yake kwenye upau wa vidhibiti wa kivinjari, ruhusu ufikiaji wa tovuti zote, kisha ujaribu tena."

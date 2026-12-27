@@ -169,6 +169,7 @@ async function fixture(
     // No restoration of this controller leaves a connection to be made.
     startupConnectionSettled: async () => undefined,
     hasRestoredAccount: () => true,
+    isSignedOut: () => snapshot.profile === null,
     getSnapshot,
     getActiveSession,
     isSessionCurrentForProxyAuth,
@@ -557,7 +558,16 @@ describe("worker command responses and fallback publication", () => {
     { request: { type: "refresh_locations" }, method: "refreshLocations", args: [] },
     { request: { type: "refresh_devices" }, method: "refreshDevices", args: [] },
     { request: { type: "refresh_ad_blocking" }, method: "refreshAdBlocking", args: [] },
-    { request: { type: "set_ad_blocking", enabled: true }, method: "setAdBlocking", args: [true] },
+    {
+      request: { type: "set_ad_blocking", enabled: true },
+      method: "setAdBlocking",
+      args: [{ enabled: true }],
+    },
+    {
+      request: { type: "set_ad_blocking_level", level: "hard" },
+      method: "setAdBlocking",
+      args: [{ level: "hard" }],
+    },
     {
       request: { type: "delete_device", deviceId: "old-device" },
       method: "deleteDevice",
@@ -739,6 +749,7 @@ describe("worker command responses and fallback publication", () => {
       { type: "logout" },
       { type: "resend_verification" },
       { type: "set_ad_blocking", enabled: true },
+      { type: "set_ad_blocking_level", level: "hard" },
       { type: "delete_device", deviceId: "one" },
       { type: "reset_device_identity" },
       { type: "set_location_favorite", locationId: LOCATION_ID, favorite: true },
@@ -1163,6 +1174,60 @@ describe("worker command responses and fallback publication", () => {
       error: "network_error",
       trafficBlocked: true,
     });
+  });
+
+  it("tells by its title that pages open without protection, only when they do", async () => {
+    const f = await fixture();
+    await f.send({ type: "get_snapshot" });
+    const titles = async (patch: Partial<AppSnapshot>) => {
+      f.setTitle.mockClear();
+      Object.assign(f.snapshot, patch);
+      const publications = f.sendMessage.mock.calls.length;
+      worker.publish?.(f.snapshot);
+      await vi.waitFor(() => expect(f.sendMessage).toHaveBeenCalledTimes(publications + 1));
+      return f.setTitle.mock.calls.map(([details]) => details.title);
+    };
+    const waiting = {
+      protectionRequested: true,
+      protected: false,
+      error: "network_error",
+    } as const;
+    // The kill switch blocks them, then is turned off, then on again.
+    const blocked = { status: "blocked", trafficBlocked: true, blockingScope: "all" } as const;
+    expect(await titles({ ...waiting, ...blocked })).toEqual(["actionBlocked"]);
+    expect(await titles({ status: "error", trafficBlocked: false, blockingScope: "none" })).toEqual(
+      ["statusProtectionUnavailable"],
+    );
+    expect(await titles(blocked)).toEqual(["actionBlocked"]);
+    // What cannot be read is not said to be open.
+    expect(
+      await titles({ status: "error", trafficBlocked: true, blockingScope: "unverified" }),
+    ).toEqual(["actionError"]);
+    expect(await titles(blocked)).toEqual(["actionBlocked"]);
+    // A change of location which failed leaves the connection in place.
+    expect(
+      await titles({
+        status: "error",
+        trafficBlocked: false,
+        blockingScope: "none",
+        protected: true,
+      }),
+    ).toEqual(["actionError"]);
+    // The wait which follows a setting given back by another extension is no failure, and the
+    // end of the account session leaves no status of its own: pages open all the same.
+    const open = { trafficBlocked: false, blockingScope: "none", protected: false } as const;
+    for (const status of ["disconnected", "logged_out"] as const) {
+      expect(await titles({ ...open, status })).toEqual(["statusProtectionUnavailable"]);
+      expect(await titles(blocked)).toEqual(["actionBlocked"]);
+    }
+    expect(
+      await titles({
+        status: "disconnected",
+        protectionRequested: false,
+        protected: false,
+        error: null,
+      }),
+    ).toEqual(["actionDisconnected"]);
   });
 
   it("gives the toolbar button its title when it changes, not at each publication", async () => {

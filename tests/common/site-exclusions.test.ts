@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import {
+  acceptsNewExclusions,
   EMPTY_SITE_EXCLUSION_POLICY,
   effectiveExclusions,
   intersectExclusions,
+  normalizeSavedExclusion,
   normalizeSiteExclusion,
   validateSiteExclusionPolicy,
   type SiteExclusion,
@@ -55,14 +57,25 @@ describe("site exclusion domains", () => {
     "ftp://example.com",
     "javascript:example.com",
     "com",
-    "co.uk",
-    "blogspot.com",
-    "github.io",
-    "foo.ck",
-    "foo.kawasaki.jp",
-    "公司.cn",
-  ])("rejects unsafe or public suffix input %s", (input) => {
-    expect(() => normalizeSiteExclusion(input, true)).toThrow();
+  ])("rejects unsafe input %s, new or saved, with its subdomains or alone", (input) => {
+    for (const normalize of [normalizeSiteExclusion, normalizeSavedExclusion])
+      for (const includeSubdomains of [true, false])
+        expect(() => normalize(input, includeSubdomains)).toThrow();
+  });
+
+  it.each([
+    ["co.uk", "co.uk"],
+    ["gov.uk", "gov.uk"],
+    ["netlify.app", "netlify.app"],
+    ["blogspot.com", "blogspot.com"],
+    ["https://GitHub.io/path", "github.io"],
+    ["foo.ck", "foo.ck"],
+    ["foo.kawasaki.jp", "foo.kawasaki.jp"],
+    ["公司.cn", "xn--55qx5d.cn"],
+  ])("takes the public suffix %s as a new site by its exact address only", (input, domain) => {
+    expect(() => normalizeSiteExclusion(input, true)).toThrow("public_suffix");
+    expect(normalizeSiteExclusion(input, false)).toEqual(entry(domain, false));
+    expect(normalizeSavedExclusion(input, true)).toEqual(entry(domain));
   });
 
   it.each(["api.fuzevpn.com", "api.ipify.org", "api64.ipify.org"])(
@@ -116,6 +129,19 @@ describe("site exclusion policies", () => {
     },
   ])("rejects malformed or noncanonical policy %j", (value) => {
     expect(validateSiteExclusionPolicy(value)).toBe(false);
+  });
+
+  it("keeps a public suffix saved with its subdomains, but does not accept it as a new one", () => {
+    const [suffix, exact] = [entry("github.io"), entry("github.io", false)];
+    const site = entry("example.com");
+    expect(validateSiteExclusionPolicy({ ...valid, entries: [site, suffix] })).toBe(true);
+
+    expect(acceptsNewExclusions([], [site, exact])).toBe(true);
+    expect(acceptsNewExclusions([suffix], [site, suffix])).toBe(true);
+    expect(acceptsNewExclusions([suffix], [exact])).toBe(true);
+    expect(acceptsNewExclusions([site], [site, suffix])).toBe(false);
+    expect(acceptsNewExclusions([exact], [suffix])).toBe(false);
+    expect(acceptsNewExclusions([suffix], [suffix, entry("co.uk")])).toBe(false);
   });
 
   it("does not expose mutable saved objects and disables retained entries", () => {

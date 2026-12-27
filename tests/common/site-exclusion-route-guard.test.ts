@@ -103,6 +103,9 @@ class ExactProxy implements ProxyService {
     )
       throw new ProxyControlError(this.level);
   }
+  async isFree() {
+    return true;
+  }
   configureExclusions(entries: SiteExclusion[]) {
     this.expected = structuredClone(entries);
   }

@@ -1,22 +1,40 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { readFileSync } from "node:fs";
-import { localeDirectory, type Language } from "../../src/core/shared/language";
+import { LANGUAGE_NAMES, localeDirectory, type Language } from "../../src/core/shared/language";
 import type { Catalog } from "../../src/core/shared/translator";
 
 type Misreading = readonly [language: Language, key: string, wording: string];
 
+const LANGUAGES = Object.keys(LANGUAGE_NAMES) as Language[];
+
+function catalogOf(language: Language): Catalog {
+  const url = new URL(
+    `../../assets/_locales/${localeDirectory(language)}/messages.json`,
+    import.meta.url,
+  );
+  return JSON.parse(readFileSync(url, "utf8")) as Catalog;
+}
+
+const textOf = (language: Language, key: string) => catalogOf(language)[key]?.message ?? "";
+
 function wrongTexts(misreadings: readonly Misreading[]): string[] {
   return misreadings.flatMap(([language, key, wording]) => {
-    const url = new URL(
-      `../../assets/_locales/${localeDirectory(language)}/messages.json`,
-      import.meta.url,
-    );
-    const catalog = JSON.parse(readFileSync(url, "utf8")) as Catalog;
-    const text = catalog[key]?.message ?? "";
+    const text = textOf(language, key);
     return text && !text.toLowerCase().includes(wording) ? [] : [`${language} ${key}: ${text}`];
   });
 }
+
+/** The texts of one language in which this wording appears, wherever it is. */
+function textsWith(language: Language, wording: RegExp): string[] {
+  return Object.entries(catalogOf(language))
+    .filter(([, { message }]) => wording.test(message))
+    .map(([key, { message }]) => `${language} ${key}: ${message}`);
+}
+
+/** Thai separates its sentences with a space, and every other catalog with a full stop. */
+const sentences = (language: Language, text: string) =>
+  text.split(language === "th" ? / / : /(?<=[.。।۔።։។။])\s*/u).filter(Boolean);
 
 describe("meaning of the translated protection texts", () => {
   it("OK IFT1 keeps misleading wordings out of the kill switch, exclusion and sign-out texts", () => {
@@ -78,5 +96,145 @@ describe("meaning of the translated protection texts", () => {
         ["uk", "error_email_verification_required", "перевірте"],
       ]),
     ).toEqual([]);
+  });
+
+  it("OK IFT1 an interrupted change of the exclusions only asks to try again, in every language", () => {
+    // Whether the browser is blocked is then not known: the title of the panel tells the state.
+    const wrong = LANGUAGES.filter((language) => {
+      const interrupted = sentences(language, textOf(language, "siteExclusionsInterrupted"));
+      const unknown = sentences(language, textOf(language, "error_unknown_error"));
+      return interrupted.length !== 2 || unknown.length < 2 || interrupted[1] !== unknown.at(-1);
+    });
+    expect(LANGUAGES).toHaveLength(70);
+    expect(wrong).toEqual([]);
+  });
+
+  it("OK IFT1 names the sites outside the VPN without a word for removed ones", () => {
+    const OUTSIDE_VPN = [
+      "siteExclusions",
+      "siteExclusionsReloadRequired",
+      "killSwitchHelp",
+      "localNetworkHelp",
+      "siteExclusionsEmpty",
+      "siteExclusionsResources",
+      "siteExclusionsWebRtc",
+      "statusBlockedExceptions",
+      "securityBlockedExceptions",
+      "siteExclusionsPreferencesReset",
+      "siteExclusionsConflict",
+      "diagnosticsPrivacy",
+      "privacyNoticeLocal",
+      "privacyNoticeReports",
+    ];
+    expect(
+      wrongTexts(
+        OUTSIDE_VPN.flatMap((key): Misreading[] => [
+          ["pt-BR", key, "excluíd"],
+          ["pt-BR", key, "exclusões"],
+          ["ig", key, "ewepụrụ"],
+          ["ig", key, "mwepụ"],
+          ["km", key, "ដកចេញ"],
+          ["km", key, "ការដក"],
+        ]),
+      ),
+    ).toEqual([]);
+    // Something surprising, for an exception.
+    expect(textsWith("mg", /maningana/i)).toEqual([]);
+  });
+
+  it("OK IFT1 never says that a stopped protection continues", () => {
+    expect(
+      wrongTexts([
+        ["tr", "recoveryHelp", "sürdür"],
+        ["tr", "sessionRefusedHelp", "sürdür"],
+        ["tr", "proxyConflictHelp", "sürdür"],
+        ["rw", "recoveryHelp", "bukomeze"],
+        ["rw", "sessionRefusedHelp", "bukomeze"],
+        ["rw", "proxyConflictHelp", "bukomeze"],
+        ["rw", "proxyConflictHelp", "ikomeza"],
+        // An emergency stop, or a switch which turns something off, for a block of the browsing.
+        ["nl", "killSwitch", "noodstop"],
+        ["sv", "killSwitch", "nödstopp"],
+        ["tr", "killSwitch", "kapatma"],
+        // Browsing "delayed", for a browsing which is stopped.
+        ["ps", "statusBlockedRetry", "ځنډول"],
+        ["ps", "statusBlockedAction", "ځنډول"],
+      ]),
+    ).toEqual([]);
+  });
+
+  it("OK IFT1 addresses the reader in one way in German and in Dutch", () => {
+    // "Sie" also means "they": it cannot be counted, but the familiar forms can be refused.
+    expect(textsWith("de", /(?<!\p{L})(?:du|dich|dir|dein(?:e[mnrs]?)?)(?!\p{L})/iu)).toEqual([]);
+    // Such an order opens its sentence, or follows "und" or "bitte": elsewhere it is a noun.
+    expect(
+      textsWith(
+        "de",
+        /(?:^|[.:!?] |(?<!\p{L})(?:und|bitte) )(?:versuch|prüf|wähl|öffn|klick|meld|bestätig|wart|entfern|erlaub|verbind|schütz|erhöh)e(?!\p{L})/iu,
+      ),
+    ).toEqual([]);
+    expect(textsWith("nl", /(?<!\p{L})(?:u|uw)(?!\p{L})/iu)).toEqual([]);
+  });
+
+  it("OK IFT1 the excluded sites and the VPN location have two names in Arabic", () => {
+    // Alone, that word is the VPN location: a web site always comes with its second word.
+    const EXCLUDED_SITES = Object.keys(catalogOf("ar")).filter(
+      (key) => key.startsWith("siteExclusion") || key.endsWith("BlockedExceptions"),
+    );
+    expect(EXCLUDED_SITES.length).toBeGreaterThan(20);
+    expect(
+      [...EXCLUDED_SITES, "killSwitchHelp"].filter((key) =>
+        /(?:موقع|مواقع)(?! (?:ال)?ويب)/u.test(textOf("ar", key)),
+      ),
+    ).toEqual([]);
+  });
+
+  it("OK IFT1 keeps the English name of the Firefox page next to its translation, where Firefox has none", () => {
+    const LEFT_IN_ENGLISH: Language[] = [
+      "am",
+      "ha",
+      "ig",
+      "lo",
+      "mg",
+      "ml",
+      "or",
+      "ps",
+      "rw",
+      "so",
+      "sw",
+      "yo",
+    ];
+    expect(
+      LEFT_IN_ENGLISH.filter(
+        (language) =>
+          !textOf(language, "error_host_permissions_required").includes("(Permissions)"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("OK IFT1 the slow disconnection has its own text in every language", () => {
+    const english = textOf("en", "disconnectSlow");
+    expect(english).not.toBe("");
+    expect(
+      LANGUAGES.filter(
+        (language) =>
+          language !== "en" && ["", english].includes(textOf(language, "disconnectSlow")),
+      ),
+    ).toEqual([]);
+  });
+
+  it("OK IFT1 the text about another extension names one button, in its last sentence", () => {
+    const wrong = LANGUAGES.filter((language) => {
+      const text = textOf(language, "proxyConflictHelp");
+      const [before, after, ...others] = text.split("$1");
+      return (
+        others.length > 0 ||
+        after === undefined ||
+        // The extension resumes by itself: the button only serves to keep the other one.
+        !before!.includes("FuzeVPN") ||
+        text.includes(textOf(language, "retryConnection"))
+      );
+    });
+    expect(wrong).toEqual([]);
   });
 });

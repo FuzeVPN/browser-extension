@@ -6,7 +6,7 @@
     "message": "Preserve sua privacidade e reforce sua segurança com um clique."
   },
   "siteExclusionsReloadRequired": {
-    "message": "Recarregue o FuzeVPN no gerenciador de extensões do navegador para concluir a atualização e usar as exclusões de sites."
+    "message": "Recarregue o FuzeVPN no gerenciador de extensões do navegador para concluir a atualização e usar a lista de sites fora da VPN."
   },
   "extensionCommunicationError": {
     "message": "A extensão não está respondendo. Feche esta janela e recarregue o FuzeVPN no gerenciador de extensões do navegador."
@@ -103,6 +103,9 @@
   },
   "disconnect": {
     "message": "Desconectar"
+  },
+  "disconnectSlow": {
+    "message": "O navegador está demorando para responder. A desconexão ainda está em andamento. Se nada mudar, reinicie o navegador."
   },
   "subscription": {
     "message": "Assinatura"
@@ -312,7 +315,7 @@
     "message": "Outra extensão já está gerenciando a conexão do navegador"
   },
   "proxyConflictHelp": {
-    "message": "Seu navegador permite que apenas uma extensão gerencie a conexão, e outra está usando esse controle agora. Desative ou remova essa extensão de VPN ou proxy nas extensões do navegador e depois selecione “$1”: o FuzeVPN retomará sua proteção imediatamente."
+    "message": "Seu navegador permite que apenas uma extensão gerencie a conexão, e outra está usando esse controle agora. Desative ou remova essa extensão de VPN ou proxy nas extensões do navegador: o FuzeVPN retomará sua proteção automaticamente. Para manter a outra extensão, selecione “$1”."
   },
   "proxyConflictWhy": {
     "message": "Por que estou vendo isso agora?"
@@ -335,11 +338,41 @@
   "adBlockerFailed": {
     "message": "Não foi possível ler nem alterar esta configuração. Abra as configurações novamente para tentar de novo."
   },
+  "adBlockerLevel": {
+    "message": "Nível de bloqueio"
+  },
+  "adBlockerLight": {
+    "message": "Leve"
+  },
+  "adBlockerMedium": {
+    "message": "Equilibrado"
+  },
+  "adBlockerHard": {
+    "message": "Rigoroso"
+  },
+  "adBlockerRecommended": {
+    "message": "Recomendado"
+  },
+  "adBlockerLightHelp": {
+    "message": "Bloqueia os anúncios e rastreadores mais comuns sem atrapalhar os sites."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Bloqueia mais. Em casos raros, alguma função de um site pode parar de funcionar."
+  },
+  "adBlockerHardHelp": {
+    "message": "Bloqueia o máximo possível. Alguns sites podem não funcionar bem: login na sua conta do site, vídeos, CAPTCHAs mais frequentes."
+  },
+  "adBlockerLevelTip": {
+    "message": "Um site parou de funcionar? Volte para “Leve” e recarregue a página."
+  },
+  "adBlockerAccountWide": {
+    "message": "Esta escolha vale para todos os dispositivos da sua conta."
+  },
   "killSwitch": {
     "message": "Bloqueio de emergência"
   },
   "killSwitchHelp": {
-    "message": "Bloqueia novas solicitações web se a conexão VPN cair. Os sites excluídos continuam acessíveis fora da VPN."
+    "message": "Bloqueia novas solicitações web se a conexão VPN cair. Os sites fora da VPN continuam acessíveis."
   },
   "webRtcProtection": {
     "message": "Proteção WebRTC"
@@ -363,7 +396,7 @@
     "message": "Restrição WebRTC inativa"
   },
   "localNetworkHelp": {
-    "message": "Endereços IP locais e nomes locais comuns são bloqueados durante a proteção. Um domínio excluído ainda pode permitir acesso à rede local. As configurações de IPv6 do sistema não são alteradas."
+    "message": "Endereços IP locais e nomes locais comuns são bloqueados durante a proteção. Um domínio fora da VPN ainda pode permitir acesso à rede local. As configurações de IPv6 do sistema não são alteradas."
   },
   "securityLimits": {
     "message": "Sobre esta proteção"
@@ -456,7 +489,7 @@
     "message": "Não foi possível concluir a alteração. Algumas configurações podem ter sido salvas. Confira a opção exibida antes de tentar novamente."
   },
   "siteExclusions": {
-    "message": "Sites excluídos"
+    "message": "Sites fora da VPN"
   },
   "siteExclusionsHelp": {
     "message": "Estes sites usam sua conexão sem FuzeVPN, mesmo se a VPN cair."
@@ -480,7 +513,7 @@
     "message": "Adicionar site"
   },
   "siteExclusionsEmpty": {
-    "message": "Nenhum site excluído. Adicione apenas os sites que deseja usar sem VPN."
+    "message": "A lista está vazia. Adicione apenas os sites que deseja usar sem VPN."
   },
   "siteExclusionsCount": {
     "message": "$1 / $2 sites"
@@ -498,13 +531,13 @@
     "message": "Como funcionam as exceções?"
   },
   "siteExclusionsResources": {
-    "message": "Recursos de outros domínios continuam protegidos. Excluir uma página não exclui automaticamente seus outros conteúdos."
+    "message": "Recursos de outros domínios continuam protegidos. Deixar uma página fora da VPN não faz automaticamente o mesmo com seus outros conteúdos."
   },
   "siteExclusionsReload": {
     "message": "Recarregue o site após uma alteração. Conexões já abertas podem manter o caminho anterior."
   },
   "siteExclusionsWebRtc": {
-    "message": "A proteção WebRTC continua sendo uma configuração global, inclusive para sites excluídos."
+    "message": "A proteção WebRTC continua sendo uma configuração global, inclusive para os sites fora da VPN."
   },
   "siteExclusionsLocal": {
     "message": "Salvo apenas neste navegador e mantido após sair da conta."
@@ -522,7 +555,7 @@
     "message": "Aplicando exceções…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Alteração interrompida. O bloqueio temporário permanece ativo."
+    "message": "Alteração interrompida. Tente novamente."
   },
   "siteExclusionsSaveError": {
     "message": "Não foi possível concluir a alteração. Verifique as configurações e tente novamente."
@@ -543,10 +576,10 @@
     "message": "VPN ativa · Exceções ($1)"
   },
   "statusBlockedExceptions": {
-    "message": "Somente os sites excluídos continuam acessíveis"
+    "message": "Só os sites fora da VPN continuam acessíveis"
   },
   "securityBlockedExceptions": {
-    "message": "Navegação bloqueada, exceto sites excluídos"
+    "message": "Navegação bloqueada, exceto nos sites fora da VPN"
   },
   "securityBlockUnverified": {
     "message": "Bloqueio não verificado"
@@ -588,10 +621,10 @@
     "message": "Sua conexão atual ainda protege este navegador. O servidor ainda não confirmou a renovação da conexão."
   },
   "siteExclusionsPreferencesReset": {
-    "message": "Suas exclusões de sites salvas foram redefinidas porque não puderam ser lidas. Adicione novamente os sites que deseja excluir."
+    "message": "Sua lista de sites fora da VPN foi redefinida porque não pôde ser lida. Adicione os sites novamente."
   },
   "siteExclusionsConflict": {
-    "message": "A lista de sites excluídos mudou. Confira a lista e tente fazer a alteração novamente."
+    "message": "A lista de sites fora da VPN mudou. Confira a lista e tente fazer a alteração novamente."
   },
   "unavailableLocation": {
     "message": "Localização indisponível"
@@ -621,7 +654,7 @@
     "message": "Seus dados"
   },
   "diagnosticsPrivacy": {
-    "message": "O JSON do relatório contém estados técnicos e códigos de erro, sem senhas, tokens, endereços de e-mail, endereços IP, URLs visitadas ou domínios excluídos. O envio é autenticado e vincula o relatório à sua conta. Consulte o aviso para saber sobre os dados de rede."
+    "message": "O JSON do relatório contém estados técnicos e códigos de erro, sem senhas, tokens, endereços de e-mail, endereços IP, URLs visitadas ou domínios fora da VPN. O envio é autenticado e vincula o relatório à sua conta. Consulte o aviso para saber sobre os dados de rede."
   },
   "diagnosticsAuto": {
     "message": "Enviar automaticamente relatórios de erros importantes"
@@ -912,7 +945,7 @@
     "message": "Dados armazenados no seu navegador"
   },
   "privacyNoticeLocal": {
-    "message": "O armazenamento do navegador guarda sua sessão, dados da conta, preferências, exclusões de sites e identidade do dispositivo. O último IP de saída da VPN medido para cada localização é mantido por até 30 dias, para ser exibido assim que você se reconectar. Os registros técnicos são mantidos localmente por até 10 minutos, mesmo com os relatórios automáticos desativados. Rascunhos de diagnóstico e relatórios na fila expiram localmente após 24 horas; a limpeza ocorre quando a extensão pode ser executada."
+    "message": "O armazenamento do navegador guarda sua sessão, dados da conta, preferências, lista de sites fora da VPN e identidade do dispositivo. O último IP de saída da VPN medido para cada localização é mantido por até 30 dias, para ser exibido assim que você se reconectar. Os registros técnicos são mantidos localmente por até 10 minutos, mesmo com os relatórios automáticos desativados. Rascunhos de diagnóstico e relatórios na fila expiram localmente após 24 horas; a limpeza ocorre quando a extensão pode ser executada."
   },
   "privacyNoticeIpTitle": {
     "message": "Verificações de IP público e terceiros"
@@ -924,7 +957,7 @@
     "message": "Conteúdo dos relatórios de diagnóstico"
   },
   "privacyNoticeReports": {
-    "message": "Os relatórios podem incluir um identificador aleatório, datas e horários, versões da extensão e do navegador, família e arquitetura do sistema operacional, estados de conexão e proteção, códigos de erro, contagens, durações e resultados de verificações. Os relatórios completos podem incluir eventos técnicos recentes. Seu JSON exclui senhas, tokens de autenticação, endereços de e-mail, endereços IP, URLs visitadas e domínios excluídos. Você pode examinar e exportar um relatório completo antes de enviá-lo."
+    "message": "Os relatórios podem incluir um identificador aleatório, datas e horários, versões da extensão e do navegador, família e arquitetura do sistema operacional, estados de conexão e proteção, códigos de erro, contagens, durações e resultados de verificações. Os relatórios completos podem incluir eventos técnicos recentes. Seu JSON exclui senhas, tokens de autenticação, endereços de e-mail, endereços IP, URLs visitadas e domínios fora da VPN. Você pode examinar e exportar um relatório completo antes de enviá-lo."
   },
   "privacyNoticeAccountTitle": {
     "message": "Destinatário e vínculo com a conta"

@@ -5,6 +5,7 @@ import { API_BASE_URL, STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../core/shared/co
 import {
   boundedCall,
   boundedRead,
+  helpfulRead,
   nativeRead,
   unlessSilent,
   withReadDeadline,
@@ -120,6 +121,15 @@ export class PlatformProxyService implements ProxyService {
     }
   }
 
+  async isFree(): Promise<boolean> {
+    return (await this.readSettings()).every(
+      ({ levelOfControl, value }) =>
+        levelOfControl === "controlled_by_this_extension" ||
+        (levelOfControl === "controllable_by_this_extension" &&
+          ["system", "none", "autoDetect"].includes(value.proxyType ?? "")),
+    );
+  }
+
   async apply(session: ProxySession): Promise<void> {
     const value = proxyConfig(session, this.exclusions);
     await this.assertControllable();
@@ -171,9 +181,7 @@ export class PlatformProxyService implements ProxyService {
 
   /** Records the endpoint this extension owns before it is replaced or cleared. */
   private async rememberOwnedEndpoint(): Promise<{ saved: Promise<void> }> {
-    const current = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
-      wait(browser.proxy.settings.get({})),
-    ).catch(() => null);
+    const current = await helpfulRead(() => browser.proxy.settings.get({}));
     const configuration = current && readProxyConfiguration(current.value);
     if (current?.levelOfControl === "controlled_by_this_extension" && configuration) {
       // Also covers a configuration created before endpoint tracking existed.

@@ -229,6 +229,7 @@ const ACCOUNT_ROUTES = [
   "getProfile",
   "getSubscription",
   "createProxySession",
+  "getProxySessions",
   "enrollBrowserDevice",
   "getDevices",
   "deleteDevice",

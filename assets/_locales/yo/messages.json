@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Ge ìsopọ̀"
   },
+  "disconnectSlow": {
+    "message": "Aṣàwákiri ń pẹ́ kó tó dáhùn. Gígé ìsopọ̀ ṣì ń lọ lọ́wọ́. Bí ohunkóhun kò bá yí padà, pa aṣàwákiri dé kí o sì tún un ṣí."
+  },
   "subscription": {
     "message": "Àsansílẹ̀"
   },
@@ -312,7 +315,7 @@
     "message": "Àfikún mìíràn ti ń ṣàkóso ìsopọ̀ aṣàwákiri tẹ́lẹ̀"
   },
   "proxyConflictHelp": {
-    "message": "Aṣàwákiri rẹ ń jẹ́ kí àfikún kan ṣoṣo ṣàkóso ìsopọ̀ rẹ̀, àfikún mìíràn sì ń lò ó báyìí. Pa àfikún VPN tàbí proxy yẹn tàbí yọ ọ́ kúrò nínú àwọn àfikún aṣàwákiri, lẹ́yìn náà yan “$1”: FuzeVPN yóò tẹ̀síwájú ààbò rẹ lẹ́sẹ̀kẹsẹ̀."
+    "message": "Aṣàwákiri rẹ ń jẹ́ kí àfikún kan ṣoṣo ṣàkóso ìsopọ̀ rẹ̀, àfikún mìíràn sì ń lò ó báyìí. Pa àfikún VPN tàbí proxy yẹn tàbí yọ ọ́ kúrò nínú àwọn àfikún aṣàwákiri: FuzeVPN yóò tẹ̀síwájú ààbò rẹ láìfọwọ́yí. Láti máa lo àfikún kejì yẹn, yan “$1”."
   },
   "proxyConflictWhy": {
     "message": "Kí ló dé tí mo fi ń rí èyí báyìí?"
@@ -334,6 +337,36 @@
   },
   "adBlockerFailed": {
     "message": "A kò lè ka ètò yìí tàbí yí i padà. Tún ètò ṣí láti tún gbìyànjú."
+  },
+  "adBlockerLevel": {
+    "message": "Ìpele ìdènà"
+  },
+  "adBlockerLight": {
+    "message": "Fẹ́ẹ́rẹ́"
+  },
+  "adBlockerMedium": {
+    "message": "Ìwọ̀ntúnwọ̀nsì"
+  },
+  "adBlockerHard": {
+    "message": "Líle"
+  },
+  "adBlockerRecommended": {
+    "message": "A dámọ̀ràn rẹ̀"
+  },
+  "adBlockerLightHelp": {
+    "message": "Ó ń dènà àwọn ìpolówó àti ìtọpinpin tó wọ́pọ̀ jù lọ, láì dí àwọn ojú-òpó lọ́wọ́."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Ó ń dènà púpọ̀ sí i. Kò wọ́pọ̀, ṣùgbọ́n apá kan nínú ojú-òpó lè má ṣiṣẹ́ mọ́."
+  },
+  "adBlockerHardHelp": {
+    "message": "Ó ń dènà bí ó bá ti ṣeé ṣe tó. Àwọn ojú-òpó kan lè má ṣiṣẹ́ dáadáa: wíwọlé sí àkọọ́lẹ̀ rẹ lórí ojú-òpó náà, fídíò, CAPTCHA tó ń hàn lemọ́lemọ́ sí i."
+  },
+  "adBlockerLevelTip": {
+    "message": "Ṣé ojú-òpó kan kò ṣiṣẹ́ mọ́? Padà sí ìpele “Fẹ́ẹ́rẹ́”, lẹ́yìn náà tún ojú-ìwé náà gbé."
+  },
+  "adBlockerAccountWide": {
+    "message": "Yíyàn yìí kan gbogbo ẹ̀rọ tó wà lórí àkọọ́lẹ̀ rẹ."
   },
   "killSwitch": {
     "message": "Ìdádúró pàjáwìrì"
@@ -522,7 +555,7 @@
     "message": "Ń lo àwọn ìyàsọ́tọ̀…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Àyípadà dáwọ́ dúró. Ààbò onígbà díẹ̀ ṣì wà níbẹ̀."
+    "message": "Àyípadà dáwọ́ dúró. Tún gbìyànjú."
   },
   "siteExclusionsSaveError": {
     "message": "A kò lè parí àyípadà náà. Ṣàyẹ̀wò ètò rẹ kí o sì tún gbìyànjú."

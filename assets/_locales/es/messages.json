@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Desconectar"
   },
+  "disconnectSlow": {
+    "message": "El navegador tarda en responder. La desconexión sigue en curso. Si nada cambia, reinicia el navegador."
+  },
   "subscription": {
     "message": "Suscripción"
   },
@@ -312,7 +315,7 @@
     "message": "Otra extensión ya gestiona la conexión del navegador"
   },
   "proxyConflictHelp": {
-    "message": "Tu navegador solo permite que una extensión gestione su conexión, y otra la está usando en este momento. Desactiva o elimina esa extensión de VPN o proxy desde las extensiones del navegador y luego selecciona «$1»: FuzeVPN reanudará tu protección de inmediato."
+    "message": "Tu navegador solo permite que una extensión gestione su conexión, y otra la está usando en este momento. Desactiva o elimina esa extensión de VPN o proxy desde las extensiones del navegador: FuzeVPN reanudará tu protección automáticamente. Para conservar la otra extensión, selecciona «$1»."
   },
   "proxyConflictWhy": {
     "message": "¿Por qué veo esto ahora?"
@@ -335,11 +338,41 @@
   "adBlockerFailed": {
     "message": "No se pudo leer ni cambiar este ajuste. Vuelve a abrir los ajustes para intentarlo de nuevo."
   },
+  "adBlockerLevel": {
+    "message": "Nivel de bloqueo"
+  },
+  "adBlockerLight": {
+    "message": "Ligero"
+  },
+  "adBlockerMedium": {
+    "message": "Equilibrado"
+  },
+  "adBlockerHard": {
+    "message": "Estricto"
+  },
+  "adBlockerRecommended": {
+    "message": "Recomendado"
+  },
+  "adBlockerLightHelp": {
+    "message": "Bloquea los anuncios y rastreadores más comunes sin interferir en los sitios."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Bloquea más. En raras ocasiones, alguna función de un sitio puede dejar de funcionar."
+  },
+  "adBlockerHardHelp": {
+    "message": "Bloquea todo lo posible. Algunos sitios podrían no funcionar bien: inicio de sesión en tu cuenta del sitio, vídeos, CAPTCHA más frecuentes."
+  },
+  "adBlockerLevelTip": {
+    "message": "¿Un sitio ha dejado de funcionar? Vuelve a «Ligero» y recarga la página."
+  },
+  "adBlockerAccountWide": {
+    "message": "Esta elección se aplica a todos los dispositivos de tu cuenta."
+  },
   "killSwitch": {
     "message": "Bloqueo de emergencia"
   },
   "killSwitchHelp": {
-    "message": "Bloquea nuevas solicitudes web si falla la conexión VPN. Los sitios excluidos siguen accesibles fuera del VPN."
+    "message": "Bloquea nuevas solicitudes web si falla la conexión VPN. Los sitios excluidos siguen accesibles fuera de la VPN."
   },
   "webRtcProtection": {
     "message": "Protección WebRTC"
@@ -522,7 +555,7 @@
     "message": "Aplicando excepciones…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Cambio interrumpido. El bloqueo temporal sigue activo."
+    "message": "Cambio interrumpido. Inténtalo de nuevo."
   },
   "siteExclusionsSaveError": {
     "message": "No se pudo completar el cambio. Revisa los ajustes e inténtalo de nuevo."

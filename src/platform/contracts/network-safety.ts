@@ -59,6 +59,8 @@ export interface NetworkSafetyService {
   configureExclusions?(entries: SiteExclusion[]): void;
   /** Persist a stricter transaction guard until the definitive policy is committed. */
   setExclusionGuard?(entries: SiteExclusion[] | null): Promise<void>;
+  /** Whether this worker still holds that guard: allow() is refused until it is lifted. */
+  hasExclusionGuard?(): boolean;
   suspend(): Promise<void>;
   /**
    * Whether the rules in place are exactly those which block() then allow() leave, the

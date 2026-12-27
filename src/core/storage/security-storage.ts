@@ -179,6 +179,12 @@ function sanitize(value: unknown): SecurityState {
     value.proxyCreationUncertainUntil > 0
       ? { proxyCreationUncertainUntil: value.proxyCreationUncertainUntil }
       : {}),
+    ...(value.proxyCreationUncertain === true &&
+    typeof value.proxyCreationSignedAt === "number" &&
+    Number.isSafeInteger(value.proxyCreationSignedAt) &&
+    value.proxyCreationSignedAt > 0
+      ? { proxyCreationSignedAt: value.proxyCreationSignedAt }
+      : {}),
     // The same holds for the time at which the cleanup marker ends.
     ...(value.proxyCleanupUncertain === true &&
     typeof value.proxyCleanupUncertainUntil === "number" &&
@@ -208,6 +214,11 @@ function sanitize(value: unknown): SecurityState {
     Number.isSafeInteger(value.connectedSince) &&
     value.connectedSince > 0
       ? { connectedSince: value.connectedSince }
+      : {}),
+    ...(typeof value.heldSince === "number" &&
+    Number.isSafeInteger(value.heldSince) &&
+    value.heldSince > 0
+      ? { heldSince: value.heldSince }
       : {}),
     ...(typeof value.withdrawnExclusions === "number" &&
     Number.isSafeInteger(value.withdrawnExclusions) &&

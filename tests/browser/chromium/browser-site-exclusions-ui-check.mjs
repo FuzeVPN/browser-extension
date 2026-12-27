@@ -241,6 +241,37 @@ try {
   );
   record("Invalid, reserved and duplicate domains cannot be added");
 
+  // A site saved before a list of public suffixes named it: listed, but no longer an addition.
+  const beforeSuffix = await page.evaluate(() => window.exclusionFixture.snapshot.siteExclusions);
+  const kept = {
+    ...beforeSuffix.saved,
+    entries: [...beforeSuffix.saved.entries, { domain: "github.io", includeSubdomains: true }],
+  };
+  await publish(page, {
+    siteExclusions: { saved: kept, applied: kept, pending: false, error: false },
+  });
+  assert.equal(await page.locator(".exclusion-row").count(), 2);
+  await page.locator("#exclusionInput").fill("github.io");
+  for (const includeSubdomains of [true, false]) {
+    await page.locator("#exclusionSubdomains").setChecked(includeSubdomains);
+    assert.equal(
+      await page.locator("#exclusionInputError").innerText(),
+      catalog.siteExclusionDuplicate.message,
+    );
+    assert.equal(await page.locator("#addExclusionButton").isDisabled(), true);
+  }
+  await page.locator("#exclusionInput").fill("gov.uk");
+  assert.equal(await page.locator("#exclusionInputError").isVisible(), false);
+  assert.equal(await page.locator("#addExclusionButton").isDisabled(), false);
+  await page.locator("#exclusionSubdomains").check();
+  assert.equal(
+    await page.locator("#exclusionInputError").innerText(),
+    catalog.siteExclusionInvalid.message,
+  );
+  assert.equal(await page.locator("#addExclusionButton").isDisabled(), true);
+  await publish(page, { siteExclusions: beforeSuffix });
+  record("A listed site which became a public suffix stays listed; another is added alone only");
+
   await page.locator("#exclusionInput").fill("example.com");
   await page.locator("#addExclusionButton").click();
   await rendered(page);

@@ -139,10 +139,10 @@ export class FakeApi implements ApiService {
   logoutCalls = 0;
   proofs: DeviceProof[] = [];
   enrollCalls = 0;
-  adBlocking: AdBlockingChoice = { enabled: false, available: true };
+  adBlocking: AdBlockingChoice = { enabled: false, level: "light", available: true };
   adBlockingError: unknown = null;
   /** Each request about the ad blocker, in order: a read, or the choice written. */
-  adBlockingCalls: ("read" | boolean)[] = [];
+  adBlockingCalls: ("read" | Pick<AdBlockingChoice, "enabled" | "level">)[] = [];
   enrollments: { token: string; name: string; publicKey: string }[] = [];
   deletedDevices: string[] = [];
   devices: DeviceList = { limit: 2, devices: [] };
@@ -179,6 +179,7 @@ export class FakeApi implements ApiService {
     locationId: string,
     proof: DeviceProof,
     signal?: AbortSignal,
+    _wanted?: AbortSignal,
   ): Promise<ProxySession> {
     this.proofs.push(proof);
     if (this.replayProofOnce) {
@@ -219,10 +220,13 @@ export class FakeApi implements ApiService {
     return { ...this.adBlocking };
   }
 
-  async setAdBlocking(_token: string, enabled: boolean): Promise<AdBlockingChoice> {
-    this.adBlockingCalls.push(enabled);
+  async setAdBlocking(
+    _token: string,
+    choice: Pick<AdBlockingChoice, "enabled" | "level">,
+  ): Promise<AdBlockingChoice> {
+    this.adBlockingCalls.push(choice);
     if (this.adBlockingError) throw this.adBlockingError;
-    this.adBlocking = { ...this.adBlocking, enabled };
+    this.adBlocking = { ...this.adBlocking, ...choice };
     return { ...this.adBlocking };
   }
 
@@ -434,6 +438,8 @@ export class FakeProxy implements ProxyService {
   applyCalls = 0;
   applyWait: Promise<void> | null = null;
   rejectApply = false;
+  /** Another extension of lower priority serves the pages while no route of ours is set. */
+  foreignProxy = false;
 
   async getControlLevel(): Promise<ProxyControlLevel> {
     return this.level;
@@ -445,6 +451,13 @@ export class FakeProxy implements ProxyService {
       this.level !== "controlled_by_this_extension"
     )
       throw new ProxyControlError(this.level);
+  }
+
+  async isFree(): Promise<boolean> {
+    return (
+      this.level === "controlled_by_this_extension" ||
+      (this.level === "controllable_by_this_extension" && !this.foreignProxy)
+    );
   }
 
   async ensureBlockingConfiguration(): Promise<void> {

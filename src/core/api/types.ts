@@ -58,23 +58,38 @@ export interface ProxySession {
   issuedAt: string;
   expiresAt: string;
   refreshAfterSeconds: number;
-  /** How far the clock of this device is behind these dates. Absent when it is not. */
+  /**
+   * How far the clock of this device is behind these dates, or ahead of them when it is
+   * negative. Absent when it is neither: see setClockLag().
+   */
   clockLagMs?: number;
+}
+
+/** Storage refuses a session whose delay is none: the field then goes. */
+export function setClockLag(session: ProxySession, lag: number): void {
+  if (lag) session.clockLagMs = lag;
+  else delete session.clockLagMs;
 }
 
 /**
  * The server dates a session by its own clock. On a device whose clock is behind, those
  * dates come too late: the session would end before its renewal, and be used after its
  * end. It is issued after it was asked for, so that time stands for the date of issue.
+ *
+ * Dates which come too early can as well be those of a slow answer: a clock is only taken
+ * for ahead once the server has shown it, by refusing a proof for its date (`measured`).
  */
 export function withClockLag(
   session: ProxySession,
   requestedAt: number,
   receivedAt: number,
+  measured = false,
 ): ProxySession {
   const issuedAt = Date.parse(session.issuedAt);
-  if (!(issuedAt > receivedAt)) return session;
-  return { ...session, clockLagMs: issuedAt - Math.min(requestedAt, receivedAt) };
+  if (!measured && !(issuedAt > receivedAt)) return session;
+  const dated = { ...session };
+  setClockLag(dated, issuedAt - Math.min(requestedAt, receivedAt));
+  return dated;
 }
 
 /** When the session was issued, on the clock of this device. */
@@ -85,6 +100,20 @@ export function localIssue(session: Pick<ProxySession, "issuedAt" | "clockLagMs"
 /** When the session ends, on the clock of this device. */
 export function localExpiry(session: Pick<ProxySession, "expiresAt" | "clockLagMs">): number {
   return Date.parse(session.expiresAt) - (session.clockLagMs ?? 0);
+}
+
+/** What the server says of a session which it created. It never returns its credentials. */
+export interface ListedProxySession {
+  id: string;
+  deviceId: string | null;
+  active: boolean;
+  issuedAt: string;
+}
+
+export interface ProxySessionListing {
+  sessions: ListedProxySession[];
+  /** When the server answered, by its own clock. Null when it did not say. */
+  serverTime: number | null;
 }
 
 export interface BrowserDeviceEnrollment {
@@ -116,12 +145,25 @@ export interface DeviceList {
   omittedDeviceIds?: (string | null)[];
 }
 
+/** How much the ad blocker blocks, from the fewest domains to the most. */
+export const AD_BLOCKING_LEVELS = ["light", "medium", "hard"] as const;
+export type AdBlockingLevel = (typeof AD_BLOCKING_LEVELS)[number];
+
+export function isAdBlockingLevel(value: unknown): value is AdBlockingLevel {
+  return AD_BLOCKING_LEVELS.some((level) => level === value);
+}
+
 /** The ad blocker of an account: its own choice, and whether the service applies it. */
 export interface AdBlockingChoice {
   enabled: boolean;
+  /** Kept by the service while the blocker is off. */
+  level: AdBlockingLevel;
   /** False while the service has turned the blocker off for every account. */
   available: boolean;
 }
+
+/** What the user changes of it at once: the switch, or the level. */
+export type AdBlockingChange = Pick<AdBlockingChoice, "enabled"> | Pick<AdBlockingChoice, "level">;
 
 export interface DeviceProof {
   deviceId: string;
@@ -321,9 +363,14 @@ export function decodeBrowserDeviceEnrollment(value: unknown): BrowserDeviceEnro
 
 export function decodeAdBlocking(value: unknown): AdBlockingChoice | null {
   const root = object(value);
-  if (!root || typeof root.ad_blocking !== "boolean" || typeof root.available !== "boolean")
+  if (
+    !root ||
+    typeof root.ad_blocking !== "boolean" ||
+    typeof root.available !== "boolean" ||
+    !isAdBlockingLevel(root.level)
+  )
     return null;
-  return { enabled: root.ad_blocking, available: root.available };
+  return { enabled: root.ad_blocking, level: root.level, available: root.available };
 }
 
 export function decodeDeviceList(value: unknown): DeviceList | null {
@@ -384,6 +431,32 @@ export function decodeDeviceList(value: unknown): DeviceList | null {
     devices,
     ...(omittedDeviceIds.length ? { omittedDeviceIds } : {}),
   };
+}
+
+/** One row which cannot be read could be the one looked for: the list then says nothing. */
+export function decodeProxySessionList(value: unknown): ListedProxySession[] | null {
+  const root = object(value);
+  if (!root || !Array.isArray(root.sessions)) return null;
+  const sessions: ListedProxySession[] = [];
+  for (const item of root.sessions) {
+    const data = object(item);
+    if (
+      !data ||
+      !nonEmptyString(data.id) ||
+      !nonEmptyString(data.status) ||
+      !dateString(data.issued_at)
+    )
+      return null;
+    const device = data.device_id;
+    if (device !== undefined && device !== null && !string(device)) return null;
+    sessions.push({
+      id: data.id,
+      deviceId: nonEmptyString(device) ? device : null,
+      active: data.status === "active",
+      issuedAt: data.issued_at,
+    });
+  }
+  return sessions;
 }
 
 export function decodeApiError(value: unknown): ApiErrorPayload | null {

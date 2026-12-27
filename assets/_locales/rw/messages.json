@@ -104,6 +104,9 @@
   "disconnect": {
     "message": "Hagarika guhuza"
   },
+  "disconnectSlow": {
+    "message": "Mushakisha itinze gusubiza. Guhagarika guhuza biracyakomeje. Niba nta gihindutse, funga mushakisha wongere uyifungure."
+  },
   "subscription": {
     "message": "Ifatabuguzi"
   },
@@ -303,16 +306,16 @@
     "message": "Uburinzi ntibuboneka — gusura imbuga ntibyahagaritswe"
   },
   "recoveryHelp": {
-    "message": "Ongera ugerageze kugira ngo uburinzi bukomeze. Guhagarika guhuza bigufasha gusura imbuga udakoresheje FuzeVPN."
+    "message": "Ongera ugerageze kugira ngo uburinzi busubireho. Guhagarika guhuza bigufasha gusura imbuga udakoresheje FuzeVPN."
   },
   "sessionRefusedHelp": {
-    "message": "Ongera winjire muri konti yawe kugira ngo uburinzi bukomeze. Guhagarika guhuza bigufasha gusura imbuga udakoresheje FuzeVPN."
+    "message": "Ongera winjire muri konti yawe kugira ngo uburinzi busubireho. Guhagarika guhuza bigufasha gusura imbuga udakoresheje FuzeVPN."
   },
   "proxyConflictTitle": {
     "message": "Undi mugereka usanzwe ucunga ukwihuza kwa mushakisha"
   },
   "proxyConflictHelp": {
-    "message": "Mushakisha yawe yemerera umugereka umwe gusa gucunga ukwihuza kwayo, kandi ubu hari undi uri kubikoresha. Zimya cyangwa ukureho uwo mugereka wa VPN cyangwa porokisi mu migereka ya mushakisha, hanyuma uhitemo “$1”: FuzeVPN izahita ikomeza kukurinda."
+    "message": "Mushakisha yawe yemerera umugereka umwe gusa gucunga ukwihuza kwayo, kandi ubu hari undi uri kubikoresha. Zimya cyangwa ukureho uwo mugereka wa VPN cyangwa porokisi mu migereka ya mushakisha: FuzeVPN izongera kukurinda mu buryo bwikora. Kugira ngo ugumane undi mugereka, hitamo “$1”."
   },
   "proxyConflictWhy": {
     "message": "Kuki mbona ibi ubu?"
@@ -335,11 +338,41 @@
   "adBlockerFailed": {
     "message": "Iri genamiterere ntiryashoboye gusomwa cyangwa guhindurwa. Ongera ufungure igenamiterere kugira ngo wongere ugerageze."
   },
+  "adBlockerLevel": {
+    "message": "Urwego rwo gukumira"
+  },
+  "adBlockerLight": {
+    "message": "Rworoheje"
+  },
+  "adBlockerMedium": {
+    "message": "Ruringaniye"
+  },
+  "adBlockerHard": {
+    "message": "Rukaze"
+  },
+  "adBlockerRecommended": {
+    "message": "Inama yacu"
+  },
+  "adBlockerLightHelp": {
+    "message": "Rukumira iyamamaza n'ikurikirana bikunze kugaragara cyane, rutabangamiye imbuga."
+  },
+  "adBlockerMediumHelp": {
+    "message": "Rukumira byinshi kurushaho. Gake cyane, hari igice cy'urubuga gishobora kureka gukora."
+  },
+  "adBlockerHardHelp": {
+    "message": "Rukumira byinshi bishoboka. Imbuga zimwe zishobora kudakora neza: kwinjira muri konti ufite ku rubuga, videwo, CAPTCHA ziza kenshi kurushaho."
+  },
+  "adBlockerLevelTip": {
+    "message": "Hari urubuga rutagikora? Subira ku rwego “Rworoheje”, hanyuma wongere ufungure paji."
+  },
+  "adBlockerAccountWide": {
+    "message": "Aya mahitamo akurikizwa ku bikoresho byose bya konti yawe."
+  },
   "killSwitch": {
-    "message": "Guhagarika byihutirwa"
+    "message": "Gufunga interineti iyo VPN icitse"
   },
   "killSwitchHelp": {
-    "message": "Ihagarika ibyifuzo bishya byo kuri interineti iyo guhuza kwa VPN gucitse. Imbuga zisonewe zikomeza kugerwaho hanze ya VPN."
+    "message": "VPN nicika, paji nshya z'interineti ntizifunguka. Imbuga zisonewe zikomeza gukora hanze ya VPN."
   },
   "webRtcProtection": {
     "message": "Uburinzi bwa WebRTC"
@@ -522,7 +555,7 @@
     "message": "Gushyiraho isonerwa…"
   },
   "siteExclusionsInterrupted": {
-    "message": "Impinduka yahagaritswe. Uburinzi bw'agateganyo buracyariho."
+    "message": "Impinduka yahagaritswe. Ongera ugerageze."
   },
   "siteExclusionsSaveError": {
     "message": "Impinduka ntiyashoboye kurangira. Reba igenamiterere ryawe wongere ugerageze."

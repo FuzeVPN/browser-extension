@@ -11,11 +11,15 @@ import { tmpdir } from "node:os";
 import { basename, dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sendChromiumCommand } from "../account-context.mjs";
+import { checkBetweenRetries } from "../observations.mjs";
 import ts from "typescript";
+import { waitForRead } from "../../../scripts/browser-wait.mjs";
 import { SUPPORTED_LANGUAGES, localeDirectory } from "../../../scripts/supported-locales.mjs";
 import { assertInsideProject, nativeTool } from "../../../scripts/validation-common.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
+/** How long the extension waits for a language catalogue (src/core/shared/translator.ts). */
+const CATALOG_TIMEOUT_MS = 1_500;
 const { chromium } = await import(pathToFileURL(nativeTool("PLAYWRIGHT_MODULE_PATH")).href);
 const testRoot = await mkdtemp(join(tmpdir(), "fuzevpn-browser-security-"));
 // Edge's native DNR writer can reject deep profile paths before installing any rule.
@@ -620,9 +624,57 @@ async function verifyBuiltApplication() {
     assert(!response.superseded, `Popup command superseded: ${type}: ${JSON.stringify(response)}`);
     return response;
   }
-  async function verifyLanguages(popup, worker, state) {
-    const languages = SUPPORTED_LANGUAGES;
-    const operations = await worker.evaluate(() => {
+  const catalogOf = async (code) =>
+    JSON.parse(
+      await readFile(
+        join(extensionPath, "_locales", localeDirectory(code), "messages.json"),
+        "utf8",
+      ),
+    );
+  /**
+   * The extension gives up a catalogue after CATALOG_TIMEOUT_MS and says so, which a busy
+   * computer can cause: that language, and after no other refusal, is asked for once more.
+   * Returns whether a catalogue was late.
+   */
+  async function selectLanguage(popup, code) {
+    const select = popup.locator("#languageSelect");
+    const error = popup.locator("#languageError");
+    // One which was late as the popup opened has left its error: this is then the second try.
+    const late = await error.isVisible();
+    if (!late) {
+      await popup.evaluate(() => {
+        document.querySelector("#languageSelect").addEventListener(
+          "change",
+          () => {
+            globalThis.languageChangedAt = performance.now();
+          },
+          { capture: true, once: true },
+        );
+      });
+      await select.selectOption(code);
+      const outcome = await popup.waitForFunction((code) => {
+        const waited = performance.now() - globalThis.languageChangedAt;
+        if (document.documentElement.lang === code) return { applied: true, waited };
+        const refused = !document.querySelector("#languageError").classList.contains("hidden");
+        return refused && { applied: false, waited };
+      }, code);
+      const { applied, waited } = await outcome.jsonValue();
+      if (applied) return false;
+      assert(waited >= CATALOG_TIMEOUT_MS, `${code} was refused after ${Math.round(waited)} ms`);
+      // An answer which never came, for instance, says something else.
+      const shown = await catalogOf(await popup.evaluate(() => document.documentElement.lang));
+      const refusal = await error.textContent();
+      assert(
+        [shown.languageLoadError.message, shown.languageSaveError.message].includes(refusal),
+        `${code} was refused: ${refusal}`,
+      );
+    }
+    await select.selectOption(code);
+    await popup.waitForFunction((code) => document.documentElement.lang === code, code);
+    return true;
+  }
+  async function verifyLanguages(popup, worker, state, retries = null) {
+    await worker.evaluate(() => {
       globalThis.languageAuditOperations = [];
       for (const [object, key] of [
         [chrome.proxy.settings, "set"],
@@ -638,19 +690,30 @@ async function verifyBuiltApplication() {
           return original(...args);
         };
       }
-      return globalThis.languageAuditOperations.length;
     });
-    const requests = apiRequests.length;
-    await popup.locator("#settingsButton").click();
-    for (const code of languages) {
-      const catalog = JSON.parse(
-        await readFile(
-          join(extensionPath, "_locales", localeDirectory(code), "messages.json"),
-          "utf8",
-        ),
-      );
-      await popup.locator("#languageSelect").selectOption(code);
-      await popup.waitForFunction((code) => document.documentElement.lang === code, code);
+    const countOperations = () => worker.evaluate(() => globalThis.languageAuditOperations.length);
+    // Opening the settings reads the ad blocker choice of the account, and nothing
+    // else; a change of language asks the service nothing.
+    const requestsSince = (start) =>
+      apiRequests.slice(start).filter((entry) => entry !== "GET /v1/me/dns-filter/profile");
+    const slow = [];
+    let requests;
+    let operations;
+    let deadline;
+    async function open() {
+      const previous = requests;
+      if (retries) deadline = await retries.next();
+      // The counter which must not see a language change does see a planned retry.
+      if (previous !== undefined)
+        assert(requestsSince(previous).length > 0, "The planned retry asked the API nothing");
+      requests = apiRequests.length;
+      operations = await countOperations();
+      if (previous === undefined) await popup.locator("#settingsButton").click();
+      return deadline ?? Infinity;
+    }
+    async function checkLanguage(code) {
+      const catalog = await catalogOf(code);
+      if (await selectLanguage(popup, code)) slow.push(code);
       assert.equal(await popup.locator("#settingsTitle").textContent(), catalog.settings.message);
       assert.equal(await popup.locator("#languageSelect").inputValue(), code);
       assert(await popup.locator("#settingsPanel").isVisible());
@@ -676,21 +739,32 @@ async function verifyBuiltApplication() {
       assert.equal(snapshot.effectiveLanguage, code);
       assert.equal(snapshot.languagePreference, code);
     }
-    // Opening the settings reads the ad blocker choice of the account, and nothing
-    // else; a change of language asks the service nothing.
-    assert.deepEqual(
-      apiRequests.slice(requests).filter((entry) => entry !== "GET /v1/me/dns-filter"),
-      [],
-      "Language change made API requests",
-    );
-    assert.equal(
-      await worker.evaluate(() => globalThis.languageAuditOperations.length),
-      operations,
-      "Language change changed network controls",
-    );
+    const { windows, repeated } = await checkBetweenRetries(SUPPORTED_LANGUAGES, {
+      open,
+      check: checkLanguage,
+      observe: async () => ({
+        operations: await countOperations(),
+        alarm: retries ? await retries.alarm() : undefined,
+        requests: requestsSince(requests),
+      }),
+      assertQuiet(observed, code) {
+        assert.deepEqual(observed.requests, [], `Language change made API requests: ${code}`);
+        assert.equal(
+          observed.operations,
+          operations,
+          `Language change changed network controls: ${code}`,
+        );
+        assert.equal(
+          observed.alarm,
+          deadline,
+          `Language change modified the pending reconnect alarm: ${code}`,
+        );
+      },
+    });
     await popup.keyboard.press("Escape");
     record(
       `Seventy languages render with localized legal links, no horizontal overflow or VPN operations: ${state}`,
+      { windows, repeated, slowCatalogues: slow },
     );
   }
   let worker = await launch(extensionPath, "application-profile");
@@ -832,21 +906,41 @@ async function verifyBuiltApplication() {
     alarmScheduledTime: originalDeadline,
   });
   assert.equal(restored.languagePreference, SUPPORTED_LANGUAGES.at(-1));
-  // The screenshots can outlast the automatic retry. Keep it outside this
-  // measurement window in the test profile without excluding its API calls.
-  assert.equal(await readRetryAlarm(), originalDeadline, "Reconnect alarm changed during capture");
-  const scheduled = await worker.evaluate(async (name) => {
-    const when = Date.now() + 10 * 60_000;
-    await chrome.alarms.create(name, { when });
-    return when;
-  }, retryAlarm);
-  assert.equal(await readRetryAlarm(), scheduled);
-  await verifyLanguages(popup, worker, "blocked");
-  assert.equal(
-    await readRetryAlarm(),
-    scheduled,
-    "Language change modified the pending reconnect alarm",
-  );
+  // The worker makes its retries on time whatever happens to their alarm: the languages are
+  // checked between them. Returns the next deadline which leaves that much time.
+  let lastDeadline = 0;
+  async function nextRetry(room = 0) {
+    const after = Math.max(lastDeadline, Date.now() + room);
+    const waiting = await waitForRead(
+      () => message(popup, { type: "get_snapshot" }),
+      (snapshot) => snapshot.status === "blocked" && snapshot.nextRetryAt > after,
+      {
+        timeoutMs: Math.max(0, after - Date.now()) + 60_000,
+        intervalMs: 250,
+        message: "The blocked connection planned no further retry",
+      },
+    );
+    assert.equal(waiting.error, "proxy_unavailable");
+    assert.equal(waiting.protected, false);
+    assert.equal(waiting.trafficBlocked, true);
+    // What the retry itself left on its way must not be counted against a language.
+    let seen;
+    await waitForRead(
+      async () => {
+        const settled = seen === apiRequests.length;
+        seen = apiRequests.length;
+        return settled;
+      },
+      (settled) => settled,
+      { timeoutMs: 10_000, intervalMs: 500, message: "The API requests of the retry never ended" },
+    );
+    lastDeadline = waiting.nextRetryAt;
+    assert.equal(await readRetryAlarm(), lastDeadline, "The alarm differs from the retry shown");
+    return lastDeadline;
+  }
+  await verifyLanguages(popup, worker, "blocked", { next: nextRetry, alarm: readRetryAlarm });
+  // The explicit retry below must not meet a planned one.
+  if (lastDeadline - Date.now() < 10_000) await nextRetry(10_000);
   apiMode = "healthy";
   assert(await popup.locator("#retryButton").isEnabled());
   const retried = (

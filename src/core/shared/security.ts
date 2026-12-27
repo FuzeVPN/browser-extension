@@ -16,6 +16,11 @@ export interface SecurityState {
    * settled, as it does once a failure has suspended them for a cause of its own.
    */
   proxyCreationUncertainUntil?: number;
+  /**
+   * The date of the proof which that creation carries, by which the server can tell what
+   * became of it. Absent once it could not, or when an earlier version stored the marker.
+   */
+  proxyCreationSignedAt?: number;
   proxyCleanupUncertain: boolean;
   /**
    * When every session the cleanup marker may stand for has expired: nothing is left to
@@ -42,12 +47,18 @@ export interface SecurityState {
    */
   backoffLevel?: number;
   /**
-   * How many retries a cause of LIMITED_RETRY_CAUSES has used. It ends like backoffLevel,
-   * and with an attempt which the user asks for.
+   * How many retries a cause of LIMITED_RETRY_CAUSES has used, or a setting which another
+   * extension gave back. It ends like backoffLevel, and with an attempt which the user asks for.
    */
   limitedRetries?: number;
   /** Since when protection has been up without a failure. Absent while it is down. */
   connectedSince?: number;
+  /**
+   * Since when a setting which another extension holds is the only reason why protection
+   * stopped: it resumes by itself once that setting is given back. Kept until it does, so
+   * that extensions which contend for the setting are told from one which held it for long.
+   */
+  heldSince?: number;
   /**
    * The revision of a change of the exclusions which a stop withdrew and which storage
    * refused to replace. A worker which still reads that change there, or an earlier one,
@@ -69,7 +80,8 @@ export const RETRY_CAUSES = [
 
 /**
  * The failures which may be an accident: a browser call or a local store which refused
- * or did not answer in time, an answer which makes no sense. Nothing tells them from a
+ * or did not answer in time, an answer which makes no sense, a proof which the clock of
+ * this device misdated and which may be corrected meanwhile. Nothing tells them from a
  * condition which lasts: they are tried again too, MAX_LIMITED_RETRIES times at most.
  */
 export const LIMITED_RETRY_CAUSES = [
@@ -78,6 +90,7 @@ export const LIMITED_RETRY_CAUSES = [
   "invalid_response",
   "not_found",
   "device_proof_replayed",
+  "device_proof_invalid",
 ] as const;
 
 export const MAX_LIMITED_RETRIES = 5;
@@ -103,7 +116,6 @@ export const SUSPENSION_CAUSES = [
   "email_verification_required",
   "device_limit",
   "device_revoked_limit",
-  "device_proof_invalid",
   "device_exists",
   "invalid_location",
   "proxy_authentication_failed",
@@ -138,7 +150,10 @@ export function withSuspensionCause(state: SecurityState, cause: unknown): Secur
 /** The state with its creation marker set or settled; the deadline never outlives the marker. */
 export function withCreationUncertainty(state: SecurityState, uncertain: boolean): SecurityState {
   const next = { ...state, proxyCreationUncertain: uncertain };
-  if (!uncertain) delete next.proxyCreationUncertainUntil;
+  if (!uncertain) {
+    delete next.proxyCreationUncertainUntil;
+    delete next.proxyCreationSignedAt;
+  }
   return next;
 }
 
