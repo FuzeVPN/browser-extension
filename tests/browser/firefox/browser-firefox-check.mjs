@@ -2656,6 +2656,7 @@ try {
         snapshot,
         openPopup,
         permissions,
+        privileged,
         click,
         waitFor,
         record,

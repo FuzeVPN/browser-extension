@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.16 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.17 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -922,7 +922,9 @@ pas d'ajustement (`mayChangeHeight`) : la page en écrit à chaque interrogation
 l'ajustement retirerait puis remettrait son niveau à chaque fois. Un volet marqué
 `data-fit-apart`, que le lecteur ouvre lui-même, n'est pas compté dans la hauteur à
 ajuster (`openedHeight`) : l'ouvrir ne resserre rien d'autre, et la page défile s'il le
-faut.
+faut. L'ajustement mesure la page aussitôt après avoir changé son niveau : aucune transition ne
+doit donc porter sur une propriété qui change une taille, même très brève. Quand le système
+demande moins d'animations, la feuille de style n'en laisse aucune.
 
 Un navigateur ne laisse qu'une extension régler son proxy. Lorsqu'une autre le tient
 (`proxy_controlled_by_extension`), réessayer échoue tant que l'autre extension est active.

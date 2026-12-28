@@ -110,7 +110,7 @@ import {
   assertFirefoxReport, firefoxSuiteEnvironment, verifyFirefoxQualification,
 } from "./tests/browser/firefox/qualification.mjs";
 const evidence = join(import.meta.dirname, "evidence");
-const counts = { "web-auth-only": 18, "consent-only": 12, "proxy-conflict-only": 10, full: 72 };
+const counts = { "web-auth-only": 19, "consent-only": 12, "proxy-conflict-only": 10, full: 72 };
 const ids = ["open-page", "waking-request", "cached-location:/v1/locations",
   "cached-location:/v1/me", "cached-location:/v1/billing/subscription",
   "disconnected-browsing", "missing-selection", "location-retry"];
