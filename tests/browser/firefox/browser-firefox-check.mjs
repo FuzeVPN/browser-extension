@@ -10,7 +10,7 @@ import { createServer as httpsServer } from "node:https";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { connect as connectTcp } from "node:net";
-import { Builder, By, Key } from "selenium-webdriver";
+import { Builder, By, Key, error as webDriverErrors } from "selenium-webdriver";
 import sharp from "sharp";
 import firefox from "selenium-webdriver/firefox.js";
 import { withAccountContext } from "../account-context.mjs";
@@ -21,6 +21,8 @@ import {
   accountEndpoints,
   assertDelayedResponse,
   assertDelayedRestoration,
+  restorationHoldMs,
+  usableAfterMs,
   assertFirefoxReport,
 } from "./qualification.mjs";
 import { firefoxDesignReview } from "./browser-firefox-design-review.mjs";
@@ -127,6 +129,14 @@ const fixtureDevices = new Map([
 ]);
 const deviceDeletionModes = new Map();
 const apiDelays = new Map();
+/** The replies of a path which a check keeps until it has seen the state that awaits them. */
+const heldReplies = new Map();
+const holdReplies = (path) => heldReplies.set(path, []);
+function releaseReplies(path) {
+  const replies = heldReplies.get(path);
+  heldReplies.delete(path);
+  for (const reply of replies) reply();
+}
 let locationsReplyMode = "normal";
 const unavailableLocations = new Map();
 const proxyRejections = [];
@@ -163,8 +173,18 @@ let proxyAvailable = true;
 const primaryIpHost = "api.ipify.org";
 const fallbackIpHost = "ipv4.icanhazip.com";
 const vpnIpModes = { primary: "success", fallback: "success" };
+/** Resolved by the request to the first IP service, for a check which expects one to each. */
+let primaryIpRequest = null;
 let vpnTunnelReadyDelayMs = 0;
 let vpnTunnelReadyAt = 0;
+/**
+ * A new session refuses its tunnels for a while, and until it has refused both IP services:
+ * a browser which stalls through that while would otherwise meet a single refusal.
+ */
+const refusesIpTunnels = () =>
+  vpnTunnelReadyDelayMs > 0 &&
+  (Date.now() < vpnTunnelReadyAt ||
+    new Set(received.ipTunnelRejections.map((entry) => entry.connect)).size < 2);
 let sessions = 0;
 const sessionCounts = () => ({ attempts: received.sessionAttempts.length, creations: sessions });
 let pendingChallenge;
@@ -213,18 +233,26 @@ function ipFixture(request, response, route) {
   if (!provider) return false;
   const mode = route === "vpn" ? vpnIpModes[provider] : "success";
   received.ip.push({ hostname, provider, route, mode, at: Date.now() });
+  if (route === "vpn" && provider === "primary") primaryIpRequest?.resolve();
   if (mode === "hang") return true;
-  if (mode === "unavailable") {
-    response.writeHead(503, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
-    response.end("synthetic_unavailable");
-    return true;
-  }
-  const ip = mode === "ipv6" ? "2606:4700:4700::1111" : route === "vpn" ? "9.9.9.9" : "8.8.8.8";
-  response.writeHead(200, {
-    "Content-Type": provider === "primary" ? "application/json" : "text/plain",
-    "Cache-Control": "no-store",
-  });
-  response.end(provider === "primary" ? JSON.stringify({ ip }) : `${ip}\n`);
+  const reply = () => {
+    if (mode === "unavailable") {
+      response.writeHead(503, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
+      response.end("synthetic_unavailable");
+      return;
+    }
+    const ip = mode === "ipv6" ? "2606:4700:4700::1111" : route === "vpn" ? "9.9.9.9" : "8.8.8.8";
+    response.writeHead(200, {
+      "Content-Type": provider === "primary" ? "application/json" : "text/plain",
+      "Cache-Control": "no-store",
+    });
+    response.end(provider === "primary" ? JSON.stringify({ ip }) : `${ip}\n`);
+  };
+  // The second service is asked once the first is slow, its connection included. Answered at
+  // once, it could end the measurement before the request to the first has arrived here.
+  if (route === "vpn" && provider === "fallback" && primaryIpRequest)
+    void primaryIpRequest.promise.then(reply);
+  else reply();
   return true;
 }
 function apiReply(path, method, payload = {}) {
@@ -432,6 +460,63 @@ async function openPopup() {
 async function snapshot() {
   return (await send({ type: "get_snapshot" })).snapshot;
 }
+/**
+ * A popup which opens refreshes the account by itself, its catalogue and its cache included.
+ * What a check changes of these waits for the end of that refresh: a command joins a reading
+ * which is under way, and would receive what was read before the change.
+ */
+async function popupRefreshed() {
+  await waitFor(
+    () =>
+      driver.executeScript(
+        "const main=document.getElementById('mainView'); const refresh=document.getElementById('refreshSubscriptionButton'); return !main.classList.contains('hidden') && refresh.getAttribute('aria-busy')==='false' && !refresh.disabled",
+      ),
+    Boolean,
+    "The popup has refreshed the account",
+  );
+}
+/** What the popup shows of its language, and its age, in milliseconds. */
+const shownLanguage = () =>
+  driver.executeScript(
+    "return {lang:document.documentElement.lang, failed:!document.querySelector('#languageError').classList.contains('hidden'), age:performance.now()}",
+  );
+/** CATALOG_TIMEOUT_MS: how long the extension reads the catalogue of a language. */
+const catalogueTimeoutMs = 1500;
+/**
+ * Past that time the extension gives the catalogue up, says so, and leaves the user to ask again.
+ * The report names the language. A sooner failure has another cause, and more than two in a run
+ * are no accident: both end the run.
+ */
+function tolerateSlowCatalogue(language, afterMs, reason = "the popup says so") {
+  const failure = `${language} refused after ${Math.round(afterMs)} ms, ${reason}`;
+  assert(afterMs >= catalogueTimeoutMs, `${failure}: no catalogue was slow`);
+  (report.repeatedLanguages ??= []).push(language);
+  assert(report.repeatedLanguages.length <= 2, `${failure}, after ${report.repeatedLanguages}`);
+}
+/** Asks for a language, once more after a slow catalogue, and waits until the popup shows it. */
+async function showLanguage(language) {
+  const before = await shownLanguage();
+  let repeated = before.failed;
+  if (repeated) tolerateSlowCatalogue(language, before.age);
+  // A popup reads the catalogue of English as it opens, and any other language waits for it: a
+  // reading which may be under way since then is timed from there.
+  const readSince = before.age < catalogueTimeoutMs ? 0 : before.age;
+  for (; ; repeated = true) {
+    const asked = Date.now();
+    const reply = await send({ type: "set_language_preference", preference: language });
+    const shown =
+      reply.ok === true &&
+      (await waitFor(
+        shownLanguage,
+        (value) => value.lang === language || (value.failed && !repeated),
+        `Popup shown in ${language}`,
+      ));
+    if (shown && shown.lang === language) return;
+    const reason = reply.commandError ?? reply.runtimeError;
+    assert(!repeated, `${language} refused twice: ${reason}`);
+    tolerateSlowCatalogue(language, shown ? shown.age - readSince : Date.now() - asked, reason);
+  }
+}
 async function terminateBackground() {
   await driver.get("about:blank");
   await stopBackground();
@@ -444,12 +529,10 @@ async function stopBackground() {
   );
   assert.equal(result, true);
 }
-/**
- * A page which is open keeps sending requests while the browser stops the event page
- * and starts it again for the first of them. The connection is found exactly in place:
- * none of these requests may fail, and none may leave by another route.
- */
-async function verifyRequestsDuringRestoration(protectedUrl) {
+/** STARTUP_PREFLIGHT_TIMEOUT_MS: past it, a start-up closes the guard before it verifies. */
+const startupPreflightMs = 1000;
+/** Restarts the event page once under the requests of an open page, and tells their fate. */
+async function restartUnderPageRequests(protectedUrl) {
   const popupHandle = await driver.getWindowHandle();
   const previous = await snapshot();
   assert.equal(previous.status, "connected");
@@ -465,18 +548,25 @@ async function verifyRequestsDuringRestoration(protectedUrl) {
     driver.executeScript(
       "return {sent:window.ticks.sent,passed:window.ticks.passed,failed:window.ticks.failed.slice()}",
     );
-  await driver.executeScript(`window.ticks={sent:0,passed:0,failed:[]};
-    window.ticking=setInterval(()=>{const tick=window.ticks.sent++;
-      fetch('/restoration-tick-'+tick,{cache:'no-store'}).then(
-        reply=>{if(reply.ok)window.ticks.passed++;else window.ticks.failed.push(tick)},
-        ()=>window.ticks.failed.push(tick))},10);`);
+  await driver.executeScript(`window.ticks={sent:0,passed:0,failed:[],settled:[]};
+    window.ticking=setInterval(()=>{const tick=window.ticks.sent++; const sentAt=Date.now();
+      const settle=passed=>{window.ticks.settled.push({sentAt,at:Date.now()});
+        if(passed)window.ticks.passed++;else window.ticks.failed.push(tick)};
+      fetch('/restoration-tick-'+tick,{cache:'no-store'}).then(reply=>settle(reply.ok),()=>settle(false))},10);`);
   await waitFor(read, (ticks) => ticks.passed >= 20, "Page requests pass before the restart");
   const before = await read();
   assert.deepEqual(before.failed, [], "Requests must pass while the event page runs");
+  const stopping = Date.now();
   await stopBackground();
+  const stopped = Date.now();
   // The requests of the page start the event page again; nothing else does.
   await new Promise((done) => setTimeout(done, 2500));
   await driver.switchTo().window(pageHandle);
+  await waitFor(
+    read,
+    (ticks) => ticks.sent - before.sent > 100,
+    "The page keeps sending requests through the restart",
+  );
   await driver.executeScript("clearInterval(window.ticking)");
   await waitFor(
     read,
@@ -484,6 +574,11 @@ async function verifyRequestsDuringRestoration(protectedUrl) {
     "Page requests settled",
   );
   const after = await read();
+  // Only a request sent since the stop is answered by the event page which starts.
+  const firstSettledAt = await driver.executeScript(
+    "return window.ticks.settled.find(({sentAt})=>sentAt>=arguments[0])?.at ?? null",
+    stopped,
+  );
   await driver.close();
   await driver.switchTo().window(popupHandle);
   await openPopup();
@@ -495,13 +590,28 @@ async function verifyRequestsDuringRestoration(protectedUrl) {
     sentDuringRestart: after.sent - before.sent,
     failed: after.failed,
     firstFailedAfterMs: after.failed.length ? (after.failed[0] - before.sent) * 10 : null,
+    firstSettledAfterMs: firstSettledAt === null ? null : firstSettledAt - stopping,
   };
   assert(details.sentDuringRestart > 100, "The page must have kept sending requests");
   assert(
     !received.direct.some((entry) => entry.startsWith("/restoration-tick-")),
     "A request of the page must never leave by a direct route",
   );
-  assert.deepEqual(after.failed, [], "Requests of an open page failed during the restoration");
+  return details;
+}
+/**
+ * A page which is open keeps sending requests while the browser stops the event page
+ * and starts it again for the first of them. The connection is found exactly in place:
+ * none of these requests may fail, and none may leave by another route.
+ */
+async function verifyRequestsDuringRestoration(protectedUrl) {
+  let details = await restartUnderPageRequests(protectedUrl);
+  // A start-up which had no time to verify the connection closes the guard on purpose, and the
+  // requests fail: such a restart proves nothing and is made again, once. An answer within that
+  // time means that the connection was verified: a failure is then a fault, whenever it comes.
+  if (details.failed.length && details.firstSettledAfterMs >= startupPreflightMs)
+    details = { ...(await restartUnderPageRequests(protectedUrl)), overran: details };
+  assert.deepEqual(details.failed, [], "Requests of an open page failed during the restoration");
   record(
     "Requests of an open page all pass while the event page is restored",
     details,
@@ -555,6 +665,8 @@ async function verifyChallengeOfWakingRequest(protectedUrl) {
 async function prepareAccountCache(expire) {
   // Keep the browser's real account owner and catalogue. Only the time of its
   // last refresh changes, so startup itself must request the three account routes.
+  // The refresh of the popup writes that time as well, and nothing awaits its last write.
+  if (expire) await popupRefreshed();
   const result = await extension(
     `const expire=arguments[0], done=arguments[arguments.length-1];
      (async()=>{
@@ -562,9 +674,13 @@ async function prepareAccountCache(expire) {
        const cache=(await storage.get(key))[key];
        if (!cache?.owner || !cache.locations.some(item=>item.id==="local-audit"))
          throw new Error("Missing synthetic Firefox account cache");
-       if (expire) await storage.set({[key]:{...cache, refreshedAt:Date.now()-86400000}});
-       const stored=(await storage.get(key))[key];
-       done(Date.now()-stored.refreshedAt);
+       let age;
+       for (let write=0; write<3; write+=1) {
+         if (expire) await storage.set({[key]:{...cache, refreshedAt:Date.now()-86400000}});
+         age=Date.now()-(await storage.get(key))[key].refreshedAt;
+         if (!expire || age>=86400000) break;
+       }
+       done(age);
      })().catch(error=>done(String(error)));`,
     expire,
   );
@@ -572,9 +688,44 @@ async function prepareAccountCache(expire) {
   assert(expire ? result >= 86400000 : result < 3600000, `Unexpected cache age ${result} ms`);
   return result;
 }
+/** Opens a tab whose navigation is started later, without going back to it. */
+async function openNavigationProbe() {
+  await driver.switchTo().newWindow("tab");
+  // Give the probe a committed document before background termination. Firefox
+  // can discard navigation from a new tab's initial about:blank document.
+  await driver.get(`data:text/html,${encodeURIComponent("<title>Restoration probe</title>")}`);
+  assert.equal(await driver.getTitle(), "Restoration probe");
+  await privileged(`const done=arguments[arguments.length-1];
+    const win=Services.wm.getMostRecentWindow("navigator:browser");
+    win.fuzevpnRestorationProbe=win.gBrowser.selectedBrowser; done(true);`);
+  return driver.getWindowHandle();
+}
+/**
+ * Start a browser navigation, as the URL bar does. A content location assignment
+ * from the data document can be discarded during the process/background switch, and
+ * the timers of a tab in the background are slowed.
+ * Keep WebDriver on the popup so it does not wait for the delayed probe to commit.
+ */
+async function navigateProbe(url) {
+  await privileged(
+    `const done=arguments[arguments.length-1];
+      const tab=Services.wm.getMostRecentWindow("navigator:browser").fuzevpnRestorationProbe;
+      tab.loadURI(Services.io.newURI(arguments[0]), {
+        triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()
+      }); done(true);`,
+    url,
+  );
+}
+/** Closes the probe, which WebDriver is on, and goes back to the popup. */
+async function closeNavigationProbe(popupHandle) {
+  await driver.close();
+  await driver.switchTo().window(popupHandle);
+  await privileged(`const done=arguments[arguments.length-1];
+    delete Services.wm.getMostRecentWindow("navigator:browser").fuzevpnRestorationProbe; done(true);`);
+}
 async function verifyDelayedAccountRestoration(protectedUrl) {
   await openPopup();
-  assert.equal((await send({ type: "set_language_preference", preference: "fr" })).ok, true);
+  await showLanguage("fr");
   for (const path of accountEndpoints) {
     const previous = await snapshot();
     assert.equal(previous.status, "connected");
@@ -582,40 +733,22 @@ async function verifyDelayedAccountRestoration(protectedUrl) {
     assert(previous.locations.some((location) => location.id === "local-audit"));
     const marker = `/delayed-restoration-${path.split("/").at(-1)}`;
     const popupHandle = await driver.getWindowHandle();
-    await driver.switchTo().newWindow("tab");
-    // Give the probe a committed document before background termination. Firefox
-    // can discard navigation from a new tab's initial about:blank document.
-    await driver.get(`data:text/html,${encodeURIComponent("<title>Restoration probe</title>")}`);
-    assert.equal(await driver.getTitle(), "Restoration probe");
-    const requestHandle = await driver.getWindowHandle();
-    await privileged(`const done=arguments[arguments.length-1];
-      const win=Services.wm.getMostRecentWindow("navigator:browser");
-      win.fuzevpnRestorationProbe=win.gBrowser.selectedBrowser; done(true);`);
+    const requestHandle = await openNavigationProbe();
     await driver.switchTo().window(popupHandle);
     const cacheAgeMs = await prepareAccountCache(true);
     await terminateBackground();
     const apiStart = received.api.length;
-    apiDelays.set(path, 4000);
+    apiDelays.set(path, restorationHoldMs);
     const started = Date.now();
     // Unlike openPopup(), this deliberately does not await the background response.
     await driver.get(`${extensionOrigin}/popup/popup.html`);
-    // Start a browser navigation, as the URL bar does. A content location assignment
-    // from the data document can be discarded during the process/background switch.
-    // Keep WebDriver on the popup so it does not wait for the delayed probe to commit.
-    await privileged(
-      `const done=arguments[arguments.length-1];
-        const tab=Services.wm.getMostRecentWindow("navigator:browser").fuzevpnRestorationProbe;
-        tab.loadURI(Services.io.newURI(arguments[0]), {
-          triggeringPrincipal:Services.scriptSecurityManager.getSystemPrincipal()
-        }); done(true);`,
-      `${protectedUrl}${marker}`,
-    );
+    await navigateProbe(`${protectedUrl}${marker}`);
     // During restoration the guard may cancel before a new document commits.
     // Both cancellation and proxying are safe; neither permits a direct request.
     const samples = [];
     const details = {
       delayedEndpoint: path,
-      delayMs: 4000,
+      delayMs: restorationHoldMs,
       startedAt: started,
       cacheAgeMs,
       samples,
@@ -650,7 +783,7 @@ async function verifyDelayedAccountRestoration(protectedUrl) {
           !ui.location?.includes("Paris") ||
           ui.protectText !== "Déconnecter" ||
           !ui.locations.length ||
-          Date.now() - started <= 4500 ||
+          Date.now() - started <= restorationHoldMs + 500 ||
           !requests.length ||
           !requests.every((request) => request.releasedAt)
         )
@@ -661,7 +794,7 @@ async function verifyDelayedAccountRestoration(protectedUrl) {
         value?.status === "connected" &&
         value.snapshotVersion.workerId !== previous.snapshotVersion.workerId,
       `Restoration with a completed delayed response for ${path}`,
-      Math.max(0, 9000 - (Date.now() - started)),
+      restorationHoldMs + 10_000,
     ).finally(() => {
       apiDelays.delete(path);
       details.elapsedMs = Date.now() - started;
@@ -696,10 +829,7 @@ async function verifyDelayedAccountRestoration(protectedUrl) {
     details.requestUrl = await driver.getCurrentUrl();
     details.requestTitle = await driver.getTitle();
     assert.equal(details.requestTitle, "Proxied fixture");
-    await driver.close();
-    await driver.switchTo().window(popupHandle);
-    await privileged(`const done=arguments[arguments.length-1];
-      delete Services.wm.getMostRecentWindow("navigator:browser").fuzevpnRestorationProbe; done(true);`);
+    await closeNavigationProbe(popupHandle);
     assert(
       !received.direct.includes(marker),
       "Restoration must not send protected traffic directly",
@@ -710,12 +840,12 @@ async function verifyDelayedAccountRestoration(protectedUrl) {
     } else {
       assert.equal(misleading.length, 0, `False empty location while restoring after ${path}`);
       assert(
-        details.firstNamedLocationMs !== null && details.firstNamedLocationMs < 3000,
+        details.firstNamedLocationMs !== null && details.firstNamedLocationMs < usableAfterMs,
         "Verified active location must appear before the delayed API returns",
       );
       if (path !== "/v1/locations")
         assert(
-          details.firstCatalogMs !== null && details.firstCatalogMs < 3000,
+          details.firstCatalogMs !== null && details.firstCatalogMs < usableAfterMs,
           "Location catalog must not await a slower account endpoint",
         );
       record(
@@ -729,6 +859,8 @@ async function verifyDelayedAccountRestoration(protectedUrl) {
 async function verifyDisconnectedRestoration(protectedUrl) {
   await openPopup();
   assert.equal((await send({ type: "disconnect" })).ok, true);
+  // Its end writes the account again, with the selection which is replaced below.
+  await popupRefreshed();
   const previous = await snapshot();
   const missingSavedSelection = !process.env.FIREFOX_LOCATION_AUDIT?.startsWith("baseline");
   if (missingSavedSelection) {
@@ -739,8 +871,7 @@ async function verifyDisconnectedRestoration(protectedUrl) {
     assert.equal(stored, true);
   }
   const popupHandle = await driver.getWindowHandle();
-  await driver.switchTo().newWindow("tab");
-  const requestHandle = await driver.getWindowHandle();
+  const requestHandle = await openNavigationProbe();
   await driver.switchTo().window(popupHandle);
   const cacheAgeMs = await prepareAccountCache(true);
   const marker = "/disconnected-restoration";
@@ -750,23 +881,30 @@ async function verifyDisconnectedRestoration(protectedUrl) {
   apiDelays.set("/v1/me", 12000);
   const started = Date.now();
   await driver.get(`${extensionOrigin}/popup/popup.html`);
-  await driver.switchTo().window(requestHandle);
-  await driver.executeScript(
-    `const url=arguments[0]; setTimeout(()=>{location.href=url},50);`,
-    `${protectedUrl}${marker}`,
-  );
-  await driver.switchTo().window(popupHandle);
+  await navigateProbe(`${protectedUrl}${marker}`);
   const samples = [];
   let directAfterMs = null;
   let catalogBeforeProfile;
-  while (Date.now() - started < 13500) {
+  // The start-up and the popup each ask for the profile, and each request is held in full
+  // from its own arrival: the last answer may leave later than 13.5 s after the opening.
+  const profilesReleased = () => {
+    const requests = received.api.slice(apiStart).filter(({ path }) => path === "/v1/me");
+    return requests.length > 0 && requests.every(({ releasedAt }) => releasedAt);
+  };
+  for (;;) {
+    const elapsed = Date.now() - started;
+    if (elapsed >= 30_000 || (elapsed >= 13_500 && profilesReleased())) break;
     const sample = await driver.executeScript(
       `const visible=id=>{const e=document.getElementById(id);return Boolean(e && e.getClientRects().length)};return {mainVisible:visible('mainView'),locationVisible:visible('locationCard'),location:document.querySelector('#locationName')?.textContent,status:document.querySelector('#statusLabel')?.textContent,error:visible('errorBanner')?document.querySelector('#errorBanner')?.textContent:null,changeDisabled:document.querySelector('#changeLocationButton')?.disabled,protectDisabled:document.querySelector('#protectButton')?.disabled}`,
     );
     samples.push({ ms: Date.now() - started, ...sample });
     if (directAfterMs === null && received.direct.slice(directStart).includes(marker))
       directAfterMs = Date.now() - started;
-    if (missingSavedSelection && !catalogBeforeProfile && Date.now() - started >= 2000) {
+    if (
+      missingSavedSelection &&
+      catalogBeforeProfile?.locationsStatus !== "ready" &&
+      Date.now() - started >= 2000
+    ) {
       const early = await snapshot();
       catalogBeforeProfile = {
         observedAtMs: Date.now() - started,
@@ -793,11 +931,11 @@ async function verifyDisconnectedRestoration(protectedUrl) {
     catalogBeforeProfile,
   };
   report.disconnectedRestoration = details;
-  assertDelayedResponse(details, "/v1/me", 12000);
+  const profile = assertDelayedResponse(details, "/v1/me", 12000);
+  const beforeProfile = (ms) => ms < usableAfterMs && started + ms < profile.releasedAt;
   await driver.switchTo().window(requestHandle);
   details.requestTitle = await driver.getTitle();
-  await driver.close();
-  await driver.switchTo().window(popupHandle);
+  await closeNavigationProbe(popupHandle);
   assert.equal(restored.status, "disconnected");
   assert.equal(restored.protected, false);
   assert.notEqual(restored.snapshotVersion.workerId, previous.snapshotVersion.workerId);
@@ -805,7 +943,7 @@ async function verifyDisconnectedRestoration(protectedUrl) {
     record("Baseline disconnected restoration with delayed profile", details);
   else {
     assert(
-      directAfterMs !== null && directAfterMs < 3000,
+      directAfterMs !== null && beforeProfile(directAfterMs),
       "Disconnected browsing must not await account refresh or hit route-guard timeout",
     );
     assert.equal(details.requestTitle, "Direct fixture");
@@ -815,7 +953,7 @@ async function verifyDisconnectedRestoration(protectedUrl) {
       "disconnected-browsing",
     );
     assert(
-      catalogBeforeProfile.observedAtMs < 3000,
+      beforeProfile(catalogBeforeProfile.observedAtMs),
       "Available catalog must be selectable before delayed profile returns",
     );
     assert.equal(catalogBeforeProfile.locationsStatus, "ready");
@@ -833,7 +971,7 @@ async function verifyDisconnectedRestoration(protectedUrl) {
     assert(
       samples.some(
         (sample) =>
-          sample.ms < 3000 &&
+          beforeProfile(sample.ms) &&
           sample.location?.includes("Paris") &&
           !sample.changeDisabled &&
           !sample.protectDisabled,
@@ -862,6 +1000,7 @@ async function locationsUi() {
 }
 async function verifyLocationRefreshUi(protectedUrl) {
   await openPopup();
+  await popupRefreshed();
   await click("#changeLocationButton");
   const loaded = await waitFor(
     locationsUi,
@@ -869,7 +1008,8 @@ async function verifyLocationRefreshUi(protectedUrl) {
     "Loaded location dialog",
   );
   locationsReplyMode = "failure";
-  apiDelays.set("/v1/locations", 500);
+  // The loading state ends with the answer: it is kept for as long as it takes to be seen.
+  holdReplies("/v1/locations");
   await click("#refreshLocationsButton");
   const refreshing = await waitFor(
     locationsUi,
@@ -877,6 +1017,7 @@ async function verifyLocationRefreshUi(protectedUrl) {
     "Location refresh announces its loading state",
   );
   assert(Math.abs(refreshing.listTop - loaded.listTop) < 0.5, "A refresh moves the locations");
+  releaseReplies("/v1/locations");
   await waitFor(
     snapshot,
     (value) => value.locationsStatus === "error",
@@ -926,7 +1067,6 @@ async function verifyLocationRefreshUi(protectedUrl) {
   );
 
   locationsReplyMode = "normal";
-  apiDelays.delete("/v1/locations");
   await click("#refreshLocationsButton");
   await waitFor(
     snapshot,
@@ -950,18 +1090,24 @@ async function verifyLocationRefreshUi(protectedUrl) {
   );
 }
 async function click(selector) {
-  const element = await waitFor(
+  await waitFor(
     async () => {
-      const candidates = await driver.findElements(By.css(selector));
-      const candidate = candidates[0];
-      return candidate && (await candidate.isDisplayed()) && (await candidate.isEnabled())
-        ? candidate
-        : null;
+      try {
+        const [candidate] = await driver.findElements(By.css(selector));
+        if (!candidate || !(await candidate.isDisplayed()) || !(await candidate.isEnabled()))
+          return false;
+        await candidate.click();
+        return true;
+      } catch (error) {
+        // The popup replaces its rows when its data changes: nothing was clicked, and the
+        // row which took the place is looked for. Any other refusal of a click is a fault.
+        if (error instanceof webDriverErrors.StaleElementReferenceError) return false;
+        throw error;
+      }
     },
     Boolean,
     `Clickable ${selector}`,
   );
-  await element.click();
 }
 /**
  * What the popup page does by itself, in Firefox and against the real background: what
@@ -971,13 +1117,12 @@ async function click(selector) {
 async function verifyPopupPage(policy) {
   await openPopup();
   const page = (script, ...args) => driver.executeScript(script, ...args);
+  await popupRefreshed();
+  // The texts are written again when the catalogue of the language arrives.
   await waitFor(
-    () =>
-      page(
-        "const main=document.getElementById('mainView'); const refresh=document.getElementById('refreshSubscriptionButton'); return !main.classList.contains('hidden') && refresh.getAttribute('aria-busy')==='false' && !refresh.disabled",
-      ),
-    Boolean,
-    "Main view settled",
+    () => page("return document.documentElement.lang"),
+    (lang) => lang === "fr",
+    "Popup shown in French",
   );
   await waitFor(snapshot, (value) => value.network.status === "ready", "Address measured");
   // A fault which the browser reports as an error event of the window, without an
@@ -1066,12 +1211,7 @@ async function verifyPopupPage(policy) {
 
   // Arabic script joins its letters: no text written in it is spaced.
   for (const language of ["ar", "fa", "ur", "ps"]) {
-    assert.equal((await send({ type: "set_language_preference", preference: language })).ok, true);
-    await waitFor(
-      () => page("return document.documentElement.lang"),
-      (lang) => lang === language,
-      language,
-    );
+    await showLanguage(language);
     const spaced = await page(
       `const arabic = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
       return [...document.querySelectorAll('body *')]
@@ -1080,12 +1220,7 @@ async function verifyPopupPage(policy) {
     );
     assert.deepEqual(spaced, [], language);
   }
-  assert.equal((await send({ type: "set_language_preference", preference: "fr" })).ok, true);
-  await waitFor(
-    () => page("return document.documentElement.lang"),
-    (lang) => lang === "fr",
-    "fr",
-  );
+  await showLanguage("fr");
   record("Firefox: no text in Arabic script is letter-spaced, in Arabic, Persian, Urdu and Pashto");
   // The page was fitted again at each of these changes of language and of content.
   const fitted = await page(
@@ -1140,7 +1275,7 @@ async function returnFromDevices() {
 }
 async function verifyDeviceDeletionUi(protectedUrl) {
   await openPopup();
-  assert.equal((await send({ type: "set_language_preference", preference: "fr" })).ok, true);
+  await showLanguage("fr");
   let ui = await openDeviceList();
   assert(received.deviceEnrollments.some((entry) => entry.name === "Firefox"));
   assert(ui.rows.find((row) => row.id === "firefox-device")?.name.includes("Navigateur Firefox"));
@@ -1499,6 +1634,7 @@ async function hierarchyUi() {
 }
 async function verifyCapacityAndHierarchy(protectedUrl) {
   await openPopup();
+  await popupRefreshed();
   await send({ type: "set_language_preference", preference: "fr" });
   locationsReplyMode = "grouped";
   assert.equal((await send({ type: "refresh_locations" })).ok, true);
@@ -1737,9 +1873,15 @@ async function verifyUnavailableFavorites(protectedUrl) {
     (value) => value.favoriteIds.includes("local-audit") && value.favoriteIds.length === 100,
     "Removing an unavailable favorite frees the real favorite quota",
   );
-  assert.equal(
-    await driver.findElement(By.css(availableSelector)).getAttribute("aria-pressed"),
-    "true",
+  // The choice is stored before it is published, and its row is built again meanwhile.
+  await waitFor(
+    () =>
+      driver.executeScript(
+        "const button=document.querySelector(arguments[0]); return button && {pressed:button.getAttribute('aria-pressed'), busy:button.getAttribute('aria-busy')}",
+        availableSelector,
+      ),
+    (value) => value?.pressed === "true" && value.busy === "false",
+    "The stored favorite is shown as chosen",
   );
   await terminateBackground();
   await openPopup();
@@ -1827,7 +1969,7 @@ async function verifyDeferredRenewal(protectedUrl, alarm) {
     "browser.storage.session.get('fuzevpnProxySession').then(value=>arguments[arguments.length-1](value.fuzevpnProxySession.proxySession.id));",
   );
   const count = sessions;
-  apiDelays.set("/v1/billing/subscription", 3500);
+  holdReplies("/v1/billing/subscription");
   await driver.executeScript(
     "window.concurrentSelectionResult=null; browser.runtime.sendMessage(arguments[0]).then(value=>{window.concurrentSelectionResult=value;});",
     selection,
@@ -1851,16 +1993,17 @@ async function verifyDeferredRenewal(protectedUrl, alarm) {
       ),
     (value) => value && value.scheduledTime > firedAt + 1000,
     "A consumed refresh alarm is rearmed while selection is pending",
-    2500,
+    // Within API_TIMEOUT_MS, after which the extension gives up the answer kept above.
+    10_000,
   );
   assert.equal((await snapshot()).status, "connecting");
   assert.equal(sessions, count);
+  releaseReplies("/v1/billing/subscription");
   const result = await waitFor(
     () => driver.executeScript("return window.concurrentSelectionResult"),
     (value) => value !== null,
     "Same-location selection completes after the delayed account response",
   );
-  apiDelays.delete("/v1/billing/subscription");
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.snapshot.protected, true);
   assert.equal(sessions, count);
@@ -1910,7 +2053,7 @@ async function permissions(privateAllowed, hostsAllowed = true) {
 }
 async function screenshot(language, page) {
   await openPopup();
-  assert.equal((await send({ type: "set_language_preference", preference: language })).ok, true);
+  await showLanguage(language);
   if (page === "diagnostics")
     await driver.get(`${extensionOrigin}/diagnostics-page/diagnostics.html`);
   await waitFor(
@@ -2048,12 +2191,7 @@ async function verifyLegalInformation() {
   const networkStart = received.api.length;
   const fixtureStart = legalFixtureRequests.length;
   for (const language of SUPPORTED_LANGUAGES) {
-    assert.equal((await send({ type: "set_language_preference", preference: language })).ok, true);
-    await waitFor(
-      () => driver.executeScript("return document.documentElement.lang"),
-      (value) => value === language,
-      "Popup legal language",
-    );
+    await showLanguage(language);
     const loginLinks = await assertLegalLinks(language, 6);
     assert(loginLinks.find((link) => link.id === "loginPrivacyLink").visible);
     if (process.env.FIREFOX_DESIGN_ONLY === "1") await designReview.loggedOut(language);
@@ -2110,12 +2248,7 @@ async function verifyLegalInformation() {
     "Legal links work logged out in all seventy languages without consent or network side effects",
     { languages: SUPPORTED_LANGUAGES.length },
   );
-  await send({ type: "set_language_preference", preference: "fr" });
-  await waitFor(
-    () => driver.executeScript("return document.documentElement.lang"),
-    (value) => value === "fr",
-    "French link before keyboard test",
-  );
+  await showLanguage("fr");
   await openLegalFixture("#loginPrivacyLink", true);
   assert.equal((await snapshot()).status, "logged_out");
   record("Logged-out privacy link opens by keyboard without opener or referrer", {
@@ -2214,27 +2347,51 @@ async function verifyIpObservationRecovery() {
   const sessionCreatedAt = vpnTunnelReadyAt - vpnTunnelReadyDelayMs;
   assert.equal((await send({ type: "refresh_network" })).ok, true);
   await assertIpDoesNotBlockVpn();
+  const refused = () => received.ipTunnelRejections.slice(rejectionsBeforeWarmup);
   const warmed = await waitFor(
     snapshot,
-    (value) => value.network.status === "ready" && value.network.mode === "vpn",
+    ({ network }) => {
+      // The measurement tries again by itself. One which gives up says so, and the popup asks
+      // for another five seconds later: the address would then come from that one.
+      assert.notEqual(network.status, "unavailable", "The measurement gave up after refusals");
+      return network.status === "ready" && network.mode === "vpn";
+    },
     "Firefox retries refused CONNECT tunnels after VPN startup",
-    5000,
-  );
+  ).catch((error) => {
+    throw new Error(`${error.message}; refused tunnels: ${JSON.stringify(refused())}`, {
+      cause: error,
+    });
+  });
   const warmupElapsedMs = Date.now() - sessionCreatedAt;
   assert.equal(warmed.network.ip, "9.9.9.9");
-  assert(warmupElapsedMs >= 1200 && warmupElapsedMs < 4000, `${warmupElapsedMs} ms`);
-  const tunnelRejections = received.ipTunnelRejections.slice(rejectionsBeforeWarmup);
-  assert(tunnelRejections.length >= 2, "Both IP providers encounter startup CONNECT refusals");
-  assert(tunnelRejections.every((entry) => entry.at < vpnTunnelReadyAt));
+  assert(warmupElapsedMs >= 1200, `${warmupElapsedMs} ms`);
+  const tunnelRejections = refused();
+  assert.deepEqual(
+    [...new Set(tunnelRejections.map((entry) => entry.connect))].sort(),
+    [`${primaryIpHost}:443`, `${fallbackIpHost}:443`].sort(),
+    "Both IP providers encounter startup CONNECT refusals",
+  );
   assert.equal(sessions, sessionsBeforeWarmup + 1);
   assert.equal(received.sessionAttempts.length, attemptsBeforeWarmup + 1);
-  assert.equal(
-    received.ip.slice(ipBeforeWarmup).filter((entry) => entry.route === "vpn").length,
-    1,
+  const measured = received.ip.slice(ipBeforeWarmup).filter((entry) => entry.route === "vpn");
+  assert(
+    measured.length > 0 &&
+      new Set(measured.map((entry) => entry.provider)).size === measured.length,
+    `One request at most to each service: ${JSON.stringify(measured)}`,
   );
+  // One request is enough, unless the first service is slow: the second is asked 750 ms after
+  // it, which itself leaves 500 ms after the last refusal. Sooner, it was asked for nothing.
+  assert(
+    measured.length === 1 || measured.at(-1).at - tunnelRejections.at(-1).at >= 1200,
+    `The second service is only asked once the first is slow: ${JSON.stringify(measured)}`,
+  );
+  // The measurement tries again every 500 ms: it does not leave an open tunnel waiting.
+  const retriedAfterMs = measured[0].at - tunnelRejections.at(-1).at;
+  assert(retriedAfterMs < 2500, `Tried again ${retriedAfterMs} ms after the last refusal`);
   await assertIpDoesNotBlockVpn();
   record("Firefox retries startup CONNECT failures without reconnecting the VPN", {
     elapsedMs: warmupElapsedMs,
+    retriedAfterMs,
     tunnelRejections: tunnelRejections.map((entry) => ({
       connect: entry.connect,
       elapsedMs: entry.at - sessionCreatedAt,
@@ -2261,6 +2418,7 @@ async function verifyIpObservationRecovery() {
     vpnIpModes.primary = mode;
     vpnIpModes.fallback = "success";
     const ipStart = received.ip.length;
+    primaryIpRequest = Promise.withResolvers();
     const beforeFallback = sessionCounts();
     const connected = await send({ type: "connect", locationId: "local-audit" });
     assert.equal(connected.ok, true, JSON.stringify(connected));
@@ -2280,9 +2438,20 @@ async function verifyIpObservationRecovery() {
     );
     assert(!displayed.includes("2606:4700:4700::1111"));
     const requests = received.ip.slice(ipStart);
-    assert.equal(requests.filter((request) => request.provider === "primary").length, 1);
-    assert.equal(requests.filter((request) => request.provider === "fallback").length, 1);
+    for (const provider of ["primary", "fallback"])
+      assert.equal(
+        requests.filter((request) => request.provider === provider).length,
+        1,
+        `One request to the ${provider} service: ${JSON.stringify(requests)}`,
+      );
     assert(requests.every((request) => request.route === "vpn"));
+    // The second service is a fallback, asked 750 ms after the first. The other way round, the
+    // first would come that much later: here it may only be a little slower to arrive.
+    const requestedAt = (provider) => requests.find((request) => request.provider === provider).at;
+    assert(
+      requestedAt("primary") - requestedAt("fallback") < 700,
+      `The first service is asked first: ${JSON.stringify(requests)}`,
+    );
     await assertIpDoesNotBlockVpn();
     const afterFallback = sessionCounts();
     assertSingleConnection(beforeFallback, afterFallback);
@@ -2294,6 +2463,7 @@ async function verifyIpObservationRecovery() {
       simulated: true,
     });
   }
+  primaryIpRequest = null;
   for (const hostname of [primaryIpHost, fallbackIpHost])
     assert(
       received.proxy.some((entry) => entry.connect === `${hostname}:443` && entry.authenticated),
@@ -2415,6 +2585,11 @@ try {
           heldDeviceDeletion = { deviceId, reply };
           return;
         }
+        const held = heldReplies.get(path);
+        if (held) {
+          held.push(reply);
+          return;
+        }
         const delay = apiDelays.get(path);
         if (delay) {
           observed.delayMs = delay;
@@ -2501,7 +2676,7 @@ try {
         );
         return;
       }
-      if (vpnTunnelReadyDelayMs && Date.now() < vpnTunnelReadyAt) {
+      if (refusesIpTunnels()) {
         received.ipTunnelRejections.push({ connect: request.url, at: Date.now() });
         socket.end(
           "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -2699,6 +2874,8 @@ try {
         send,
         snapshot,
         openPopup,
+        showLanguage,
+        settleLegalVisuals,
         permissions,
         click,
         waitFor,
@@ -2990,9 +3167,25 @@ try {
   for (const socket of sockets) socket.destroy();
   for (const server of [api, proxy, target, tlsTarget]) server?.close();
   // Only this finished run's verified local temporary profile and test key material.
-  await rm(assertInsideProject(profile), { recursive: true, force: true });
-  for (const filename of ["key.pem", "cert.pem", "ca.pem"])
-    await rm(assertInsideProject(join(output, filename)), { force: true });
+  // Windows may keep a file of a stopped browser open for a moment, and only a recursive removal
+  // is tried again. A file which stays fails the run without keeping its report from being
+  // written: that report also explains whatever failed before.
+  for (const path of [
+    profile,
+    ...["key.pem", "cert.pem", "ca.pem"].map((filename) => join(output, filename)),
+  ])
+    try {
+      await rm(assertInsideProject(path), {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200,
+      });
+    } catch (error) {
+      report.success = false;
+      (report.cleanupFailures ??= []).push(error.message);
+      process.stderr.write(`Clean-up failed: ${error.message}\n`);
+    }
   report.completedAt = new Date().toISOString();
   report.distUnchanged = report.distSha256 === inventorySha256(fileHashes(dist));
   report.success &&= report.distUnchanged;

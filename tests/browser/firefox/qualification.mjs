@@ -82,8 +82,17 @@ export function assertDelayedResponse(details, path, delayMs) {
   return delayed[0];
 }
 
+/** How long the fixture holds one account response while a protected popup is restored. */
+export const restorationHoldMs = 8_000;
+/**
+ * How long a wake may take to show or serve what it does not need the account for. It is less
+ * than any wait which the extension could be in by mistake: 7 s for the browser to answer, 10 s
+ * for the guard to hold a request, 8 s or more here for the account.
+ */
+export const usableAfterMs = 5_000;
+
 export function assertDelayedRestoration(details, path) {
-  const { heldAt, releasedAt } = assertDelayedResponse(details, path, 4000);
+  const { heldAt, releasedAt } = assertDelayedResponse(details, path, restorationHoldMs);
   assert(
     details.samples.some(
       (sample) =>
@@ -92,7 +101,7 @@ export function assertDelayedRestoration(details, path) {
         heldAt <= sample.readStartedAt &&
         sample.readStartedAt <= details.startedAt + sample.ms &&
         details.startedAt + sample.ms < releasedAt &&
-        sample.ms < 3000 &&
+        sample.ms < usableAfterMs &&
         sample.mainVisible === true &&
         sample.locationVisible === true &&
         sample.location?.includes("Paris") &&

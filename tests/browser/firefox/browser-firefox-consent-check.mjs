@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import assert from "node:assert/strict";
-import { mkdir, readdir, readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /** Native Firefox consent checks; no browser API or production endpoint is mocked. */
@@ -167,19 +167,14 @@ export async function firefoxConsentCheck({
   await openDiagnostics();
   const uiReportId = await localUiReport();
   await click("#exportButton");
-  const exported = await waitFor(
-    () => readdir(downloadPath),
-    (files) => files.includes(`fuzevpn-diagnostic-${uiReportId}.json`),
+  // The browser creates the file before it writes it: it is exported once it can be read.
+  const exportedReport = await waitFor(
+    () =>
+      readFile(join(downloadPath, `fuzevpn-diagnostic-${uiReportId}.json`), "utf8")
+        .then((content) => JSON.parse(content))
+        .catch(() => null),
+    Boolean,
     "Local diagnostic export without native permission",
-  );
-  const exportedReport = JSON.parse(
-    await readFile(
-      join(
-        downloadPath,
-        exported.find((file) => file.endsWith(".json")),
-      ),
-      "utf8",
-    ),
   );
   assert.equal(exportedReport.report_id, uiReportId);
   assert.equal(uploads().length, 0);
@@ -302,12 +297,25 @@ export async function firefoxConsentCheck({
   const after = await snapshot();
   assert.equal(after.protected, true);
   assert.equal(after.activeLocationId, protectedState.activeLocationId);
-  assert.equal(after.network.ip, protectedState.network.ip);
+  let { network } = after;
+  // The popup opened above measures the address again once it is thirty seconds old. Where that
+  // measurement failed, the address is withdrawn and no page is left to ask for another. An
+  // address withdrawn any sooner would come from the revocation, and fails below.
+  const measuredAgainAfterMs =
+    network.status === "unavailable" ? network.checkedAt - protectedState.network.checkedAt : null;
+  if (measuredAgainAfterMs !== null && measuredAgainAfterMs >= 30_000)
+    ({ network } = await waitFor(
+      async () => (await send({ type: "refresh_network" })).snapshot,
+      (value) => value.protected && value.network.status === "ready",
+      "The address is measured again after a failed measurement",
+    ));
+  assert.equal(network.ip, protectedState.network.ip);
   record(
     "Native consent revocation aborts active delivery and blocks alarm retries while VPN stays protected",
     {
       report: suspended.state.reports.find((item) => item.id === heldId),
       uploadsAfterRevocation,
+      measuredAgainAfterMs,
     },
   );
 

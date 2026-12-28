@@ -1,4 +1,4 @@
-# Essai réel de la 1.1.17 avec un vrai compte
+# Essai réel de la 1.1.18 avec un vrai compte
 
 À faire une fois avant l'envoi aux boutiques, sous Windows avec Chrome, puis avec Firefox.
 Prévoir environ 30 minutes de présence sur 2 h 30, puis une nuit. Rien ne part aux boutiques
@@ -53,8 +53,8 @@ Partir de la version que vos clients utilisent aujourd'hui. Cette fiche suppose 
       Sinon, arrêter : un témoin muet ne prouve rien.
 - [ ] **Décocher la case.** L'extension s'arrête pendant son remplacement : l'adresse de la maison
       peut alors apparaître quelques secondes.
-- [ ] Vider le dossier de l'extension et y extraire `fuzevpn-chrome-v1.1.17.zip`. Garder le même
-      dossier. Dans `chrome://extensions`, recharger FuzeVPN et vérifier qu'il indique 1.1.17.
+- [ ] Vider le dossier de l'extension et y extraire `fuzevpn-chrome-v1.1.18.zip`. Garder le même
+      dossier. Dans `chrome://extensions`, recharger FuzeVPN et vérifier qu'il indique 1.1.18.
 
 **Attendu :** le compte est toujours ouvert et « Protégé dans ce navigateur » revient sans clic.
 Cocher de nouveau la case.
@@ -89,8 +89,11 @@ jamais et « Protégé dans ce navigateur » revient sans clic.
 ### f. Usage normal (2 minutes de présence)
 
 - [ ] Utiliser ce navigateur 70 minutes, sans mise en veille.
+- [ ] Dans `chrome://settings/appearance`, mettre « Zoom sur la page » à 125 % et rouvrir le popup.
+      Remettre ensuite le zoom habituel.
 
-**Attendu :** toujours protégé, compte toujours ouvert.
+**Attendu :** toujours protégé, compte toujours ouvert. À 125 %, le popup tient en entier,
+sans défiler.
 
 ### g. Arrêt et nouvelle connexion (3 minutes)
 
@@ -98,7 +101,7 @@ jamais et « Protégé dans ce navigateur » revient sans clic.
       témoin affiche la même adresse de la maison qu'au départ. Si elle a changé, choisir
       **Prendre l'adresse vue** : le témoin relit alors tout le journal avec cette adresse.
 - [ ] Dans **Réglages**, choisir **Se déconnecter du compte**, puis se connecter à nouveau avec la
-      1.1.17.
+      1.1.18.
 
 **Attendu :** l'adresse de la maison revient après « Déconnecter » et la navigation marche. La
 nouvelle connexion au compte réussit.
@@ -155,7 +158,7 @@ Laisser la case du témoin cochée.
 Obligatoire avant l'envoi à Mozilla. Garder Firefox ouvert du début à la fin : l'extension chargée
 pour un essai disparaît à sa fermeture, qui ne peut donc pas être essayée ainsi.
 
-- [ ] Charger la 1.1.17 comme l'explique
+- [ ] Charger la 1.1.18 comme l'explique
       [le guide d'installation](../../docs/INSTALLATION.fr.md), autorisation des fenêtres privées
       comprise.
 - [ ] Ouvrir le témoin, puis choisir **Prendre l'adresse vue**, VPN coupé.
@@ -177,7 +180,7 @@ l'envoi.
 
 **À faire seulement dans une machine virtuelle.** Changer l'heure d'un ordinateur qui travaille peut
 perturber ses autres programmes. Dans la machine virtuelle, installer Chrome 153
-ou plus récent (`chrome://settings/help` donne sa version), charger la 1.1.17 et ouvrir le témoin
+ou plus récent (`chrome://settings/help` donne sa version), charger la 1.1.18 et ouvrir le témoin
 comme dans la préparation. Couper la synchronisation de l'heure avec l'ordinateur
 hôte, puis désactiver le réglage automatique de l'heure dans Windows.
 

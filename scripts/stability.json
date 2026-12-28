@@ -1939,5 +1939,20 @@
       "OK MVT1 lets no transition delay a change of size",
       "OK MVT1 has no transition at all when the system asks for less motion"
     ]
+  },
+  {
+    "baseline": "1.1.17",
+    "id": "ZOOM1",
+    "group": 12,
+    "priority": "P3",
+    "status": "corrected",
+    "tests": [
+      "OK ZOOM1 shows a page which would fit in full, without scrolling",
+      "OK ZOOM1 does not follow down a window which stays a little shorter than its page",
+      "OK ZOOM1 fits again a window which became well shorter",
+      "OK ZOOM1 gives the page its usual height back once the zoom or the screen changes",
+      "OK ZOOM1 asks for no height which a shorter window would scroll",
+      "OK ZOOM1 keeps at each level what the ones before it tighten"
+    ]
   }
 ]

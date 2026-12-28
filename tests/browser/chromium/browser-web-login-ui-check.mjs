@@ -528,7 +528,7 @@ try {
     const shorter = await measure();
     assert.equal(shorter.level > usual.level, true, JSON.stringify({ usual, shorter }));
     assert.equal(
-      shorter.content <= shorter.window || shorter.level === 3,
+      shorter.content <= shorter.window,
       true,
       `The page scrolls in a shorter window: ${JSON.stringify({ usual, shorter })}`,
     );
@@ -537,7 +537,7 @@ try {
     await page.setViewportSize({ width: 360, height: 600 });
     await settled(usual.level);
     const restored = await measure();
-    assert.equal(restored.content <= restored.window, true, JSON.stringify(restored));
+    assert.deepEqual(restored, usual);
     check("The home view fits a window shorter than the usual popup, and its full layout returns", {
       usual,
       shorter,

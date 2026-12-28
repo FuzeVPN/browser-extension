@@ -10,6 +10,9 @@ import {
   openedHeight,
 } from "../../src/ui/popup/fit";
 
+/** The height which popup.css gives the popup from a page to the next. */
+const USUAL_HEIGHT = 540;
+
 /** A page whose height depends on the level its shell asks for. */
 function page(heights: number[], initial?: string) {
   const shell: { dataset: DOMStringMap } = {
@@ -45,7 +48,7 @@ describe("fitting the popup page to the height a browser gives it", () => {
 
     expect(fitPopup(p.shell, p.height)).toBe(FIT_LEVELS);
     expect(p.shell.dataset.fit).toBe(String(FIT_LEVELS));
-    expect(p.measured).toEqual([0, 1, 2]);
+    expect(p.measured).toEqual([0, 1, 2, 3, 4]);
   });
 
   it("returns to the full layout once the content is shorter again", () => {
@@ -62,15 +65,28 @@ describe("fitting the popup page to the height a browser gives it", () => {
   });
 });
 
-/** A popup whose window follows its page up to what the browser gives it. */
+/**
+ * A popup whose window follows its page up to what the browser gives it. However little it
+ * shows, the page keeps the usual height, or the one of a window told to be shorter.
+ */
 function popup(heights: number[], given: number) {
   const shell: { dataset: DOMStringMap } = { dataset: {} };
   let settled: (() => void) | null = null;
-  const content = () => heights[Number(shell.dataset.fit ?? 0)] ?? heights.at(-1) ?? 0;
+  const content = () =>
+    Math.max(
+      Math.min(USUAL_HEIGHT, window.room ?? USUAL_HEIGHT),
+      heights[Number(shell.dataset.fit ?? 0)] ?? heights.at(-1) ?? 0,
+    );
   const window = {
     given,
+    /** What the browser gives of the height which the page asks for. */
+    ratio: 1,
+    room: null as number | null,
+    setRoom(height: number | null) {
+      window.room = height;
+    },
     contentHeight: content,
-    windowHeight: () => Math.min(content(), window.given),
+    windowHeight: () => Math.min(content() * window.ratio, window.given),
     whenSettled(check: () => void) {
       settled = check;
     },
@@ -111,6 +127,53 @@ describe("fitting the popup page to a window which the browser makes shorter", (
     expect(p.scrolls()).toBe(false);
     // The window now follows the shorter page: nothing more is learnt from it.
     expect(p.settle()).toBe("3");
+  });
+
+  it("OK ZOOM1 shows a page which would fit in full, without scrolling", () => {
+    // The sign-in view, or a failure alone: only the usual height was too much.
+    const p = popup([420, 400, 380, 360], 480);
+    p.fitter.fit();
+    expect(p.scrolls()).toBe(true);
+
+    expect(p.settle()).toBeUndefined();
+    expect(p.scrolls()).toBe(false);
+    expect(p.settle()).toBeUndefined();
+  });
+
+  it("OK ZOOM1 does not follow down a window which stays a little shorter than its page", () => {
+    // What a rounded zoom does: each page, however short, is given a hundredth less.
+    const p = popup([420, 400, 380, 360], POPUP_MAX_HEIGHT);
+    p.window.ratio = 0.99;
+    p.fitter.fit();
+    for (let step = 0; step < 20; step += 1) p.settle();
+
+    expect(p.window.contentHeight()).toBeGreaterThan(530);
+    expect(p.shell.dataset.fit).toBeUndefined();
+  });
+
+  it("OK ZOOM1 fits again a window which became well shorter", () => {
+    const p = popup([590, 560, 480, 420], 560);
+    p.fitter.fit();
+    p.settle();
+    expect(p.shell.dataset.fit).toBe("1");
+
+    p.window.given = 480;
+    p.fitter.fit();
+    p.settle();
+    expect(p.shell.dataset.fit).toBe("2");
+    expect(p.scrolls()).toBe(false);
+  });
+
+  it("OK ZOOM1 gives the page its usual height back once the zoom or the screen changes", () => {
+    const p = popup([420, 400, 380, 360], 480);
+    p.fitter.fit();
+    p.settle();
+    expect(p.window.contentHeight()).toBe(480);
+
+    p.window.given = POPUP_MAX_HEIGHT;
+    p.fitter.windowChanged();
+    p.settle();
+    expect(p.window.contentHeight()).toBe(USUAL_HEIGHT);
   });
 
   it("tightens only as far as that window needs", () => {
@@ -307,6 +370,30 @@ describe("the style sheet which the page is fitted with", () => {
   ).replace(/\/\*[\s\S]*?\*\//g, "");
   /** Properties which change what is painted, never the height that the fitting measures. */
   const PAINTED = ["background", "border-color", "color", "opacity", "transform"];
+
+  it("OK ZOOM1 asks for no height which a shorter window would scroll", () => {
+    const rule = (selector: string) =>
+      new RegExp(`(?:^|\\n)${selector} \\{([^}]*)\\}`).exec(css)![1]!;
+    for (const selector of ["body", "\\.shell"])
+      expect(rule(selector)).toMatch(
+        new RegExp(
+          `min-height: min\\(${String(USUAL_HEIGHT)}px, var\\(--popup-window, ${String(USUAL_HEIGHT)}px\\)\\);`,
+        ),
+      );
+  });
+
+  it("OK ZOOM1 keeps at each level what the ones before it tighten", () => {
+    const selectors = css.match(/\.shell(?::is\([^)]*\)|\[data-fit="\d"\])/g)!;
+    const levels = selectors.map((selector) =>
+      [...selector.matchAll(/data-fit="(\d)"/g)].map((match) => Number(match[1])),
+    );
+
+    expect(Math.max(...levels.flat())).toBe(FIT_LEVELS);
+    for (const named of levels)
+      expect(named).toEqual(
+        Array.from({ length: FIT_LEVELS - named[0]! + 1 }, (_, index) => named[0]! + index),
+      );
+  });
 
   it("OK MVT1 lets no transition delay a change of size", () => {
     const transitions = [...css.matchAll(/transition:\s*([^;]+);/g)].map((match) => match[1]!);

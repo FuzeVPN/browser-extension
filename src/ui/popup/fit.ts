@@ -3,7 +3,7 @@
 /** A browser shows a popup at most this tall: a taller page scrolls inside it. */
 export const POPUP_MAX_HEIGHT = 600;
 /** Each level tightens the layout a little more; see `.shell[data-fit]` in popup.css. */
-export const FIT_LEVELS = 3;
+export const FIT_LEVELS = 5;
 /** How long the window of a popup is given to follow its page before its height is read. */
 export const WINDOW_SETTLE_MS = 150;
 /**
@@ -11,6 +11,12 @@ export const WINDOW_SETTLE_MS = 150;
  * fractional display scale, the browser rounds the two heights apart by a pixel.
  */
 const ROUNDING = 1;
+/**
+ * Once a limit is known, the page follows it: only a window well below is another limit. Under
+ * some zooms the window of a popup is a hundredth or two shorter than any page, for a moment:
+ * taken for limits one after the other, these would bring both down step by step.
+ */
+const LOWER_LIMIT = 0.95;
 
 interface Fitted {
   dataset: DOMStringMap;
@@ -94,6 +100,11 @@ export interface PopupWindow {
   /** The height of the window which shows it. */
   windowHeight(): number;
   /**
+   * Says how much of the window the page may fill when it shows little, or null for the
+   * usual popup; see `--popup-window` in popup.css.
+   */
+  setRoom(height: number | null): void;
+  /**
    * Runs `check` once the window has had the time to follow its page. A new call
    * replaces the one which was waiting.
    */
@@ -103,8 +114,8 @@ export interface PopupWindow {
 /**
  * Keeps the page fitted to the height its window really has.
  *
- * A browser gives a popup 600 px at most, and less when the page is zoomed or the
- * screen is small. Nothing tells the page how much: the window of a popup grows with
+ * A browser gives a popup 600 px at most, and less on a low screen or, in Chrome and
+ * Edge, when the page is zoomed. Nothing tells the page how much: the window of a popup grows with
  * its page up to that limit, then stops. A page still taller than its window, once the
  * window has had the time to follow, is in a window which will not grow: its height is
  * then the limit to fit, until the zoom or the screen changes.
@@ -120,6 +131,7 @@ export class PopupFitter {
 
   /** Fits the page now, and looks at its window once it has settled. */
   fit(): number {
+    this.popup.setRoom(this.windowLimit);
     const level = fitPopup(this.shell, () => this.popup.contentHeight(), this.limit());
     this.popup.whenSettled(() => this.observeWindow());
     return level;
@@ -144,6 +156,7 @@ export class PopupFitter {
   private observeWindow(): void {
     const height = this.popup.windowHeight();
     if (this.popup.contentHeight() - height <= ROUNDING || height >= this.limit()) return;
+    if (this.windowLimit !== null && height > this.windowLimit * LOWER_LIMIT) return;
     this.windowLimit = height;
     this.fit();
   }
@@ -165,6 +178,14 @@ export function keepPopupFitted(shell: HTMLElement): void {
         : Math.round(shell.getBoundingClientRect().height - opened);
     },
     windowHeight: () => window.innerHeight,
+    // On the root, which the observers below do not watch.
+    setRoom(height) {
+      const { style } = document.documentElement;
+      const room = height === null ? "" : `${String(height)}px`;
+      // Each poll of the state may fit the page again: nothing is written for the same room.
+      if (style.getPropertyValue("--popup-window") !== room)
+        style.setProperty("--popup-window", room);
+    },
     whenSettled(check) {
       clearTimeout(settling);
       settling = setTimeout(check, WINDOW_SETTLE_MS);

@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.17 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.18 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -910,10 +910,15 @@ web exige de couper la protection, un clic pendant la traduction de l’avertiss
 est ignoré. Une nouvelle action est nécessaire après l’affichage de la traduction
 ou la confirmation du texte de repli.
 
-Un navigateur donne au popup 600 px au plus, et moins lorsque la page est zoomée ou
-l'écran petit. Rien ne l'indique à la page : elle constate que sa fenêtre a cessé de
+Un navigateur donne au popup 600 px au plus, et moins sur un écran bas ou, dans Chrome et
+Edge, avec un zoom. Rien ne l'indique à la page : elle constate que sa fenêtre a cessé de
 grandir sous son contenu, et resserre sa mise en page à cette hauteur (`PopupFitter`),
-jusqu'au prochain changement de zoom ou d'écran. L'ajustement est fait dès que le contenu
+jusqu'au prochain changement de zoom ou d'écran. La hauteur que le popup garde d'une vue à
+l'autre (540 px) se réduit alors à celle de la fenêtre (`--popup-window`, posée sur la racine),
+sans quoi la page défilerait même presque vide. Les deux derniers niveaux réduisent encore le dessin et les
+marges, puis retirent l'accueil de la page de connexion ; les messages et les actions restent.
+Une limite apprise n'est abaissée que pour une fenêtre nettement plus courte : sous certains
+zooms, Firefox donne un instant à la fenêtre un ou deux centièmes de moins qu'à la page. L'ajustement est fait dès que le contenu
 change, avant que le navigateur ne le mette en page. L'observateur de taille, qui voit le
 reste (une police qui se charge), ne fait que demander un ajustement avant l'image
 suivante : un observateur qui redimensionne ce qu'il observe est signalé par le navigateur
