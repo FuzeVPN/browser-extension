@@ -21,6 +21,8 @@ export async function firefoxProxyConflictCheck({
   send,
   snapshot,
   openPopup,
+  showLanguage,
+  settleLegalVisuals,
   permissions,
   click,
   waitFor,
@@ -50,6 +52,26 @@ export async function firefoxProxyConflictCheck({
         target: summary.getBoundingClientRect().height, wide: document.documentElement.scrollWidth > innerWidth,
         actionsBottom: at('retryButton').parentElement.getBoundingClientRect().bottom + scrollY };`,
     );
+  /**
+   * The page once its layout has settled: Firefox may bring the font of a script after its first
+   * text was laid out, and the popup is then fitted at the next frame. The text is not touched:
+   * what is read is the layout which the reader is left with.
+   */
+  const settled = async (accept, message) => {
+    let previous;
+    return waitFor(
+      async () => {
+        await settleLegalVisuals();
+        const value = await view();
+        const layout = JSON.stringify(value);
+        const same = layout === previous;
+        previous = layout;
+        return { ...value, same };
+      },
+      (value) => value.same && accept(value),
+      message,
+    );
+  };
   const held = (value) => value.error === "proxy_controlled_by_extension" && !value.protected;
   const restored = (value) =>
     value.status === "connected" && value.protected && value.error === null;
@@ -109,14 +131,12 @@ browser.runtime.onMessageExternal.addListener((message) =>
     blockingScope: lost.blockingScope,
   });
 
-  const measurements = [];
-  const scrolling = [];
-  const moved = [];
-  for (const language of SUPPORTED_LANGUAGES) {
-    assert.equal((await send({ type: "set_language_preference", preference: language })).ok, true);
+  /** Shows the warning in a language, closed then open, and lists what its layout gets wrong. */
+  const measure = async (language) => {
+    await showLanguage(language);
     const texts = await catalog(language);
-    const closed = await waitFor(
-      view,
+    const faults = { scrolling: [], moved: [], leaving: [] };
+    const closed = await settled(
       (value) =>
         value.language === language &&
         value.title === texts.proxyConflictTitle.message &&
@@ -136,10 +156,9 @@ browser.runtime.onMessageExternal.addListener((message) =>
     assert.equal(closed.banner, false);
     assert.equal(closed.wide, false, `Horizontal overflow in ${language}`);
     assert(closed.target >= 24, `Small disclosure in ${language}: ${String(closed.target)}`);
-    if (closed.height > popupHeight) scrolling.push(`${language}: ${String(closed.height)}`);
+    if (closed.height > popupHeight) faults.scrolling.push(`${language}: ${String(closed.height)}`);
     await click("#recoveryWhy summary");
-    const opened = await waitFor(
-      view,
+    const opened = await settled(
       (value) => value.open && value.answerShown,
       `Explanation of ${language}`,
     );
@@ -148,20 +167,22 @@ browser.runtime.onMessageExternal.addListener((message) =>
     // The actions are lower by the height of the text, to the fraction of a pixel.
     const shift = opened.actionsTop - closed.actionsTop;
     if (opened.fit !== closed.fit || Math.abs(shift - opened.added) >= 0.5)
-      moved.push(
+      faults.moved.push(
         `${language}: level ${closed.fit} then ${opened.fit}, actions ${String(shift)} px lower for a text of ${String(opened.added)} px`,
       );
     assert(opened.added > 0);
-    assert(
-      opened.actionsBottom <= popupHeight,
-      `The actions leave the popup in ${language}: ${JSON.stringify(opened)}`,
-    );
+    if (opened.actionsBottom > popupHeight)
+      faults.leaving.push(`${language}: ${JSON.stringify(opened)}`);
     await click("#recoveryWhy summary");
     await waitFor(view, (value) => !value.open, `Explanation of ${language} closed`);
-    measurements.push({ language, level: closed.fit, height: closed.height });
-  }
-  assert.deepEqual(scrolling, [], "The warning scrolls in some languages");
-  assert.deepEqual(moved, [], "Opening the explanation moves the rest in some languages");
+    return { language, level: closed.fit, height: closed.height, faults };
+  };
+  const measurements = [];
+  for (const language of SUPPORTED_LANGUAGES) measurements.push(await measure(language));
+  const faulty = (kind) => measurements.flatMap(({ faults }) => faults[kind]);
+  assert.deepEqual(faulty("scrolling"), [], "The warning scrolls in some languages");
+  assert.deepEqual(faulty("moved"), [], "Opening the explanation moves the rest in some languages");
+  assert.deepEqual(faulty("leaving"), [], "The actions leave the popup in some languages");
   record(
     "Firefox: the warning of a proxy held by another extension fits the popup in seventy languages, and its explanation opens without moving the rest",
     {
@@ -169,8 +190,7 @@ browser.runtime.onMessageExternal.addListener((message) =>
       levels: [...new Set(measurements.map((entry) => entry.level))].sort(),
     },
   );
-  assert.equal((await send({ type: "set_language_preference", preference: "fr" })).ok, true);
-  await waitFor(view, (value) => value.language === "fr", "French restored");
+  await showLanguage("fr");
 
   // For as long as the other extension holds the proxy, trying again changes nothing.
   const { revision } = (await snapshot()).snapshotVersion;

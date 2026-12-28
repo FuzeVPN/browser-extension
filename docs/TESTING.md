@@ -178,6 +178,14 @@ request arrived, the popup observation during the hold and the release of the re
 A fast response or a missing request cannot satisfy these cases. Reads and their
 predicates share a 15-second deadline by default. Each Firefox mode has ten minutes.
 
+A check waits for the event it is about rather than for a fixed time, which a slow
+computer would outlast. Three of them may ask again, for a cause which they verify,
+and the report says so. Before calling a run clean, read `repeatedLanguages` (a
+language catalogue which took more than 1.5 seconds, twice in a run at most),
+`overran` (a start-up which had no time to verify the connection, once) and, in
+`consent-only`, `measuredAgainAfterMs` (an address whose new measurement had failed;
+`null` otherwise).
+
 In the Firefox device recovery scenario, freeing the quota slot must produce
 one deletion and a single new session request for the newly enrolled device.
 The replacement key must match the one used before the quota refusal. Inspect
@@ -536,6 +544,8 @@ Replay these Chromium suites after changing the popup or assistance page.
   waits for the sign-in. Playwright asks
   for animations unless told otherwise, and Firefox follows the system: a run on a machine
   with animations does not cover the other case by itself.
+  Last, it shows nine pages in all seventy languages: none may scroll in the usual window
+  of 600 px, nor the ones of every day in the 480 px left by a zoom of 125 %.
 - `web-login-ui` checks layout, recovery after timeouts and the warning before
   disconnecting. `web-auth-integration` cancels a real sign-in window from the
   popup and starts a second attempt. On Firefox, closing the native window tests

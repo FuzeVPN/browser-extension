@@ -38,7 +38,7 @@
 body {
   width: 360px;
   max-width: 100%;
-  min-height: 540px;
+  min-height: min(540px, var(--popup-window, 540px));
   margin: 0;
   background: var(--paper);
   font-size: 13px;
@@ -66,9 +66,13 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+/*
+ * The popup keeps one height from a page to the next. popup/fit.ts names the window here
+ * when it is shorter than that: this height would scroll in it, whatever the page shows.
+ */
 .shell {
   position: relative;
-  min-height: 540px;
+  min-height: min(540px, var(--popup-window, 540px));
   padding: 16px 16px 12px;
   overflow: hidden;
 }
@@ -108,56 +112,46 @@ a:focus-visible {
   margin-top: 10px;
 }
 
-.shell[data-fit="2"] .connection-scene,
-.shell[data-fit="3"] .connection-scene {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .connection-scene {
   height: 68px;
   margin: 0;
 }
 
 /* The ring around the orb keeps clear of the lines above and below it. */
-.shell[data-fit="2"] .status-orb,
-.shell[data-fit="3"] .status-orb {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .status-orb {
   width: 52px;
   height: 52px;
 }
 
-.shell[data-fit="2"] .status-symbol,
-.shell[data-fit="3"] .status-symbol {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .status-symbol {
   width: 30px;
   height: 30px;
 }
 
-.shell[data-fit="2"] .primary.large,
-.shell[data-fit="3"] .primary.large {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .primary.large {
   margin-top: 12px;
 }
 
-.shell[data-fit="2"] .intro .muted,
-.shell[data-fit="3"] .intro .muted {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .intro .muted {
   display: none;
 }
 
-.shell[data-fit="2"] .intro h1,
-.shell[data-fit="3"] .intro h1 {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .intro h1 {
   margin-bottom: 0;
   font-size: 24px;
 }
 
-.shell[data-fit="2"] .location-card,
-.shell[data-fit="2"] .subscription-card,
-.shell[data-fit="3"] .location-card,
-.shell[data-fit="3"] .subscription-card {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .location-card,
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .subscription-card {
   margin-top: 8px;
   padding-block: 10px;
 }
 
-.shell[data-fit="2"] .subscription-card,
-.shell[data-fit="3"] .subscription-card {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .subscription-card {
   min-height: 0;
 }
 
-.shell[data-fit="2"] .privacy-note,
-.shell[data-fit="3"] .privacy-note {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .privacy-note {
   margin-top: 8px;
 }
 
@@ -176,19 +170,16 @@ a:focus-visible {
   margin-bottom: 6px;
 }
 
-.shell[data-fit="2"] .recovery-panel,
-.shell[data-fit="3"] .recovery-panel {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .recovery-panel {
   padding: 12px 14px;
 }
 
-.shell[data-fit="2"] .recovery-status,
-.shell[data-fit="3"] .recovery-status {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .recovery-status {
   margin-bottom: 6px;
 }
 
 /* The icon stays, beside the title rather than above it. */
-.shell[data-fit="2"] .recovery-icon,
-.shell[data-fit="3"] .recovery-icon {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .recovery-icon {
   float: inline-start;
   width: 18px;
   height: 18px;
@@ -196,37 +187,36 @@ a:focus-visible {
   margin-inline-end: 8px;
 }
 
-.shell[data-fit="2"] .recovery-why,
-.shell[data-fit="3"] .recovery-why {
+.shell:is([data-fit="2"], [data-fit="3"], [data-fit="4"], [data-fit="5"]) .recovery-why {
   margin: 4px 0 8px;
 }
 
-.shell[data-fit="3"] {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) {
   padding-top: 10px;
   padding-bottom: 8px;
 }
 
-.shell[data-fit="3"] .recovery-panel {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .recovery-panel {
   padding-block: 10px;
   margin-bottom: 8px;
 }
 
-.shell[data-fit="3"] .recovery-why {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .recovery-why {
   margin: 2px 0 6px;
 }
 
-.shell[data-fit="3"] .privacy-note {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .privacy-note {
   margin-top: 6px;
 }
 
 /* The longest languages: the two actions share a line, each as wide as its label asks. */
-.shell[data-fit="3"] .recovery-actions {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .recovery-actions {
   flex-direction: row;
   align-items: stretch;
 }
 
 /* A label is cut between its words only, and never narrower than its longest one. */
-.shell[data-fit="3"] .recovery-actions button {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .recovery-actions button {
   flex: 1 1 auto;
   width: auto;
   min-width: min-content;
@@ -234,22 +224,96 @@ a:focus-visible {
   overflow-wrap: normal;
 }
 
-.shell[data-fit="3"] .topbar {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .topbar {
   padding-bottom: 8px;
   margin-bottom: 8px;
 }
 
-.shell[data-fit="3"] .connection-eyebrow {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .connection-eyebrow {
   display: none;
 }
 
 /* While a sign-in is pending, its actions matter more than the welcome. */
-.shell[data-fit="3"] #loginView:has(.web-login-card[data-pending="true"]) .intro {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"])
+  #loginView:has(.web-login-card[data-pending="true"])
+  .intro {
   display: none;
 }
 
-.shell[data-fit="3"] .status-card {
+.shell:is([data-fit="3"], [data-fit="4"], [data-fit="5"]) .status-card {
   padding: 16px 18px 12px;
+}
+
+/*
+ * The last two levels are for a window shorter than usual, as with a zoom of 125 % or more,
+ * and for the longest pages. This one takes from the drawing and the margins, not from the texts.
+ */
+.shell:is([data-fit="4"], [data-fit="5"]) .topbar {
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+}
+
+.shell:is([data-fit="4"], [data-fit="5"]) .status-card {
+  padding: 10px 18px;
+}
+
+.shell:is([data-fit="4"], [data-fit="5"]) .connection-scene {
+  height: 54px;
+}
+
+/* The ring is thinner around a smaller orb, to keep clear of the lines beside it. */
+.shell:is([data-fit="4"], [data-fit="5"]) .status-orb {
+  width: 44px;
+  height: 44px;
+  box-shadow:
+    0 0 0 4px rgb(244 201 93 / 5%),
+    0 0 0 5px rgb(244 201 93 / 12%);
+}
+
+.shell:is([data-fit="4"], [data-fit="5"]) .status-orb.connected {
+  box-shadow:
+    0 0 0 4px rgb(244 201 93 / 8%),
+    0 0 0 5px rgb(244 201 93 / 24%);
+}
+
+.shell:is([data-fit="4"], [data-fit="5"]) .status-orb span {
+  width: 15px;
+  height: 15px;
+  border-width: 3px;
+}
+
+.shell:is([data-fit="4"], [data-fit="5"]) .status-symbol {
+  width: 26px;
+  height: 26px;
+}
+
+.shell:is([data-fit="4"], [data-fit="5"]) .primary.large {
+  min-height: 44px;
+  margin-top: 10px;
+}
+
+.shell:is([data-fit="4"], [data-fit="5"]) .location-card,
+.shell:is([data-fit="4"], [data-fit="5"]) .subscription-card {
+  min-height: 0;
+  margin-top: 6px;
+  padding-block: 8px;
+}
+
+.shell:is([data-fit="4"], [data-fit="5"]) .privacy-note {
+  margin-top: 4px;
+}
+
+/* A message matters more than the drawing, which only repeats the state below it. */
+.shell:is([data-fit="4"], [data-fit="5"])
+  .error-banner:not(.hidden)
+  ~ .status-card
+  .connection-scene {
+  display: none;
+}
+
+/* What became of a sign-out, an error and the button matter more than the welcome. */
+.shell[data-fit="5"] #loginView .intro {
+  display: none;
 }
 
 .topbar {

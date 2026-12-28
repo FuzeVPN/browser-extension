@@ -147,7 +147,7 @@ for (const [mode, length] of Object.entries(counts)) {
   if (mode === "full") {
     checks.find(c => c.id === "waking-request").details = {cacheAgeMs:1000,accountRequests:[]};
     report.locationRestoration = checks.filter(c => c.id?.startsWith("cached-location:"))
-      .map(check => check.details = delayed(check.id.split(":")[1],4000));
+      .map(check => check.details = delayed(check.id.split(":")[1],8000));
     report.disconnectedRestoration = delayed("/v1/me",12000);
     checks.find(c => c.id === "disconnected-browsing").details = report.disconnectedRestoration;
   }
@@ -171,7 +171,7 @@ for (const [mode, length] of Object.entries(counts)) {
       d => { d.apiRequests[0].status = 503; },
       d => { d.cacheAgeMs = 100; },
       d => { d.samples[0].readStartedAt = 1050; },
-      d => { d.samples[0].ms = 4200; },
+      d => { d.samples[0].ms = 5200; },
       d => { d.samples[0].catalogOpen = false; },
       d => { d.samples[0].locationVisible = false; },
     ]) {

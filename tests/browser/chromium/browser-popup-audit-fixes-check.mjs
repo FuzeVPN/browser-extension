@@ -716,13 +716,8 @@ async function reviewAdBlocker() {
   });
   await page.close();
 }
-/**
- * A system can ask for less motion. The page is fitted to its window by measuring it right
- * after its layout changed: a transition, however short, gives the height it had before, and
- * the page is fitted again at every frame. It then never settles, and a click misses.
- */
-async function reviewReducedMotion() {
-  const page = await open();
+/** The pages of the popup, signed in and signed out, with the messages they can carry. */
+function popupStates() {
   const signedIn = {
     profile: connected.profile,
     subscription: connected.subscription,
@@ -747,7 +742,7 @@ async function reviewReducedMotion() {
     activeLocationId: null,
   };
   const outcome = { apiSession: "confirmed", proxySessions: "confirmed" };
-  const states = {
+  return {
     connected: signedIn,
     disconnected: {
       ...signedIn,
@@ -776,6 +771,15 @@ async function reviewReducedMotion() {
     },
     "waiting for the sign-in": { ...signedOut, webLoginPending: true },
   };
+}
+/**
+ * A system can ask for less motion. The page is fitted to its window by measuring it right
+ * after its layout changed: a transition, however short, gives the height it had before, and
+ * the page is fitted again at every frame. It then never settles, and a click misses.
+ */
+async function reviewReducedMotion() {
+  const page = await open();
+  const states = popupStates();
   /** Each layout which the page takes over a few frames, once it had the time to settle. */
   const layouts = async (state, locale) => {
     await page.evaluate((patch) => window.fixture.publish(patch), {
@@ -832,6 +836,59 @@ async function reviewReducedMotion() {
     name: "When the system asks for less motion, the popup settles on the same layout as usual in nine states and three languages, and settles in seventy languages when connected or blocked",
   });
   await page.close();
+}
+/**
+ * Chromium gives a popup 600 px at most, and less once it is zoomed: 480 px at 125 %. No page
+ * scrolls in the first, nor the ones which people see every day in the second.
+ */
+async function reviewPopupHeights() {
+  const states = popupStates();
+  const daily = ["connected", "disconnected", "connected with an error", "signed out"];
+  for (const [height, shown, name] of [
+    [
+      600,
+      Object.keys(states),
+      "No page of the popup scrolls in the usual window, in nine states and seventy languages",
+    ],
+    [
+      480,
+      daily,
+      "The everyday pages of the popup (connected, disconnected, with an error, signed out) do not scroll at a zoom of 125 %, in seventy languages",
+    ],
+  ]) {
+    const page = await open((page) => page.setViewportSize({ width: 360, height }));
+    const scrolls = () => document.documentElement.scrollHeight > innerHeight;
+    // The page sees its window stop growing below it, then fits that height.
+    await page
+      .waitForFunction(() => document.documentElement.scrollHeight <= innerHeight, null, {
+        timeout: 5_000,
+      })
+      .catch(() => undefined);
+    const scrolling = [];
+    const tallest = {};
+    for (const state of shown)
+      for (const locale of SUPPORTED_LANGUAGES) {
+        await page.evaluate((patch) => window.fixture.publish(patch), {
+          ...states[state],
+          languagePreference: locale,
+          effectiveLanguage: locale,
+        });
+        await page.waitForFunction((locale) => document.documentElement.lang === locale, locale);
+        const level = await page.evaluate(
+          () =>
+            new Promise((done) =>
+              requestAnimationFrame(() =>
+                done(document.querySelector(".shell").dataset.fit ?? "0"),
+              ),
+            ),
+        );
+        if (await page.evaluate(scrolls)) scrolling.push(`${state}, ${locale}, level ${level}`);
+        if (!(level <= (tallest[state] ?? "0"))) tallest[state] = level;
+      }
+    assert.deepEqual(scrolling, [], `Pages scroll in ${String(height)} px`);
+    report.checks.push({ passed: true, name, details: { height, states: shown, levels: tallest } });
+    await page.close();
+  }
 }
 /**
  * Another extension holds the proxy of the browser. The recovery panel says what happens
@@ -3675,6 +3732,7 @@ try {
   await reviewSlowStop();
   await reviewAdBlocker();
   await reviewReducedMotion();
+  await reviewPopupHeights();
   await reviewPopupDesign();
   assert.deepEqual(report.pageErrors, []);
   report.completed = true;
