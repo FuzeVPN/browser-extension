@@ -53,7 +53,7 @@ await build({
     resolveDir: root,
     loader: "ts",
     contents: `
-    import {AppController} from './src/core/background/state-machine';
+    import {AppController,failedCommand} from './src/core/background/state-machine';
     import {PlatformProxyService} from './src/platform/chromium/proxy-controller';
     import {PlatformNetworkSafetyService,siteExclusionRules} from './src/platform/chromium/network-safety';
     import {normalizeSiteExclusion} from './src/core/shared/site-exclusions';
@@ -64,10 +64,27 @@ await build({
     const siteExclusionStorage=new ExtensionSiteExclusionStorage();
     const dependencies={api:new FakeApi(),storage,siteExclusionStorage,identity:new FakeIdentity(),proxy,alarms:new FakeAlarms(),safety,securityStorage:new FakeSecurityStorage(),now:()=>NOW,onStateChanged:()=>{}};
     let controller=new AppController(dependencies);
-    chrome.proxy.settings.onChange.addListener(details=>void controller.handleProxyControlLost(details.levelOfControl));
-    chrome.privacy.network.webRTCIPHandlingPolicy.onChange.addListener(()=>void controller.handlePrivacyChange());
+    const changes={proxy:0,webRtc:0,active:0,superseded:0,error:null};
+    async function trackChange(key, handle) {
+      changes[key]++;
+      changes.active++;
+      try {
+        await handle();
+      } catch (error) {
+        // Match runBackgroundEvent for competing notifications only, never for the retry.
+        const result=failedCommand(error);
+        if (result.superseded) changes.superseded++;
+        else changes.error ??= result.commandError ?? "unknown_error";
+      } finally {
+        changes.active--;
+      }
+    }
+    chrome.proxy.settings.onChange.addListener(details=>
+      void trackChange("proxy",()=>controller.handleProxyControlLost(details.levelOfControl)));
+    chrome.privacy.network.webRTCIPHandlingPolicy.onChange.addListener(()=>
+      void trackChange("webRtc",()=>controller.handlePrivacyChange()));
     chrome.runtime.onStartup.addListener(()=>{});
-    globalThis.audit={controller,proxy,safety,siteExclusionStorage,siteExclusionRules,normalizeSiteExclusion,emptySiteExclusionRecord};
+    globalThis.audit={controller,changes,proxy,safety,siteExclusionStorage,siteExclusionRules,normalizeSiteExclusion,emptySiteExclusionRecord};
   `,
   },
   platform: "browser",
@@ -126,6 +143,51 @@ async function awaitState(worker, predicate) {
     await new Promise((done) => setTimeout(done, 25));
   }
   throw new Error("Expected controller state unavailable");
+}
+
+// clear() in the other worker can resolve before this worker has processed either change.
+// Wait for both notifications, then issue exactly one manual retry in the same worker turn.
+async function retryAfterRelease(worker, before) {
+  let retried = false;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (!retried) {
+      const result = await worker.evaluate(async (before) => {
+        const { changes, controller } = audit;
+        if (changes.error) throw new Error(changes.error);
+        if (changes.proxy <= before.proxy || changes.webRtc <= before.webRtc) return null;
+        const [proxy, webRtc] = await Promise.all([
+          chrome.proxy.settings.get({ incognito: true }),
+          chrome.privacy.network.webRTCIPHandlingPolicy.get({ incognito: true }),
+        ]);
+        if (
+          changes.active ||
+          proxy.levelOfControl !== "controlled_by_this_extension" ||
+          webRtc.value !== "disable_non_proxied_udp"
+        )
+          return null;
+        if (changes.error) throw new Error(changes.error);
+        return controller.retryConnection();
+      }, before);
+      if (result !== null) {
+        assert.equal(result.ok, true, JSON.stringify(result));
+        retried = true;
+      }
+    }
+    if (retried) {
+      const state = await worker.evaluate(() => ({
+        protected: audit.controller.getSnapshot().protected,
+        changes: audit.changes,
+      }));
+      assert.equal(state.changes.error, null);
+      if (state.protected && !state.changes.active) return state;
+    }
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  const changes = await worker.evaluate(() => audit.changes);
+  throw new Error(
+    (retried ? "Retry did not restore protection" : "Private settings not restored") +
+      JSON.stringify(changes),
+  );
 }
 try {
   context = await chromium.launchPersistentContext(profile, options);
@@ -220,13 +282,13 @@ try {
     },
   );
 
+  const beforeRelease = await ws.app.evaluate(() => audit.changes);
   await ws.other.evaluate(async () => {
     await chrome.proxy.settings.clear({ scope: "incognito_persistent" });
     await chrome.privacy.network.webRTCIPHandlingPolicy.clear({ scope: "incognito_persistent" });
   });
-  await ws.app.evaluate(() => audit.controller.retryConnection());
-  await awaitState(ws.app, (state) => state.protected);
-  record("Connection can be retried after the private conflict is removed");
+  const restored = await retryAfterRelease(ws.app, beforeRelease);
+  record("Connection can be retried after the private conflict is removed", restored);
 
   const longPolicy = await ws.app.evaluate(async () => {
     const domain =

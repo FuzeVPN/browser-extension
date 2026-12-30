@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. The latest published version is [1.1.18](https://github.com/FuzeVPN/browser-extension/releases/tag/v1.1.18).
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. [FuzeVPN 1.1.19 packages and checksums](https://github.com/FuzeVPN/browser-extension/releases/tag/v1.1.19).
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -18,9 +18,10 @@ Chrome and Edge use the same compiled files except `manifest.json`. Their public
 
 See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
 
-## Development since 1.1.18
+## What changed in 1.1.19
 
-The background controller now delegates commands to [domain modules](docs/ARCHITECTURE.md#organisation-du-contrôleur) while keeping a single public API and one state owner per worker. [Automated checks](docs/TESTING.md#controller-and-module-boundaries) detect circular dependencies and limit function complexity across production TypeScript. These changes are still unreleased. Use the published tag to reproduce 1.1.18.
+- **Startup and popup.** FuzeVPN reads the device ID and cached account data in parallel. The popup skips work on the location and device lists while they are closed. Browser permissions are unchanged.
+- **Maintenance.** The background controller delegates commands to [domain modules](docs/ARCHITECTURE.md#organisation-du-contrôleur) while keeping one public API. [Automated checks](docs/TESTING.md#controller-and-module-boundaries) detect dependency cycles and limit function complexity. The updated Firefox validation tools no longer require npm audit exceptions.
 
 ## What changed in 1.1.18
 
