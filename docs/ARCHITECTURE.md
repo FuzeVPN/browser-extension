@@ -7,8 +7,9 @@ nécessaires aux trois constructions.
 
 ## Organisation du contrôleur
 
-Le worker et les clients importent toujours [`state-machine.ts`](../src/core/background/state-machine.ts).
-Cette façade expose les commandes et les lectures publiques. Le répertoire
+Le popup et la page de diagnostic communiquent avec le worker par messages (`runtime.sendMessage`).
+Le worker importe [`state-machine.ts`](../src/core/background/state-machine.ts).
+Cette façade expose les commandes et les lectures publiques du contrôleur. Le répertoire
 [`controller/`](../src/core/background/controller) contient les domaines qui les réalisent.
 
 | Parcours                            | Modules à lire dans l’ordre                                                                                                           |
@@ -983,11 +984,11 @@ redémarrage du worker. Elle ne contient pas les résultats des mesures.
 
 ## Interface du popup
 
-Le popup redessine tout son état à chaque réponse du worker, qu'il interroge toutes les
-quelques secondes. Ses écritures passent par `src/ui/popup/dom.ts` : un texte n'est écrit
-que s'il change, et un contenu construit n'est remplacé que si ce qu'il montre change. Une
-réponse qui ne change rien n'écrit donc rien dans la page : les lecteurs d'écran ne relisent
-pas les zones annoncées, et le navigateur ne refait pas la mise en page.
+Le popup interroge le worker toutes les quelques secondes. À chaque réponse, il réévalue
+l'affichage. Les fonctions de `src/ui/popup/dom.ts` évitent de réécrire un texte identique.
+Le popup ne construit les lignes des listes de lieux et d'appareils que lorsque la liste
+correspondante est ouverte. Certaines mises à jour, comme l'écriture de l'attribut
+`aria-busy` des boutons d'actualisation, peuvent avoir lieu même si sa valeur reste identique.
 
 Un contrôle désactivé pendant sa propre action perd le focus clavier, que le navigateur
 donne à la page. `setDisabled` le lui rend lorsqu'il est réactivé, sauf si le focus est

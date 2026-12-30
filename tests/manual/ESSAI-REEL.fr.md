@@ -25,7 +25,9 @@ devient rouge si c'est celle de la maison alors que la protection est demandée.
 - Il ne contrôle que l'adresse IPv4 vue par ce service. Il ne contrôle ni l'IPv6, ni le DNS, ni
   les autres applications.
 - **Cocher** « Protection demandée » dès que FuzeVPN affiche « Protégé dans ce navigateur ».
-- **Décocher** juste avant de cliquer sur « Déconnecter », et pendant l'étape a.
+- **Décocher** juste avant de cliquer sur « Déconnecter ». À l'étape a, garder la case cochée
+  jusqu'à ce que le témoin ait vu les deux adresses. La décocher pour le remplacement de
+  l'extension et la recocher dès le retour de la protection.
 - « Pas de réponse » est normal quand Internet est coupé ou quand FuzeVPN bloque la navigation.
 - Un trou dans le journal signale une veille ou une fenêtre cachée : rien n'a été contrôlé
   pendant ce temps.
@@ -204,6 +206,7 @@ décalent donc avec elle.
 | ----------------------- | ---- | ------------------- | -------- |
 | Chrome, étapes a à h    |      |                     |          |
 | Seconde extension VPN   |      |                     |          |
+| Niveaux du bloqueur     |      |                     |          |
 | Firefox                 |      |                     |          |
 | Mac (facultatif)        |      |                     |          |
 | Heure ±3 h (facultatif) |      |                     |          |

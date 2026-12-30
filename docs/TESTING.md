@@ -149,11 +149,11 @@ clear after an explicit retry.
 
 ### Scheduled native suites
 
-`native.yml` runs the native suites on GitHub's
-computers, on demand and every Monday: Chrome, Edge and Firefox one after another on
-Windows, then Chrome on Ubuntu and macOS. It uses no secret and nothing waits for it. The
-preflight checks the installed versions before any browser starts. The evidence is kept 14
-days.
+`native.yml` runs on GitHub Actions on demand and every Monday. The Windows job runs
+Chrome, Edge and Firefox in sequence. Two independent jobs run Chrome on Ubuntu and
+macOS. Each job checks the installed versions before running the browser suites.
+The workflow uses no repository secrets. Other workflows run independently.
+GitHub retains the evidence for 14 days.
 
 A slow computer can cut a suite after its five minutes: compare the durations in
 `summary.json` with a local run before looking for a defect. These runs replace neither
