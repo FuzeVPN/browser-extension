@@ -2,7 +2,12 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import {
+  popupDeletionFunctions,
+  popupDom,
+  popupRequestFunctions,
+  popupEventFunctions,
+} from "./popup-dom";
 import ts from "typescript";
 import { ApiClient, ApiError, NetworkError } from "../../src/core/api/client";
 import type { Device } from "../../src/core/api/types";
@@ -126,10 +131,10 @@ function compilePopupFunctions(names: string[]): string {
 }
 
 const executable = compilePopupFunctions([
-  "bindEvents",
+  ...popupEventFunctions,
   "locationFilters",
   "refreshDevices",
-  "deleteDevice",
+  ...popupDeletionFunctions,
   "deviceFailure",
   "renderDevices",
   "abandonedNotice",
@@ -137,12 +142,22 @@ const executable = compilePopupFunctions([
   "displayDeviceName",
   "isolatedText",
   "errorMessage",
-  "request",
-  "render",
-  "isBusy",
-  "connectionRequestState",
+  ...popupRequestFunctions,
   "replaceListChildren",
 ]);
+
+it("defers serialization of devices until their dialog opens", () => {
+  const { subject, elements } = setup(false);
+  const devices = subject.snapshot.devices;
+  const serialized = vi.fn(() => [...devices]);
+  Object.defineProperty(devices, "toJSON", { value: serialized });
+  subject.renderDevices(subject.snapshot);
+  expect(serialized).not.toHaveBeenCalled();
+  elements.devicesDialog!.showModal();
+  subject.renderDevices(subject.snapshot);
+  expect(serialized).toHaveBeenCalledTimes(1);
+  expect(elements.deviceList!.children).toHaveLength(devices.length);
+});
 
 const CURRENT: Device = {
   deviceId: "current-device",

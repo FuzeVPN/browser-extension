@@ -4,6 +4,8 @@ import { extensionApi, configureTrustedStorage } from "@platform/bridge";
 import type { CommandResult } from "../shared/messages";
 import type { Language } from "../shared/language";
 import {
+  isDiagnosticCode,
+  isDiagnosticOperation,
   parseDiagnosticReport,
   serializeDiagnosticReport,
   type DiagnosticReport,
@@ -15,6 +17,7 @@ import type {
   DiagnosticUiState,
   DiagnosticReportSummary,
   DiagnosticConsentContext,
+  DiagnosticWorkerRequest,
 } from "../shared/diagnostics-ui";
 import { isDiagnosticRequest } from "../shared/diagnostics-ui";
 import {
@@ -98,8 +101,8 @@ interface Draft {
 }
 interface Incident {
   owner: string;
-  code: string;
-  operation: string;
+  code: DiagnosticError["code"];
+  operation: DiagnosticError["operation"];
   count: number;
   first: number;
   reported: boolean;
@@ -279,129 +282,7 @@ export class DiagnosticService {
         );
         const stored = primary[DIAGNOSTIC_DRAFTS_KEY];
         const recovery = backup[DIAGNOSTIC_RECOVERY_KEY];
-        // Local exports may have been prepared while the store was inaccessible.
-        // Restore existing drafts first so a partial view can never evict another owner.
-        const localDrafts = this.drafts;
-        this.drafts = [];
-        this.recoveryDrafts = recovery == null ? undefined : new WeakSet<Draft>();
-        const restore = (items: unknown, recovered = false) => {
-          if (!Array.isArray(items)) return;
-          for (const value of items.slice(-MAX_DRAFTS)) {
-            try {
-              if (!value || typeof value !== "object") continue;
-              const { owner, report: raw } = value as Draft;
-              if (owner !== null && (typeof owner !== "string" || owner.length > 256)) continue;
-              const report = parseDiagnosticReport(raw);
-              const candidate = { owner, report };
-              if (
-                report.report_type === "full" &&
-                this.isFresh(report) &&
-                !alreadySent(candidate) &&
-                !this.drafts.some(
-                  (draft) => draft.owner === owner && draft.report.report_id === report.report_id,
-                ) &&
-                this.hasDraftSpace(candidate)
-              ) {
-                this.drafts.push(candidate);
-                if (recovered) this.recoveryDrafts?.add(candidate);
-              }
-            } catch {
-              /* Invalid diagnostic drafts never affect the account. */
-            }
-          }
-        };
-        if (stored && typeof stored === "object") {
-          const data = stored as { drafts?: unknown; incidents?: unknown; startup?: unknown };
-          if (data.startup && typeof data.startup === "object") {
-            const { owner, outcome } = data.startup as { owner?: unknown; outcome?: unknown };
-            if (
-              (owner === null || (typeof owner === "string" && owner.length <= 256)) &&
-              typeof outcome === "string" &&
-              outcome.length <= 256
-            )
-              this.startup = { owner, outcome };
-          }
-          restore(data.drafts);
-          const restoredAt = this.dependencies.now();
-          const restoredTick = performance.now();
-          if (Array.isArray(data.incidents))
-            for (const value of data.incidents.slice(-100)) {
-              if (!value || typeof value !== "object") continue;
-              const item = value as Incident;
-              if (
-                historyEpoch !== this.epoch ||
-                item.owner !== this.owner ||
-                typeof item.owner !== "string" ||
-                typeof item.code !== "string" ||
-                typeof item.operation !== "string" ||
-                !Number.isSafeInteger(item.count) ||
-                item.count < 1 ||
-                !Number.isFinite(item.first) ||
-                typeof item.reported !== "boolean" ||
-                item.history !== this.history.id() ||
-                !recentIncident(item.first, restoredAt)
-              )
-                continue;
-              const safe = diagnosticError(
-                item.code,
-                item.operation as DiagnosticError["operation"],
-              );
-              if (
-                safe.code !== item.code ||
-                ![
-                  "unknown",
-                  "startup",
-                  "authenticate",
-                  "register",
-                  "connect",
-                  "disconnect",
-                  "refresh",
-                  "probe",
-                  "restore",
-                  "renew",
-                  "update",
-                  "repair",
-                ].includes(item.operation)
-              )
-                continue;
-              if (
-                this.incidents.some(
-                  (incident) =>
-                    incident.owner === item.owner &&
-                    incident.code === item.code &&
-                    incident.operation === item.operation,
-                )
-              )
-                continue;
-              const restored: Incident = {
-                owner: item.owner,
-                code: safe.code,
-                operation: item.operation,
-                count: Math.min(item.count, 1_000_000),
-                first: item.first,
-                reported: item.reported,
-                history: item.history,
-              };
-              // Keep the age already accrued before this worker restored the counter.
-              this.incidentTicks.set(restored, restoredTick - (restoredAt - item.first));
-              this.incidents.push(restored);
-            }
-        }
-        restore(recovery, true);
-        for (const draft of localDrafts) {
-          if (
-            !this.isFresh(draft.report) ||
-            this.drafts.some(
-              (item) =>
-                item.owner === draft.owner && item.report.report_id === draft.report.report_id,
-            )
-          )
-            continue;
-          // A report already promised to the user stays available for export
-          // until removal or expiry, even if the restored store has no room.
-          if (!this.hasDraftSpace(draft)) this.memoryOnly.add(draft);
-          this.drafts.push(draft);
-        }
+        this.restoreSession(stored, recovery, historyEpoch, alreadySent);
         // A failed post-send cleanup may leave a full primary store and a
         // replacement in recovery. Never commit a partial merge before we
         // can identify the already delivered report occupying its slot.
@@ -433,6 +314,118 @@ export class DiagnosticService {
     this.syncAccount();
     this.changed(true);
     void this.delivery.pump().catch(() => undefined);
+  }
+
+  private restoreSession(
+    stored: unknown,
+    recovery: unknown,
+    historyEpoch: number,
+    alreadySent: (draft: Draft) => boolean,
+  ): void {
+    // Restore existing drafts first so a partial view can never evict another owner.
+    const localDrafts = this.drafts;
+    this.drafts = [];
+    this.recoveryDrafts = recovery == null ? undefined : new WeakSet<Draft>();
+    const restore = (items: unknown, recovered = false) => {
+      if (!Array.isArray(items)) return;
+      for (const value of items.slice(-MAX_DRAFTS)) {
+        const draft = this.readStoredDraft(value, alreadySent);
+        if (!draft) continue;
+        this.drafts.push(draft);
+        if (recovered) this.recoveryDrafts?.add(draft);
+      }
+    };
+    if (stored && typeof stored === "object") {
+      const data = stored as { drafts?: unknown; incidents?: unknown; startup?: unknown };
+      if (data.startup && typeof data.startup === "object") {
+        const { owner, outcome } = data.startup as { owner?: unknown; outcome?: unknown };
+        if (
+          (owner === null || (typeof owner === "string" && owner.length <= 256)) &&
+          typeof outcome === "string" &&
+          outcome.length <= 256
+        )
+          this.startup = { owner, outcome };
+      }
+      restore(data.drafts);
+      this.restoreIncidents(data.incidents, historyEpoch);
+    }
+    restore(recovery, true);
+
+    // Reports promised during an outage remain available for export, even
+    // when the restored store has no room to persist them yet.
+    for (const draft of localDrafts) {
+      if (!this.isFresh(draft.report) || this.findDraft(draft.owner, draft.report.report_id))
+        continue;
+      if (!this.hasDraftSpace(draft)) this.memoryOnly.add(draft);
+      this.drafts.push(draft);
+    }
+  }
+
+  private readStoredDraft(value: unknown, alreadySent: (draft: Draft) => boolean): Draft | null {
+    if (!value || typeof value !== "object") return null;
+    try {
+      const { owner, report: raw } = value as { owner?: unknown; report?: unknown };
+      if (owner !== null && (typeof owner !== "string" || owner.length > 256)) return null;
+      const report = parseDiagnosticReport(raw);
+      const candidate = { owner, report };
+      if (report.report_type !== "full" || !this.isFresh(report) || alreadySent(candidate))
+        return null;
+      if (this.findDraft(owner, report.report_id) || !this.hasDraftSpace(candidate)) return null;
+      return candidate;
+    } catch {
+      // A damaged draft never prevents recovery of the rest of the batch.
+      return null;
+    }
+  }
+
+  private restoreIncidents(items: unknown, historyEpoch: number): void {
+    const restoredAt = this.dependencies.now();
+    const restoredTick = performance.now();
+    if (!Array.isArray(items) || historyEpoch !== this.epoch) return;
+    for (const value of items.slice(-100)) {
+      if (!value || typeof value !== "object") continue;
+      const item = value as Partial<Incident>;
+      if (
+        item.owner !== this.owner ||
+        typeof item.owner !== "string" ||
+        !isDiagnosticCode(item.code) ||
+        !isDiagnosticOperation(item.operation) ||
+        typeof item.count !== "number" ||
+        !Number.isSafeInteger(item.count) ||
+        item.count < 1 ||
+        typeof item.first !== "number" ||
+        !Number.isFinite(item.first) ||
+        typeof item.reported !== "boolean" ||
+        item.history !== this.history.id() ||
+        !recentIncident(item.first, restoredAt)
+      )
+        continue;
+      if (
+        this.incidents.some(
+          (incident) =>
+            incident.owner === item.owner &&
+            incident.code === item.code &&
+            incident.operation === item.operation,
+        )
+      )
+        continue;
+      const restored: Incident = {
+        owner: item.owner,
+        code: item.code,
+        operation: item.operation,
+        count: Math.min(item.count, 1_000_000),
+        first: item.first,
+        reported: item.reported,
+        history: item.history,
+      };
+      // Keep the age already accrued before this worker restored the counter.
+      this.incidentTicks.set(restored, restoredTick - (restoredAt - item.first));
+      this.incidents.push(restored);
+    }
+  }
+
+  private findDraft(owner: string | null, id: string): Draft | undefined {
+    return this.drafts.find((item) => item.owner === owner && item.report.report_id === id);
   }
 
   /**
@@ -517,7 +510,7 @@ export class DiagnosticService {
       ...(account && !this.delivery.isInitialized() ? { autoReportingUnavailable: true } : {}),
       ...(!this.draftsLoaded ? { draftsUnavailable: true } : {}),
       preparing: this.preparing,
-      historyCount: this.history.snapshot().events.length,
+      historyCount: this.history.count(),
       ...(this.historyClearPending ? { historyClearPending: true } : {}),
       ...(this.dependencies.connectionHistory
         ? { connectionHistoryCount: this.dependencies.connectionHistory.count() }
@@ -528,100 +521,37 @@ export class DiagnosticService {
 
   async handle(request: unknown): Promise<DiagnosticResponse> {
     try {
-      if (!isDiagnosticRequest(request)) throw new DiagnosticDeliveryError("invalid_report");
-      const generationAtRequest = this.automaticGeneration;
-      // A withdrawal only needs the delivery store. Even a stalled session read
-      // must not postpone suspension of pending automatic uploads.
-      if (request.type !== "diagnostics_set_auto" || request.enabled) {
-        await this.initialize().catch(() => {
-          if (
-            !["diagnostics_state", "diagnostics_run", "diagnostics_report"].includes(request.type)
-          )
-            throw new DiagnosticDeliveryError("storage_unavailable");
-        });
-      }
+      const { action, generationAtRequest, loading } = this.beginRequest(request);
+      if (loading) await loading;
       this.syncAccount();
       let report: DiagnosticReport | undefined;
       let reportId: string | undefined;
-      switch (request.type) {
+      switch (action.type) {
         case "diagnostics_state":
-          if (this.dependencies.getAccount() && !this.delivery.isInitialized())
-            throw new DiagnosticDeliveryError("storage_unavailable");
+          this.requireStateAvailable();
           break;
         case "diagnostics_set_auto": {
-          const account = this.requireConsentContext(request, !request.enabled);
-          if (request.enabled && generationAtRequest !== this.automaticGeneration)
-            throw new DiagnosticDeliveryError("invalid_report");
-          // An opt-in covers only incidents counted under it: OFF/ON must not
-          // revive pending automatic work or repeated-error counts of an older one.
-          const generation = ++this.automaticGeneration;
-          if (request.enabled) {
-            // A restart restores stored counts, and the purge by OFF may have failed
-            // to persist: ON is accepted only once a purge has reached storage.
-            this.incidents = [];
-            const purge = this.persist();
-            const revision = this.draftRevision;
-            await confirmed(purge, HISTORY_CONFIRMATION_MS).catch(() => undefined);
-            if (this.persistedDraftRevision < revision)
+          const change = this.beginAutomaticChange(action, generationAtRequest);
+          if (change.purge) {
+            await confirmed(change.purge.write, HISTORY_CONFIRMATION_MS).catch(() => undefined);
+            if (this.persistedDraftRevision < change.purge.revision)
               throw new DiagnosticDeliveryError("storage_unavailable");
-          } else if (this.incidents.length) {
-            // Opting out never depends on this store; nothing is counted while OFF.
-            this.incidents = [];
-            void this.persist().catch(() => undefined);
           }
-          await this.delivery.setAuto(account.ownerId, request.enabled, () => {
-            this.requireConsentContext(request, !request.enabled);
-            // An earlier grant may still be waiting for its incident purge or
-            // permission lookup when a later withdrawal reaches the queue.
-            if (request.enabled && generation !== this.automaticGeneration)
-              throw new DiagnosticDeliveryError("invalid_report");
-          });
+          await this.delivery.setAuto(change.ownerId, action.enabled, change.assertCurrent);
           break;
         }
         case "diagnostics_run":
-          // A full store is known without a probe, even on a worker restart.
-          this.pruneDrafts();
-          if (!this.hasDraftSpace()) throw new DiagnosticDeliveryError("draft_limit");
-          if (request.workerId !== this.workerId || request.accountEpoch !== this.epoch)
-            throw new DiagnosticDeliveryError("invalid_report");
-          reportId = await this.run();
+          reportId = await this.startCollection(action);
           break;
         case "diagnostics_report":
-          report = this.findReport(request.reportId);
-          // A manual read is an opportunity to save again before the worker sleeps.
-          if (
-            this.drafts.some(
-              (item) =>
-                item.owner === this.owner &&
-                item.report.report_id === request.reportId &&
-                this.unconfirmedDrafts.has(item),
-            )
-          )
-            void this.persist().catch(() => undefined);
+          report = this.readForExport(action.reportId);
           break;
         case "diagnostics_send": {
-          const account = this.requireConsentContext(request);
-          report = this.findReport(request.reportId);
-          const draft = this.drafts.find(
-            (item) => item.owner === account.ownerId && item.report.report_id === request.reportId,
-          );
-          if (draft?.owner !== account.ownerId)
-            throw new DiagnosticDeliveryError("session_required");
-          const deletionRevision = this.deletionRevisions.get(draft);
-          await this.delivery.enqueue(report, account.ownerId, () => {
-            this.requireConsentContext(request);
-            // The request keeps a parsed copy across permission/storage waits.
-            // Only the original, still-retained draft can authorize its enqueue.
-            if (
-              !this.drafts.includes(draft) ||
-              this.deleting.has(draft) ||
-              this.deletionRevisions.get(draft) !== deletionRevision ||
-              !this.isFresh(draft.report)
-            )
-              throw new DiagnosticDeliveryError("not_found");
-          });
-          this.pendingDraftRemovals.push({ owner: account.ownerId, id: request.reportId });
-          this.drafts = this.drafts.filter((item) => item !== draft);
+          const send = this.prepareManualSend(action);
+          report = send.report;
+          await this.delivery.enqueue(report, send.ownerId, send.assertCurrent);
+          this.pendingDraftRemovals.push({ owner: send.ownerId, id: action.reportId });
+          this.drafts = this.drafts.filter((item) => item !== send.draft);
           // Delivery is already durable. A failed draft cleanup is retried by
           // housekeeping and must not turn the accepted send into a failure.
           await confirmed(this.persist()).catch(() => undefined);
@@ -629,59 +559,169 @@ export class DiagnosticService {
         }
         case "diagnostics_cancel":
           if (this.owner === null) throw new DiagnosticDeliveryError("not_found");
-          await this.delivery.cancel(request.reportId, this.owner);
+          await this.delivery.cancel(action.reportId, this.owner);
           break;
         case "diagnostics_delete": {
           const owner = this.owner;
-          const draft = this.drafts.find(
-            (item) => item.owner === owner && item.report.report_id === request.reportId,
-          );
-          // Invalidate a concurrent send immediately. Only retire the draft
-          // from memory once its deletion is acknowledged by storage.
-          if (draft && this.deleting.has(draft)) throw new DiagnosticDeliveryError("unavailable");
-          if (draft) {
-            this.deleting.add(draft);
-            // Even if session storage refuses deletion, a send started before
-            // this point must never resume on the restored draft.
-            this.deletionRevisions.set(draft, Symbol());
-          }
+          const draft = this.beginDeletion(owner, action.reportId);
           try {
-            if (owner !== null) await this.delivery.remove(request.reportId, owner, !!draft);
+            if (owner !== null) await this.delivery.remove(action.reportId, owner, !!draft);
             if (draft && this.drafts.includes(draft))
               await confirmed(this.persist(draft), HISTORY_CONFIRMATION_MS);
           } catch (error) {
             if (error instanceof DiagnosticDeliveryError) throw error;
             throw new DiagnosticDeliveryError("storage_unavailable");
           } finally {
-            if (draft) this.deleting.delete(draft);
-            this.changed(true);
+            this.endDeletion(draft);
           }
           break;
         }
         case "diagnostics_clear_history":
-          if (request.workerId !== this.workerId || request.accountEpoch !== this.epoch)
-            throw new DiagnosticDeliveryError("invalid_report");
+          this.requireCurrentView(action);
           await this.clearHistory();
           break;
       }
-      // The answer carries the state. The other pages are told when it differs from what
-      // they were last sent: a request which only reads it changes nothing for them.
-      this.changed(true);
-      return {
-        diagnosticsVersion: 1,
-        ok: true,
-        state: this.state(),
-        ...(report ? { report } : {}),
-        ...(reportId ? { reportId } : {}),
-      };
+      return this.successfulResponse(report, reportId);
     } catch (error) {
-      return {
-        diagnosticsVersion: 1,
-        ok: false,
-        state: this.state(),
-        error: error instanceof DiagnosticDeliveryError ? error.code : "unavailable",
-      };
+      return this.failedResponse(error);
     }
+  }
+
+  private beginRequest(action: unknown) {
+    if (!isDiagnosticRequest(action)) throw new DiagnosticDeliveryError("invalid_report");
+    const generationAtRequest = this.automaticGeneration;
+    // A withdrawal only needs the delivery store. Even a stalled session read
+    // must not postpone suspension of pending automatic uploads.
+    let loading: Promise<void> | undefined;
+    if (action.type !== "diagnostics_set_auto" || action.enabled) {
+      loading = this.initialize().catch(() => {
+        if (!["diagnostics_state", "diagnostics_run", "diagnostics_report"].includes(action.type))
+          throw new DiagnosticDeliveryError("storage_unavailable");
+      });
+    }
+    return { action, generationAtRequest, loading };
+  }
+
+  private requireStateAvailable(): void {
+    if (this.dependencies.getAccount() && !this.delivery.isInitialized())
+      throw new DiagnosticDeliveryError("storage_unavailable");
+  }
+
+  /** Collection and history clearing can both originate from a signed-out view. */
+  private requireCurrentView(context: DiagnosticConsentContext): void {
+    if (context.workerId !== this.workerId || context.accountEpoch !== this.epoch)
+      throw new DiagnosticDeliveryError("invalid_report");
+  }
+
+  private startCollection(context: DiagnosticConsentContext): Promise<string> {
+    // A full store is known without a probe, even on a worker restart.
+    this.pruneDrafts();
+    if (!this.hasDraftSpace()) throw new DiagnosticDeliveryError("draft_limit");
+    this.requireCurrentView(context);
+    return this.run();
+  }
+
+  private failedResponse(error: unknown): DiagnosticResponse {
+    return {
+      diagnosticsVersion: 1,
+      ok: false,
+      state: this.state(),
+      error: error instanceof DiagnosticDeliveryError ? error.code : "unavailable",
+    };
+  }
+
+  private successfulResponse(report?: DiagnosticReport, reportId?: string): DiagnosticResponse {
+    // The answer carries the state. Other pages need an update only if it changed.
+    this.changed(true);
+    return {
+      diagnosticsVersion: 1,
+      ok: true,
+      state: this.state(),
+      ...(report ? { report } : {}),
+      ...(reportId ? { reportId } : {}),
+    };
+  }
+
+  private beginAutomaticChange(
+    request: Extract<DiagnosticWorkerRequest, { type: "diagnostics_set_auto" }>,
+    generationAtRequest: number,
+  ) {
+    const account = this.requireConsentContext(request, !request.enabled);
+    if (request.enabled && generationAtRequest !== this.automaticGeneration)
+      throw new DiagnosticDeliveryError("invalid_report");
+    // OFF/ON must not revive automatic work or repeated-error counts of an older opt-in.
+    const generation = ++this.automaticGeneration;
+    const assertCurrent = () => {
+      this.requireConsentContext(request, !request.enabled);
+      // A withdrawal can arrive while a grant awaits its purge or permission lookup.
+      if (request.enabled && generation !== this.automaticGeneration)
+        throw new DiagnosticDeliveryError("invalid_report");
+    };
+    let purge: { write: Promise<void>; revision: number } | undefined;
+    if (request.enabled) {
+      // The previous OFF may have failed to persist. Require a durable purge before ON.
+      this.incidents = [];
+      const write = this.persist();
+      purge = { write, revision: this.draftRevision };
+    } else if (this.incidents.length) {
+      // Opting out never waits for session storage.
+      this.incidents = [];
+      void this.persist().catch(() => undefined);
+    }
+    return { ownerId: account.ownerId, assertCurrent, purge };
+  }
+
+  private readForExport(id: string): DiagnosticReport {
+    const report = this.findReport(id);
+    // A manual read is an opportunity to save again before the worker sleeps.
+    if (
+      this.drafts.some(
+        (item) =>
+          item.owner === this.owner &&
+          item.report.report_id === id &&
+          this.unconfirmedDrafts.has(item),
+      )
+    )
+      void this.persist().catch(() => undefined);
+    return report;
+  }
+
+  private prepareManualSend(
+    request: Extract<DiagnosticWorkerRequest, { type: "diagnostics_send" }>,
+  ) {
+    const account = this.requireConsentContext(request);
+    const report = this.findReport(request.reportId);
+    const draft = this.findDraft(account.ownerId, request.reportId);
+    if (!draft) throw new DiagnosticDeliveryError("session_required");
+    const deletionRevision = this.deletionRevisions.get(draft);
+    const assertCurrent = () => {
+      this.requireConsentContext(request);
+      // Only the original, still-retained draft can authorize enqueue after a wait.
+      if (
+        !this.drafts.includes(draft) ||
+        this.deleting.has(draft) ||
+        this.deletionRevisions.get(draft) !== deletionRevision ||
+        !this.isFresh(draft.report)
+      )
+        throw new DiagnosticDeliveryError("not_found");
+    };
+    return { ownerId: account.ownerId, draft, report, assertCurrent };
+  }
+
+  private beginDeletion(owner: string | null, id: string): Draft | undefined {
+    const draft = this.findDraft(owner, id);
+    if (!draft) return undefined;
+    if (this.deleting.has(draft)) throw new DiagnosticDeliveryError("unavailable");
+    // Invalidate a concurrent send immediately. Even a failed deletion must
+    // prevent a send started before this point from resuming on the same draft.
+    this.deleting.add(draft);
+    this.deletionRevisions.set(draft, Symbol());
+    return draft;
+  }
+
+  private endDeletion(draft: Draft | undefined): void {
+    if (draft) this.deleting.delete(draft);
+    this.changed(true);
   }
 
   private async clearHistory(): Promise<void> {
@@ -1104,7 +1144,7 @@ export class DiagnosticService {
   private async confirmDraftRemoval(owner: string, id: string): Promise<void> {
     // A concurrent delete can also reach the delivery queue while the
     // original sender is still returning from enqueue().
-    const draft = this.drafts.find((item) => item.owner === owner && item.report.report_id === id);
+    const draft = this.findDraft(owner, id);
     const pending = () =>
       this.pendingDraftRemovals.some((item) => item.owner === owner && item.id === id);
     if (!draft && !pending()) return;

@@ -25,7 +25,7 @@ import { matchesLocationSearch, normalizeLocationSearch } from "../../src/ui/pop
 import { displayedLocation, locationDisplayNames } from "../../src/ui/popup/location-state";
 import { PopupSnapshotOrder, popupSnapshot } from "../../src/ui/popup/snapshot";
 import { PROFILE, authenticatedState, createHarness } from "./helpers";
-import { popupDom } from "./popup-dom";
+import { popupDom, popupRequestFunctions, popupEventFunctions } from "./popup-dom";
 
 interface Subject {
   snapshot: AppSnapshot;
@@ -39,7 +39,12 @@ interface Subject {
   renderLocations(next: AppSnapshot): void;
   selectLocation(locationId: string): void;
   favoriteButton(id: string, label: string, selected: boolean): FakeElement;
-  locationCityGroup(countryCode: string, city: LocationCityGroup, next: AppSnapshot): FakeElement;
+  locationCityGroup(
+    countryCode: string,
+    city: LocationCityGroup,
+    next: AppSnapshot,
+    favoriteIds: ReadonlySet<string>,
+  ): FakeElement;
 }
 
 function deferred<T>() {
@@ -121,7 +126,7 @@ class FakeElement {
 const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
 const functionNames = new Set([
-  "bindEvents",
+  ...popupEventFunctions,
   "locationFilters",
   "refreshLocations",
   "selectLocation",
@@ -134,14 +139,13 @@ const functionNames = new Set([
   "locationDisclosure",
   "locationLabel",
   "renderLocations",
+  "visibleLocations",
+  "emptyLocationKey",
   "abandonedNotice",
   "errorMessage",
   "canDisconnect",
   "requestStop",
-  "request",
-  "render",
-  "isBusy",
-  "connectionRequestState",
+  ...popupRequestFunctions,
 ]);
 const declarations = ast.statements
   .filter(ts.isFunctionDeclaration)
@@ -318,6 +322,20 @@ function setup() {
         : null,
   };
 }
+
+it("defers serialization of the catalogue until its dialog opens", () => {
+  const { subject, dialog, elements } = setup();
+  const locations = [PARIS, { ...BERLIN, countryCode: "DE" }];
+  subject.snapshot.locations = locations;
+  const serialized = vi.fn(() => [...locations]);
+  Object.defineProperty(locations, "toJSON", { value: serialized });
+  subject.renderLocations(subject.snapshot);
+  expect(serialized).not.toHaveBeenCalled();
+  dialog.showModal();
+  subject.renderLocations(subject.snapshot);
+  expect(serialized).toHaveBeenCalledTimes(1);
+  expect(elements.locationList!.children).toHaveLength(2);
+});
 
 describe("the Protect button", () => {
   it("takes a double-click for one request: the second click undoes nothing", async () => {
@@ -505,7 +523,12 @@ function londonServers(rows: readonly (readonly [string, string])[]) {
   const group = groups[0]!;
   const city = group.cities[0]!;
   subject.expandedLocationCities.add(city.key);
-  const list = subject.locationCityGroup(group.countryCode, city, subject.snapshot).children[1]!;
+  const list = subject.locationCityGroup(
+    group.countryCode,
+    city,
+    subject.snapshot,
+    new Set(subject.snapshot.locationPreferences.favoriteIds),
+  ).children[1]!;
   expect(list.hidden).toBe(false);
   expect(list.children).toHaveLength(rows.length);
   const css = readFileSync(new URL("../../src/ui/popup/popup.css", import.meta.url), "utf8");
@@ -797,8 +820,12 @@ it("OK AC3 Les commandes des deux London indiquent leur pays et exposent le nomb
     nodes.length = 0;
     const buttons = groups.map(
       (group) =>
-        subject.locationCityGroup(group.countryCode, group.cities[0]!, subject.snapshot)
-          .children[0]!.children[0]!,
+        subject.locationCityGroup(
+          group.countryCode,
+          group.cities[0]!,
+          subject.snapshot,
+          new Set(subject.snapshot.locationPreferences.favoriteIds),
+        ).children[0]!.children[0]!,
     );
     expect(buttons[0]!.dataset.countryCode).not.toBe(buttons[1]!.dataset.countryCode);
     expect(buttons[0]!.children[1]!.textContent).not.toBe(buttons[1]!.children[1]!.textContent);
@@ -840,7 +867,12 @@ it("distingue les deux London pour afficher puis masquer leurs serveurs", () => 
   expect(groups).toHaveLength(2);
   const controls = (expanded: boolean) => {
     const buttons = groups.map(({ countryCode, cities }) => {
-      const section = subject.locationCityGroup(countryCode, cities[0]!, subject.snapshot);
+      const section = subject.locationCityGroup(
+        countryCode,
+        cities[0]!,
+        subject.snapshot,
+        new Set(subject.snapshot.locationPreferences.favoriteIds),
+      );
       const button = section.children[0]!.children[1]!;
       const list = section.children[1]!;
       expect(button.attrs["aria-controls"]).toBe(list.id);

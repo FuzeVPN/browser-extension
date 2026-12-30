@@ -37,6 +37,26 @@ check in the `popup-audit-fixes` browser suite. A targeted run helps diagnose a
 failure. Repeat the unfiltered run after fixing it.
 On a busy machine, run unit and native suites separately to avoid contention.
 
+## Controller and module boundaries
+
+Use the following command to check a change to the controller in isolation.
+
+```sh
+npm run validate:tests -- tests/common/controller-composition.test.ts tests/common/module-dependencies.test.ts
+```
+
+The composition tests check prototype methods, independent workers, shared
+startup promises, competing writes and short reconnect timers. The dependency
+tests follow imports across `src` for both platform aliases, including types.
+They also check the methods requested by controller domains through `Scope`
+and direct accesses on `this`. A failure prints the path back to the first
+repeated module. Runtime behavior of deferred callbacks still needs tests.
+
+`npm run lint` enforces a cyclomatic complexity limit of 20 and a limit of
+100 lines per production TypeScript function, excluding blank lines and
+comments. Both limits apply to callbacks. See the [controller map](ARCHITECTURE.md#organisation-du-contrôleur)
+for the responsibilities of each domain.
+
 ## Regression checks for 1.1.12
 
 - For DG5, reject the session cleanup after a manual send. Test drafts saved

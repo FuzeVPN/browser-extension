@@ -2,7 +2,12 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import {
+  popupDeletionFunctions,
+  popupDom,
+  popupRequestFunctions,
+  popupEventFunctions,
+} from "./popup-dom";
 import ts from "typescript";
 import { requiresAccountContext, type ExtensionRequest } from "../../src/core/shared/messages";
 import { isLanguagePreference } from "../../src/core/shared/language";
@@ -108,7 +113,7 @@ const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.u
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
 const executable = popupFunctions([
   "openDevices",
-  "bindEvents",
+  ...popupEventFunctions,
   "resetAccountSettings",
   "updateSiteExclusions",
   "sendExclusionsUpdate",
@@ -131,10 +136,12 @@ const executable = popupFunctions([
   "pollVisiblePopup",
   "readStateAgain",
   "signInOnWeb",
-  "request",
-  "render",
+  ...popupRequestFunctions,
   "renderCommunicationFailure",
   "renderCurrent",
+  "clearSignedInView",
+  "renderConnection",
+  "renderSubscription",
   "subscriptionExpiry",
   "renderWebLogin",
   "renderError",
@@ -142,6 +149,10 @@ const executable = popupFunctions([
   "exclusionTrouble",
   "renderLogoutOutcome",
   "renderSecurity",
+  "renderRecovery",
+  "recoveryStatusKey",
+  "recoveryHelp",
+  "renderProtectionSettings",
   "renderAdBlocking",
   "refreshAdBlocking",
   "changeAdBlocking",
@@ -156,8 +167,6 @@ const executable = popupFunctions([
   "statusKey",
   "statusClass",
   "isConnectionProgress",
-  "isBusy",
-  "connectionRequestState",
   "errorMessage",
 ]);
 
@@ -366,7 +375,7 @@ export function openAuditPopup() {
 const actionFunctions = popupFunctions([
   "selectLocation",
   "locationCommandFailure",
-  "deleteDevice",
+  ...popupDeletionFunctions,
   "deviceFailure",
   "displayDeviceName",
 ]);

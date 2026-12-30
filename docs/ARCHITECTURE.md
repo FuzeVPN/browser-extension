@@ -1,9 +1,104 @@
 # Architecture de la base commune
 
-La version 1.1.18 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+Le code en développement depuis la version 1.1.18 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
+
+## Organisation du contrôleur
+
+Le worker et les clients importent toujours [`state-machine.ts`](../src/core/background/state-machine.ts).
+Cette façade expose les commandes et les lectures publiques. Le répertoire
+[`controller/`](../src/core/background/controller) contient les domaines qui les réalisent.
+
+| Parcours                            | Modules à lire dans l’ordre                                                                                                           |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Initialisation et reprise           | `initialization`, `startup`, `startup-stop`, `startup-session`, `startup-recovery`                                                    |
+| Compte et catalogue                 | `sign-in`, `credentials`, `account`, `catalogue`, `account-cache`, `account-removal`                                                  |
+| Choix du lieu et connexion          | `location-selection`, `selection-commit`, `connection-entry`, `connection`, `location-change`, `retained-session`                     |
+| Appareils et création de session    | `devices`, `device-identity`, `session-creation`, `session-tracking`, `creation-tracking`, `creation-recovery`, `creation-settlement` |
+| Protection et exclusions            | `preferences`, `exclusions`, `exclusion-guard`, `guard`, `authorization`                                                              |
+| Contrôle du proxy                   | `proxy-events`, `proxy-control`, `session-refusal`                                                                                    |
+| Horloges, alarmes et renouvellement | `clock`, `alarms`, `alarm-recovery`, `renewal`, `retry`                                                                               |
+| Échec et reprise d’une opération    | `operation-recovery`, `failures`, `failure-policy`                                                                                    |
+| Arrêt et révocation                 | `stop-commands`, `stop-order`, `disconnect`, `logout`, `cleanup`, `cleanup-history`                                                   |
+| État, commandes et diagnostics      | `operations`, `mutations`, `persistence`, `snapshot`, `diagnostics`                                                                   |
+
+Chaque domaine exporte des fonctions qui reçoivent le contrôleur comme `this`.
+Le type `Scope` de `context.ts` limite les champs, les opérations et les services
+accessibles. Il disparaît à la compilation. Un domaine peut ainsi être testé avec
+ses seules dépendances, comme dans [les tests de composition](../tests/common/controller-composition.test.ts).
+Les domaines partagent les types de `contracts.ts` et les fonctions sans état
+de `support.ts`. À l’exécution, ils ne s’importent pas les uns les autres.
+
+`actions.ts` réexporte les méthodes de chaque domaine. Deux exports homonymes
+provoquent une erreur TypeScript. `state.ts` les installe une seule fois sur le
+prototype avec les mêmes attributs qu’une méthode de classe. Chaque instance
+conserve ses propres champs et sa propre file de mutations. Le module `mutations`
+gère la file. La façade assemble les types des actions et de l’instance, en
+conservant le type de retour générique des deux opérations de verrouillage.
+Un appel entre domaines passe par le même récepteur, sans promesse intermédiaire.
+
+Le [test des dépendances](../tests/common/module-dependencies.test.ts) vérifie que
+les imports de tout `src`, types inclus, restent acycliques pour chaque résolution
+de `@platform`. Il contrôle aussi les méthodes demandées par les domaines dans
+leur `Scope` et les accès directs sur `this`. Les appels récursifs pendant la
+restauration restent dans `initialization`.
+
+Une échéance de reconnexion peut déclencher une nouvelle commande. Le domaine
+`operations` enregistre l’alarme persistante et demande à `scheduleResume` un
+minuteur court si le worker est encore actif. Dans `state.ts`, le rappel relit
+l’échéance, le droit de réessayer et l’activité de cette instance avant d’appeler
+`retryConnection`. Il ne conserve aucune référence à une commande antérieure.
+
+Pour ajouter une opération interne, limiter son contexte aux collaborateurs
+nécessaires et exporter la fonction dans son domaine. Une nouvelle commande
+destinée au worker doit aussi figurer dans `PublicApi`. Les utilitaires locaux
+restent privés au module pour ne pas devenir des méthodes du contrôleur.
+
+### Où placer une décision
+
+- `location-selection` reçoit les commandes de connexion et de changement de lieu.
+  `connection-entry` vérifie si une connexion peut commencer. `connection` crée la session
+  et `location-change` orchestre le remplacement d’une session active.
+- `startup-stop.resumeStartup` traite les ordres d’arrêt qui ont survécu au worker.
+  `startup-session` prend ensuite en charge la rotation du compte et la reprise de la route.
+- `clock` calcule les échéances et programme les délais de session. `alarms` reçoit
+  les réveils et réarme une session après relecture de son état.
+- `preferences` réagit aux changements de permissions. `guard` vérifie si la suspension
+  peut être levée. L’appelant de `authorizeSession` doit déjà détenir le verrou de mutation.
+
+Les décisions synchrones restent dans des fonctions locales. Extraire une étape
+asynchrone nécessite de conserver les points d’attente, en particulier dans les
+sections sous verrou. ESLint limite la complexité cyclomatique à 20 dans tout
+le TypeScript de production, rappels compris. La limite de 100 lignes par
+fonction exclut les commentaires et les lignes vides.
+
+## Démarrage du contrôleur
+
+`initialize` partage une tentative entre les commandes en attente. `doInitialize`
+pilote les étapes suivantes. Chaque reprise dispose de son propre `StartupAttempt`,
+y compris lorsqu’un disque répond après l’échéance précédente.
+
+1. Vérifier si l’autorisation en place peut être conservée. Lire les données
+   persistantes et l’ordre d’arrêt avant d’envisager une reconnexion.
+2. Restaurer l’intention de protection, les exclusions et leur propriétaire.
+   Une lecture impossible ne vaut jamais un compte vide.
+3. Lire ensemble l’identifiant d’appareil destiné à l’affichage et le catalogue
+   en cache. Ces lectures indépendantes ont chacune leur délai. La validation
+   de l’appareil nécessaire à une connexion reste séparée.
+4. Vérifier la protection native puis reprendre les sessions et le registre
+   des révocations. Finir en priorité toute demande d’arrêt en attente.
+5. Reprendre la session, préparer une reconnexion ou libérer la protection.
+   `resumeStartup` indique si une actualisation distante doit suivre. Seule
+   `doInitialize` lance cette lecture en fin de tentative, sans attendre sa réponse.
+   Le premier rafraîchissement du popup peut ainsi partager une lecture en cours.
+
+La connexion et le changement de lieu passent par `commitCreatedSession` sous
+le même verrou. Les opérations de stockage, de contrôle du proxy et
+d’autorisation sont ordonnées. Les vérifications de validité entre les attentes
+permettent à un arrêt ou à une commande plus récente de prendre la main.
+Les révocations de l’ancien lieu partent après la sortie du verrou.
 
 ## Contexte des commandes du popup
 

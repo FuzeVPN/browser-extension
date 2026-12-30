@@ -272,15 +272,7 @@ export class AccountSessions {
       if (session.pending) {
         // The refusal may be the rotation in doubt, already applied by the server.
         if (!this.deferred(runtime)) session = await this.rotate(record);
-        // A conversion which the server certainly did not apply explains nothing, and
-        // one which it has been unable to perform for a day will not be recovered: the
-        // refusal of the sign-in token stands. Otherwise nothing can be said yet.
-        if (
-          session.pending &&
-          (session.pending.route !== "upgrade" ||
-            (runtime.doubt && !this.unconvertible(record, runtime)))
-        )
-          throw this.unavailable(runtime);
+        this.assertRecoveryPossible(session, record, runtime);
       }
       const current = session.credentials?.accessToken ?? handle;
       if (current !== rejected) {
@@ -291,8 +283,7 @@ export class AccountSessions {
         if (!session.credentials || this.recent(runtime)) return current;
         if (this.deferred(runtime)) throw this.unavailable(runtime);
         session = await this.rotate(record, "refresh");
-        if (session.pending || this.deferred(runtime)) throw this.unavailable(runtime);
-        return session.credentials?.accessToken ?? null;
+        return this.tokenAfterRefresh(session, runtime) ?? null;
       }
       // The sign-in token of a classic session: nothing can replace it.
       if (!session.credentials) {
@@ -307,9 +298,7 @@ export class AccountSessions {
       // refusal is the one which ends the session.
       if (this.deferred(runtime)) throw this.unavailable(runtime);
       session = await this.rotate(record, "refresh");
-      // A renewal which was not made says nothing about the session.
-      if (session.pending || this.deferred(runtime)) throw this.unavailable(runtime);
-      const next = session.credentials?.accessToken;
+      const next = this.tokenAfterRefresh(session, runtime);
       return next && next !== rejected ? next : null;
     });
   }
@@ -548,6 +537,28 @@ export class AccountSessions {
     );
   }
 
+  private assertRecoveryPossible(
+    session: SessionView,
+    record: SessionRecord,
+    runtime: RuntimeState,
+  ): void {
+    // A conversion which the server certainly did not apply explains nothing, and
+    // one which it has been unable to perform for a day will not be recovered: the
+    // refusal of the sign-in token stands. Otherwise nothing can be said yet.
+    if (
+      session.pending &&
+      (session.pending.route !== "upgrade" ||
+        (runtime.doubt && !this.unconvertible(record, runtime)))
+    )
+      throw this.unavailable(runtime);
+  }
+
+  private tokenAfterRefresh(session: SessionView, runtime: RuntimeState): string | undefined {
+    // A renewal which was not made says nothing about the session.
+    if (session.pending || this.deferred(runtime)) throw this.unavailable(runtime);
+    return session.credentials?.accessToken;
+  }
+
   private expiresSoon(record: SessionRecord): boolean {
     return (
       record.credentials !== null &&
@@ -673,6 +684,16 @@ export class AccountSessions {
       await this.persist().catch(() => undefined);
       return;
     }
+    this.deferPendingRotation(record, runtime, pending, error);
+    await this.persist().catch(() => undefined);
+  }
+
+  private deferPendingRotation(
+    record: SessionRecord,
+    runtime: RuntimeState,
+    pending: PendingRotation,
+    error: ApiError,
+  ): void {
     // The request is kept. A server which answers that it cannot perform the conversion
     // may be one instance among others: the answer only counts once it has lasted.
     if (pending.route === "upgrade" && (error.status === 404 || error.status === 400)) {
@@ -689,7 +710,6 @@ export class AccountSessions {
       (error.status === 503 && error.code === "session_renewal_unavailable");
     if (!untouched) runtime.doubt = true;
     this.defer(record, runtime, error.retryAfterSeconds);
-    await this.persist().catch(() => undefined);
   }
 
   private async recordRefusal(record: SessionRecord, runtime: RuntimeState): Promise<void> {
@@ -1000,9 +1020,12 @@ function decodeStored(stored: unknown): StoredSessions {
   if (!isRecord(stored) || stored.version !== 1 || !Array.isArray(stored.sessions))
     return { revision: 0, sessions: [] };
   const sessions: SessionRecord[] = [];
+  const seen = new Set<string>();
   for (const entry of stored.sessions as unknown[]) {
     const record = decodeRecord(entry);
-    if (record && !sessions.some((known) => known.handle === record.handle)) sessions.push(record);
+    if (!record || seen.has(record.handle)) continue;
+    seen.add(record.handle);
+    sessions.push(record);
   }
   return {
     revision:

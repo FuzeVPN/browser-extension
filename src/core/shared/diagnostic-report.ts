@@ -234,6 +234,10 @@ export function isDiagnosticCode(value: unknown): value is DiagnosticCode {
   return typeof value === "string" && DIAGNOSTIC_CODES.some((code) => code === value);
 }
 
+export function isDiagnosticOperation(value: unknown): value is DiagnosticError["operation"] {
+  return typeof value === "string" && OPERATIONS.some((operation) => operation === value);
+}
+
 export function isDiagnosticId(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -483,6 +487,10 @@ function validateJsonTree(value: unknown, depth = 0, ancestors = new Set<object>
     return;
   }
   if (typeof value !== "object" || ancestors.has(value)) invalid();
+  validateJsonContainer(value, depth, ancestors);
+}
+
+function validateJsonContainer(value: object, depth: number, ancestors: Set<object>): void {
   const array = Array.isArray(value);
   if (
     array

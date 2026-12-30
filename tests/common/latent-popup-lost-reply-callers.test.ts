@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import { popupDeletionFunctions, popupDom, popupRequestFunctions } from "./popup-dom";
 import ts from "typescript";
 import type { Device, Location } from "../../src/core/api/types";
 import {
@@ -52,13 +52,10 @@ function deferred<T>() {
 const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
 const functionNames = new Set([
-  "request",
-  "render",
-  "isBusy",
-  "connectionRequestState",
+  ...popupRequestFunctions,
   "selectLocation",
   "locationCommandFailure",
-  "deleteDevice",
+  ...popupDeletionFunctions,
   "deviceFailure",
   "displayDeviceName",
   "updateSiteExclusions",

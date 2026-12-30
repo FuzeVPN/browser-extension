@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import { popupDom, popupRequestFunctions, popupEventFunctions } from "./popup-dom";
 import ts from "typescript";
 import { NetworkError } from "../../src/core/api/client";
 import type { CommandResult, ExtensionRequest } from "../../src/core/shared/messages";
@@ -64,16 +64,15 @@ class FakeElement {
 const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
 const functionNames = new Set([
-  "bindEvents",
+  ...popupEventFunctions,
   "locationFilters",
   "refreshLocations",
   "refreshNetwork",
   "renderLocations",
+  "visibleLocations",
+  "emptyLocationKey",
   "errorMessage",
-  "request",
-  "render",
-  "isBusy",
-  "connectionRequestState",
+  ...popupRequestFunctions,
 ]);
 const declarations = ast.statements
   .filter(ts.isFunctionDeclaration)

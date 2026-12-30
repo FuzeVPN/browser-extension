@@ -33,12 +33,13 @@ const functionNames = new Set([
   "focusReplacements",
   "schedulePoll",
 ]);
+// Use the full functions, including rendering helpers. The fixture supplies the DOM lookup.
 const declarations = ast.statements
   .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_page_function");
-const executable = ts.transpileModule(declarations.join("\n"), {
+  .filter((node) => node.name?.text !== "element");
+if ([...functionNames].some((name) => !declarations.some((node) => node.name?.text === name)))
+  throw new Error("missing_page_function");
+const executable = ts.transpileModule(declarations.map((node) => node.getText(ast)).join("\n"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText;
 

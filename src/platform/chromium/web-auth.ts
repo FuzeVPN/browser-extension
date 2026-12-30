@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { WebAuthError } from "../../core/auth/web-auth";
+import { WebAuthError } from "../../core/auth/web-auth-error";
 import { watchAuthenticationTab } from "../../core/auth/authentication-tab";
 import type { WebAuthIdentity } from "../contracts/web-auth";
 export type { WebAuthIdentity } from "../contracts/web-auth";

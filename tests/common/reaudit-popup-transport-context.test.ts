@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import { popupDom, popupRequestFunctions } from "./popup-dom";
 import ts from "typescript";
 import type { ExtensionRequest, ExtensionResponse } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
@@ -39,9 +39,7 @@ const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.u
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
 const declarations = ast.statements
   .filter(ts.isFunctionDeclaration)
-  .filter((node) =>
-    ["request", "render", "isBusy", "connectionRequestState"].includes(node.name?.text ?? ""),
-  )
+  .filter((node) => popupRequestFunctions.includes(node.name?.text ?? ""))
   .map((node) => node.getText(ast))
   .join("\n");
 const executable = ts.transpileModule(declarations, {

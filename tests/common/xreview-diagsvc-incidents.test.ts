@@ -197,6 +197,25 @@ describe("an accepted opt-in durably drops repeated-error counts of an older one
 describe("repeated-error counters use one ten-minute window", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("restores only known codes and operations from the current owner's history", async () => {
+    const f = await fixture();
+    await countTwoRepeatedErrors(f);
+    const stored = f.incidents();
+    const valid = stored[0] as Record<string, unknown>;
+    stored.push(
+      { ...valid, operation: "private-operation" },
+      { ...valid, code: "private-code" },
+      { ...valid, code: "server_full" },
+      { ...valid, owner: "owner-b" },
+      { ...valid, operation: "renew", history: "previous" },
+      { ...valid, count: 99 },
+      { ...valid, operation: "renew", count: 2_000_000, extra: "discard" },
+    );
+    const restored = f.restart();
+    await restored.initialize();
+    expect(f.incidents()).toEqual([valid, { ...valid, operation: "renew", count: 1_000_000 }]);
+  });
+
   it("restores and extends a counter up to exactly ten minutes after its first error", async () => {
     const f = await fixture();
     expect(await f.requestAuto(true)).toMatchObject({ ok: true });

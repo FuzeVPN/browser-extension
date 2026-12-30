@@ -2,7 +2,7 @@
 
 import type { AdBlockingLevel, BillingSubscription, Device, Location, Profile } from "../api/types";
 import type { LanguageState } from "./language";
-import { EMPTY_NETWORK_OBSERVATION, type NetworkObservation } from "./network";
+import { EMPTY_NETWORK_OBSERVATION, type NetworkObservation } from "./network-observation";
 import { EMPTY_LOCATION_PREFERENCES, type LocationPreferencesState } from "./location-preferences";
 import { EMPTY_SITE_EXCLUSIONS, type SiteExclusionsState } from "./site-exclusions";
 

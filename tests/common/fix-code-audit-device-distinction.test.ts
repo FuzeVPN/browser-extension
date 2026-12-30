@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import { popupDeletionFunctions, popupDom } from "./popup-dom";
 import ts from "typescript";
 import type { Device } from "../../src/core/api/types";
 import { LANGUAGE_NAMES, localeDirectory, type Language } from "../../src/core/shared/language";
@@ -180,7 +180,7 @@ const declarations = ast.statements
       "deviceElement",
       "isolatedText",
       "isBusy",
-      "deleteDevice",
+      ...popupDeletionFunctions,
     ].includes(node.name?.text ?? ""),
   )
   .map((node) => node.getText(ast))

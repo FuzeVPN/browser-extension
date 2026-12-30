@@ -8,6 +8,8 @@ import type { SecurityStatus } from "../shared/security";
 import type { NetworkObservation } from "../shared/network";
 import type { ProxyControlLevel } from "../background/proxy-controller";
 import {
+  DIAGNOSTIC_MAX_DURATION_MS,
+  DIAGNOSTIC_MAX_EVENTS,
   isDiagnosticCode,
   normalizeDiagnosticState,
   parseDiagnosticReport,
@@ -148,16 +150,74 @@ export async function collectDiagnostic(
 ): Promise<DiagnosticReport> {
   const started = dependencies.now();
   const initial = dependencies.read();
-  const [guardResult, webRtcResult, controlResult, proxyResult] = await withReadDeadline(
-    NATIVE_BATCH_MS,
-    (wait) =>
-      Promise.allSettled([
-        wait(Promise.resolve().then(() => dependencies.inspectSafety())),
-        wait(Promise.resolve().then(() => dependencies.inspectWebRtc())),
-        wait(Promise.resolve().then(() => dependencies.getProxyControl())),
-        wait(Promise.resolve().then(() => dependencies.verifyProxy())),
-      ]),
+  const readings = await readNativeChecks(dependencies);
+  const native = summarizeNativeChecks(initial.snapshot, readings);
+  const probe = await dependencies.probe().then(
+    (value) => ({ value, failed: false }),
+    () => ({ value: null, failed: true }),
   );
+  const model = dependencies.read();
+  const current = model.snapshot;
+  const sameRoute = routeUnchanged(initial.snapshot, current);
+  // Only observations from this route can confirm protection or include probe timings.
+  const observations = sameRoute ? native : unknownChecks(native);
+  addConnectionState(observations, model, dependencies);
+  const { snapshot, details, checks } = observations;
+  checks.push(connectivityCheck(details, sameRoute ? probe : null, dependencies));
+
+  const report: DiagnosticReport = {
+    ...base,
+    state: normalizeDiagnosticState(current.status),
+    ...(current.error ? { error: diagnosticError(current.error, "probe") } : {}),
+    duration_ms: duration(dependencies.now() - started),
+    snapshot,
+    chrome: details,
+    checks,
+    events: history.events.slice(-DIAGNOSTIC_MAX_EVENTS),
+    truncated: history.dropped > 0,
+    dropped_events: Math.min(1_000_000, history.dropped),
+  };
+  return parseDiagnosticReport(report);
+}
+
+function readNativeChecks(dependencies: CollectorDependencies) {
+  return withReadDeadline(NATIVE_BATCH_MS, (wait) =>
+    Promise.allSettled([
+      wait(Promise.resolve().then(() => dependencies.inspectSafety())),
+      wait(Promise.resolve().then(() => dependencies.inspectWebRtc())),
+      wait(Promise.resolve().then(() => dependencies.getProxyControl())),
+      wait(Promise.resolve().then(() => dependencies.verifyProxy())),
+    ]),
+  );
+}
+
+interface NativeChecks {
+  checks: DiagnosticCheck[];
+  snapshot: DiagnosticSnapshot;
+  details: FirefoxDiagnosticDetails;
+  verifiedProxy: boolean | null;
+}
+
+function unknownChecks({ checks }: NativeChecks): NativeChecks {
+  return {
+    checks: checks.map(({ id }) => ({ id, result: "unknown" })),
+    snapshot: {},
+    details: { blocking_scope: "unverified" },
+    verifiedProxy: null,
+  };
+}
+
+function protectionResult(requested: boolean, active: boolean): DiagnosticCheck["result"] {
+  if (!requested) return "skipped";
+  return active ? "passed" : "failed";
+}
+
+function summarizeNativeChecks(
+  initial: AppSnapshot,
+  [guardResult, webRtcResult, controlResult, proxyResult]: Awaited<
+    ReturnType<typeof readNativeChecks>
+  >,
+): NativeChecks {
   const checks: DiagnosticCheck[] = [];
   const snapshot: DiagnosticSnapshot = {};
   const details: FirefoxDiagnosticDetails = {};
@@ -168,26 +228,20 @@ export async function collectDiagnostic(
     snapshot.traffic_blocked = guard.trafficBlocked;
     checks.push({
       id: "kill_switch",
-      result:
-        !initial.snapshot.protectionRequested ||
-        !initial.snapshot.securityPreferences.killSwitchEnabled
-          ? "skipped"
-          : guard.filterActive
-            ? "passed"
-            : "failed",
+      result: protectionResult(
+        initial.protectionRequested && initial.securityPreferences.killSwitchEnabled,
+        guard.filterActive,
+      ),
     });
   } else checks.push({ id: "kill_switch", result: "unknown" });
   if (webRtcResult.status === "fulfilled") {
     snapshot.webrtc_protected = webRtcResult.value;
     checks.push({
       id: "webrtc",
-      result:
-        !initial.snapshot.protectionRequested ||
-        !initial.snapshot.securityPreferences.webRtcProtectionEnabled
-          ? "skipped"
-          : webRtcResult.value
-            ? "passed"
-            : "failed",
+      result: protectionResult(
+        initial.protectionRequested && initial.securityPreferences.webRtcProtectionEnabled,
+        webRtcResult.value,
+      ),
     });
   } else checks.push({ id: "webrtc", result: "unknown" });
   const verifiedProxy = proxyResult.status === "fulfilled" ? proxyResult.value : null;
@@ -197,46 +251,39 @@ export async function collectDiagnostic(
   });
   if (controlResult.status === "fulfilled") {
     const level = controlResult.value;
-    details.controlled_by =
-      level === "controlled_by_this_extension"
-        ? "self"
-        : level === "controlled_by_other_extensions"
-          ? "extension"
-          : level === "not_controllable"
-            ? "policy"
-            : "unknown";
+    if (level === "controlled_by_this_extension") details.controlled_by = "self";
+    else if (level === "controlled_by_other_extensions") details.controlled_by = "extension";
+    else if (level === "not_controllable") details.controlled_by = "policy";
+    else details.controlled_by = "unknown";
   }
 
-  const probe = await dependencies.probe().then(
-    (value) => ({ value, failed: false }),
-    () => ({ value: null, failed: true }),
-  );
-  const network = probe.value;
-  const model = dependencies.read();
-  const current = model.snapshot;
-  // Do not combine fresh checks with a different route/configuration observed meanwhile.
-  const sameRoute =
-    initial.snapshot.status === current.status &&
-    initial.snapshot.protected === current.protected &&
-    initial.snapshot.trafficBlocked === current.trafficBlocked &&
-    initial.snapshot.profile?.userId === current.profile?.userId &&
-    initial.snapshot.activeLocationId === current.activeLocationId &&
-    initial.snapshot.protectionRequested === current.protectionRequested &&
-    initial.snapshot.siteExclusions.applied.revision === current.siteExclusions.applied.revision &&
-    initial.snapshot.siteExclusions.pending === current.siteExclusions.pending &&
-    initial.snapshot.siteExclusions.error === current.siteExclusions.error &&
-    initial.snapshot.securityPreferences.killSwitchEnabled ===
+  return { checks, snapshot, details, verifiedProxy };
+}
+
+function routeUnchanged(initial: AppSnapshot, current: AppSnapshot): boolean {
+  return (
+    initial.status === current.status &&
+    initial.protected === current.protected &&
+    initial.trafficBlocked === current.trafficBlocked &&
+    initial.profile?.userId === current.profile?.userId &&
+    initial.activeLocationId === current.activeLocationId &&
+    initial.protectionRequested === current.protectionRequested &&
+    initial.siteExclusions.applied.revision === current.siteExclusions.applied.revision &&
+    initial.siteExclusions.pending === current.siteExclusions.pending &&
+    initial.siteExclusions.error === current.siteExclusions.error &&
+    initial.securityPreferences.killSwitchEnabled ===
       current.securityPreferences.killSwitchEnabled &&
-    initial.snapshot.securityPreferences.webRtcProtectionEnabled ===
-      current.securityPreferences.webRtcProtectionEnabled;
-  if (!sameRoute) {
-    delete snapshot.kill_switch_verified;
-    delete snapshot.traffic_blocked;
-    delete snapshot.webrtc_protected;
-    delete details.controlled_by;
-    details.blocking_scope = "unverified";
-    for (const check of checks) check.result = "unknown";
-  }
+    initial.securityPreferences.webRtcProtectionEnabled ===
+      current.securityPreferences.webRtcProtectionEnabled
+  );
+}
+
+function addConnectionState(
+  { snapshot, details, verifiedProxy }: NativeChecks,
+  model: DiagnosticReadModel,
+  dependencies: CollectorDependencies,
+): void {
+  const current = model.snapshot;
   snapshot.kill_switch_requested =
     current.protectionRequested && current.securityPreferences.killSwitchEnabled;
   if (
@@ -254,41 +301,53 @@ export async function collectDiagnostic(
   const exclusions = current.siteExclusions;
   details.exclusions_enabled = exclusions.saved.enabled;
   details.exclusions_count = exclusions.saved.entries.length;
-  details.exclusions_state = exclusions.error
-    ? "failed"
-    : exclusions.pending
-      ? "pending"
-      : exclusions.applied.enabled
-        ? "applied"
-        : "disabled";
+  if (exclusions.error) details.exclusions_state = "failed";
+  else if (exclusions.pending) details.exclusions_state = "pending";
+  else details.exclusions_state = exclusions.applied.enabled ? "applied" : "disabled";
   details.proxy_creation_state = model.proxyCreationUncertain
     ? "uncertain"
-    : verifiedProxy === true && sameRoute
+    : verifiedProxy === true
       ? "confirmed"
       : "unknown";
-  details.proxy_revocation_state = model.proxyCleanupUncertain
-    ? "uncertain"
-    : current.logoutOutcome?.proxySessions === "confirmed"
-      ? "confirmed"
-      : current.logoutOutcome?.proxySessions === "unconfirmed"
-        ? "uncertain"
-        : current.logoutOutcome?.proxySessions === "pending"
-          ? "pending"
-          : "none";
+  const sessions = current.logoutOutcome?.proxySessions;
+  if (model.proxyCleanupUncertain || sessions === "unconfirmed")
+    details.proxy_revocation_state = "uncertain";
+  else if (sessions === "confirmed" || sessions === "pending")
+    details.proxy_revocation_state = sessions;
+  else details.proxy_revocation_state = "none";
   if (current.nextRetryAt !== null)
     details.retry_after_ms = duration(current.nextRetryAt - dependencies.now());
-  const observation = sameRoute ? network : null;
-  details.probe_result = !sameRoute
-    ? "unknown"
-    : probe.failed
-      ? "failed"
-      : observation?.status === "ready"
-        ? "passed"
-        : observation?.status === "unavailable"
-          ? "failed"
-          : observation?.status === "checking"
-            ? "unknown"
-            : "not_run";
+}
+
+interface ProbeResult {
+  value: NetworkObservation | null;
+  failed: boolean;
+}
+
+function probeOutcome(
+  probe: ProbeResult | null,
+): NonNullable<FirefoxDiagnosticDetails["probe_result"]> {
+  if (!probe) return "unknown";
+  if (probe.failed) return "failed";
+  switch (probe.value?.status) {
+    case "ready":
+      return "passed";
+    case "unavailable":
+      return "failed";
+    case "checking":
+      return "unknown";
+    default:
+      return "not_run";
+  }
+}
+
+function connectivityCheck(
+  details: FirefoxDiagnosticDetails,
+  probe: ProbeResult | null,
+  dependencies: CollectorDependencies,
+): DiagnosticCheck {
+  const observation = probe?.value;
+  details.probe_result = probeOutcome(probe);
   const probeCheck: DiagnosticCheck = {
     id: "connectivity",
     result: details.probe_result === "not_run" ? "skipped" : details.probe_result,
@@ -298,26 +357,13 @@ export async function collectDiagnostic(
   }
   if (observation?.latencyMs !== null && observation?.latencyMs !== undefined) {
     details.probe_latency_ms = duration(observation.latencyMs);
-    probeCheck.duration_ms = duration(observation.latencyMs);
+    probeCheck.duration_ms = details.probe_latency_ms;
   }
-  checks.push(probeCheck);
-  const report: DiagnosticReport = {
-    ...base,
-    state: normalizeDiagnosticState(current.status),
-    ...(current.error ? { error: diagnosticError(current.error, "probe") } : {}),
-    duration_ms: duration(dependencies.now() - started),
-    snapshot,
-    chrome: details,
-    checks,
-    events: history.events.slice(-200),
-    truncated: history.dropped > 0,
-    dropped_events: Math.min(1_000_000, history.dropped),
-  };
-  return parseDiagnosticReport(report);
+  return probeCheck;
 }
 
 function duration(value: number): number | undefined {
-  return Number.isFinite(value) && value >= 0 && value <= 604_800_000
+  return Number.isFinite(value) && value >= 0 && value <= DIAGNOSTIC_MAX_DURATION_MS
     ? Math.round(value)
     : undefined;
 }

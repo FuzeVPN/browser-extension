@@ -116,7 +116,7 @@ function setup(reply: {
     message: (key: string) => `«${key}»`,
     renderExclusionPreview: vi.fn(),
     replaceListChildren: vi.fn(),
-    render(value: ReturnType<typeof snapshot>) {
+    renderSnapshot(value: ReturnType<typeof snapshot>) {
       context.snapshot = value;
     },
     async request(message: ExtensionRequest, replied?: () => void) {

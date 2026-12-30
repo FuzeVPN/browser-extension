@@ -108,8 +108,18 @@ export class DiagnosticHistory {
     return this.persist();
   }
 
-  snapshot(): { events: DiagnosticEvent[]; dropped: number } {
+  private pruneOnRead(): void {
     if (this.prune()) void this.persist().catch(() => undefined);
+  }
+
+  /** Publishing a count does not require copying events or computing report offsets. */
+  count(): number {
+    this.pruneOnRead();
+    return this.data.items.length;
+  }
+
+  snapshot(): { events: DiagnosticEvent[]; dropped: number } {
+    this.pruneOnRead();
     const start = this.data.items[0]?.at ?? this.dependencies.now();
     return {
       events: this.data.items.map(({ at, event }) => ({

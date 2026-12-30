@@ -47,6 +47,9 @@ export class ExtensionAccountCacheStorage implements AccountCacheStorage {
   }
 
   write(userId: string, cache: AccountCache): Promise<void> {
+    // A partial catalogue would hide locations. Drop any earlier record in queue order
+    // instead of serializing a replacement that decodeAccountCache cannot read.
+    if (cache.locations.length > MAX_CACHED_LOCATIONS) return this.clear();
     return this.enqueue(async () => {
       const owner = await this.digest(userId);
       await extensionApi.storage.session.set({

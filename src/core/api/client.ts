@@ -526,29 +526,17 @@ function httpDate(value: string, now: number): number | undefined {
   const obsolete = /^(\w+), (\d{2})-(\w{3})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/.exec(value);
   const asctime = /^(\w{3}) (\w{3}) ( \d|\d{2}) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/.exec(value);
   const parts = standard ?? obsolete;
-  const weekday = parts?.[1] ?? asctime?.[1];
-  const day = Number(parts?.[2] ?? asctime?.[3]);
-  const monthName = parts?.[3] ?? asctime?.[2];
-  let year = Number(parts?.[4] ?? asctime?.[7]);
-  const hour = Number(parts?.[5] ?? asctime?.[4]);
-  const minute = Number(parts?.[6] ?? asctime?.[5]);
-  const second = Number(parts?.[7] ?? asctime?.[6]);
+  // The first two formats share their capture order. Only asctime moves the year last.
+  const field = (index: number, asctimeIndex: number) => parts?.[index] ?? asctime?.[asctimeIndex];
+  const weekday = field(1, 1);
+  const day = Number(field(2, 3));
+  const monthName = field(3, 2);
+  let year = Number(field(4, 7));
+  const hour = Number(field(5, 4));
+  const minute = Number(field(6, 5));
+  const second = Number(field(7, 6));
   if (!weekday || !monthName) return undefined;
-  const months = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
-  const month = months.indexOf(monthName);
+  const month = httpMonthIndex(monthName);
   const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   if (!weekdays.some((name) => weekday === (obsolete ? name : name.slice(0, 3)))) return undefined;
   if (obsolete) year += Math.floor(new Date(now).getUTCFullYear() / 100) * 100;
@@ -571,6 +559,24 @@ function httpDate(value: string, now: number): number | undefined {
   )
     return undefined;
   return date.getTime();
+}
+
+function httpMonthIndex(monthName: string): number {
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  return months.indexOf(monthName);
 }
 
 function combineSignals(

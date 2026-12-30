@@ -15,6 +15,9 @@ Use Node.js 24 and install from the lockfile with `npm ci`. Read
 - Keep all seventy locale catalogs complete. Verify French and RTL views for UI
   changes.
 - Preserve the public API contracts, stable extension identities and storage keys.
+- Keep production functions within 20 cyclomatic complexity points and 100 lines
+  of code, including callbacks. Check the [controller and module boundaries](docs/TESTING.md#controller-and-module-boundaries)
+  when moving code or adding dependencies.
 - Use synthetic accounts and isolated profiles for tests. Never commit tokens,
   signing keys, personal diagnostics, browser profiles or production account data.
 

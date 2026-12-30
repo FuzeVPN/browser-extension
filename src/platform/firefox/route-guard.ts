@@ -17,7 +17,7 @@ export interface GuardedRequest {
   proxyInfo?: unknown;
 }
 
-const API_ORIGIN = new URL(API_BASE_URL).origin;
+const { origin: API_ORIGIN, hostname: API_HOST } = new URL(API_BASE_URL);
 const REQUEST_FILTER: browser.webRequest.RequestFilter = {
   urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"],
 };
@@ -67,8 +67,7 @@ export class PlatformRouteGuard {
       if (state.mode === "off") return {};
       // A website must never receive the API's direct-route exception, including
       // navigation, images, fetches and redirects to the otherwise authorized API.
-      if (destination.hostname.replace(/\.$/, "") === new URL(API_BASE_URL).hostname)
-        return { cancel: true };
+      if (destination.hostname.replace(/\.$/, "") === API_HOST) return { cancel: true };
       if (isExcluded(destination.hostname, state.exclusions)) return {};
       if (state.mode === "block") return { cancel: true };
       // onBeforeRequest can precede proxy resolution. A reported wrong route is
@@ -123,13 +122,29 @@ function isOwnApiRequest(details: GuardedRequest, destination: URL, root: string
   );
 }
 
+// Requests sharing a route snapshot share its entries. Keep only the validated values
+// for the lifetime of each entry. A change to either field requires a fresh check.
+const validated = new WeakMap<SiteExclusion, Readonly<SiteExclusion>>();
+
+function checkedExclusion(entry: SiteExclusion): Readonly<SiteExclusion> {
+  const { domain, includeSubdomains } = entry;
+  const previous = validated.get(entry);
+  if (previous) {
+    if (previous.domain === domain && previous.includeSubdomains === includeSubdomains)
+      return previous;
+    validated.delete(entry);
+  }
+  // A saved site can have become a public suffix since it was chosen.
+  const normalized = normalizeSavedExclusion(domain, includeSubdomains);
+  if (normalized.domain !== domain) throw new Error("invalid_site_exclusions");
+  validated.set(entry, normalized);
+  return normalized;
+}
+
 function isExcluded(hostname: string, exclusions: SiteExclusion[]): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   return exclusions.some((entry) => {
-    // A corrupted or unvalidated read can never widen direct-route authorization. A site
-    // which became a public suffix is neither: refusing it would cancel every page.
-    const normalized = normalizeSavedExclusion(entry.domain, entry.includeSubdomains);
-    if (normalized.domain !== entry.domain) throw new Error("invalid_site_exclusions");
-    return host === entry.domain || (entry.includeSubdomains && host.endsWith(`.${entry.domain}`));
+    const { domain, includeSubdomains } = checkedExclusion(entry);
+    return host === domain || (includeSubdomains && host.endsWith(`.${domain}`));
   });
 }

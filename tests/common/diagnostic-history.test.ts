@@ -61,6 +61,25 @@ describe("bounded diagnostic history", () => {
     expect(f.history.snapshot().events).toEqual([event("cleanup")]);
   });
 
+  it("counts without building a report and persists expired events and losses exactly once", async () => {
+    const f = fixture({
+      owner: "owner-a",
+      items: [{ at: NOW, event: event() }],
+      losses: [{ at: NOW, count: 2 }],
+    });
+    await f.history.initialize("owner-a");
+    const snapshot = vi.spyOn(f.history, "snapshot");
+    f.setNow(NOW + 600_000);
+    expect(f.history.count()).toBe(1);
+    expect(f.writes).toHaveLength(1);
+    f.setNow(NOW + 600_001);
+    expect(f.history.count()).toBe(0);
+    expect(f.history.count()).toBe(0);
+    expect(snapshot).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(f.writes).toHaveLength(2));
+    expect(f.stored()).toMatchObject({ items: [], losses: [] });
+  });
+
   it("expires the dropped-event count when only a new window remains", async () => {
     const f = fixture();
     await f.history.initialize("owner-a");

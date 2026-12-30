@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import { popupDom, popupRequestFunctions } from "./popup-dom";
 import ts from "typescript";
 import type { Device } from "../../src/core/api/types";
 import type { ExtensionRequest, ExtensionResponse } from "../../src/core/shared/messages";
@@ -39,13 +39,7 @@ function deferred<T>() {
 
 const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
-  "request",
-  "render",
-  "isBusy",
-  "connectionRequestState",
-  "refreshAccount",
-]);
+const functionNames = new Set([...popupRequestFunctions, "refreshAccount"]);
 const declarations = ast.statements
   .filter(ts.isFunctionDeclaration)
   .filter((node) => functionNames.has(node.name?.text ?? ""))

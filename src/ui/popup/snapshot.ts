@@ -103,67 +103,26 @@ export class PopupSnapshotOrder {
   }
 }
 
+function assertRequiredState(value: unknown): asserts value is Record<string, unknown> {
+  if (
+    !isObject(value) ||
+    !hasConnectionState(value) ||
+    !hasAccountState(value) ||
+    !hasValidLists(value) ||
+    !hasErrorState(value) ||
+    !hasPopupPreferences(value) ||
+    !hasValidContext(value)
+  ) {
+    throw new Error("invalid_popup_snapshot");
+  }
+}
+
 /** An already running worker can reply with the previous version's schema after
  * an unpacked update. Adapt optional additions at the popup boundary, without
  * changing the account or the worker's protection state. */
 export function popupSnapshot(value: unknown): PopupSnapshot {
-  if (
-    !isObject(value) ||
-    typeof value.status !== "string" ||
-    ![
-      "logged_out",
-      "disconnected",
-      "connecting",
-      "connected",
-      "refreshing",
-      "disconnecting",
-      "blocked",
-      "error",
-    ].includes(value.status) ||
-    typeof value.protected !== "boolean" ||
-    typeof value.trafficBlocked !== "boolean" ||
-    typeof value.protectionRequested !== "boolean" ||
-    !(value.profile === null || isProfile(value.profile)) ||
-    (value.profileRetry !== undefined &&
-      (value.profile !== null ||
-        !isObject(value.profileRetry) ||
-        typeof value.profileRetry.reason !== "string" ||
-        typeof value.profileRetry.automatic !== "boolean" ||
-        typeof value.profileRetry.remainingMs !== "number" ||
-        !Number.isFinite(value.profileRetry.remainingMs) ||
-        value.profileRetry.remainingMs < 0)) ||
-    !isArrayOf(value.locations, isLocation) ||
-    !isArrayOf(value.devices, isDevice) ||
-    !isNullableString(value.currentDeviceId) ||
-    !isNullableString(value.selectedLocationId) ||
-    !isNullableString(value.activeLocationId) ||
-    !isNullableString(value.error) ||
-    !isNullableNumber(value.retryAfterSeconds) ||
-    !isNullableNumber(value.nextRetryAt) ||
-    typeof value.autoConnect !== "boolean" ||
-    typeof value.webRtcProtected !== "boolean" ||
-    !isLanguagePreference(value.languagePreference) ||
-    !isLanguagePreference(value.effectiveLanguage) ||
-    value.effectiveLanguage === "auto" ||
-    !isObject(value.securityPreferences) ||
-    typeof value.securityPreferences.killSwitchEnabled !== "boolean" ||
-    typeof value.securityPreferences.webRtcProtectionEnabled !== "boolean" ||
-    (value.accountContext !== undefined &&
-      (typeof value.accountContext !== "string" ||
-        !value.accountContext.length ||
-        value.accountContext.length > 200)) ||
-    (value.snapshotVersion !== undefined && !isSnapshotVersion(value.snapshotVersion))
-  ) {
-    throw new Error("invalid_popup_snapshot");
-  }
-  const state = value.siteExclusions;
-  const available =
-    value.siteExclusionsAvailable !== false &&
-    isObject(state) &&
-    validateSiteExclusionPolicy(state.saved) &&
-    validateSiteExclusionPolicy(state.applied) &&
-    typeof state.pending === "boolean" &&
-    typeof state.error === "boolean";
+  assertRequiredState(value);
+  const available = hasSiteExclusions(value);
   const source = value as unknown as Omit<AppSnapshot, "network" | "locationPreferences"> &
     Partial<Pick<AppSnapshot, "network" | "locationPreferences">>;
   return {
@@ -214,6 +173,92 @@ export function popupSnapshot(value: unknown): PopupSnapshot {
           ? "all"
           : "none",
   };
+}
+
+function hasConnectionState(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.status === "string" &&
+    [
+      "logged_out",
+      "disconnected",
+      "connecting",
+      "connected",
+      "refreshing",
+      "disconnecting",
+      "blocked",
+      "error",
+    ].includes(value.status) &&
+    typeof value.protected === "boolean" &&
+    typeof value.trafficBlocked === "boolean" &&
+    typeof value.protectionRequested === "boolean"
+  );
+}
+
+function hasAccountState(value: Record<string, unknown>): boolean {
+  if (value.profile !== null && !isProfile(value.profile)) return false;
+  if (value.profileRetry === undefined) return true;
+  return (
+    value.profile === null &&
+    isObject(value.profileRetry) &&
+    typeof value.profileRetry.reason === "string" &&
+    typeof value.profileRetry.automatic === "boolean" &&
+    typeof value.profileRetry.remainingMs === "number" &&
+    Number.isFinite(value.profileRetry.remainingMs) &&
+    value.profileRetry.remainingMs >= 0
+  );
+}
+
+function hasValidLists(value: Record<string, unknown>): boolean {
+  return (
+    isArrayOf(value.locations, isLocation) &&
+    isArrayOf(value.devices, isDevice) &&
+    isNullableString(value.currentDeviceId) &&
+    isNullableString(value.selectedLocationId) &&
+    isNullableString(value.activeLocationId)
+  );
+}
+
+function hasErrorState(value: Record<string, unknown>): boolean {
+  return (
+    isNullableString(value.error) &&
+    isNullableNumber(value.retryAfterSeconds) &&
+    isNullableNumber(value.nextRetryAt)
+  );
+}
+
+function hasPopupPreferences(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.autoConnect === "boolean" &&
+    typeof value.webRtcProtected === "boolean" &&
+    isLanguagePreference(value.languagePreference) &&
+    isLanguagePreference(value.effectiveLanguage) &&
+    value.effectiveLanguage !== "auto" &&
+    isObject(value.securityPreferences) &&
+    typeof value.securityPreferences.killSwitchEnabled === "boolean" &&
+    typeof value.securityPreferences.webRtcProtectionEnabled === "boolean"
+  );
+}
+
+function hasValidContext(value: Record<string, unknown>): boolean {
+  return (
+    (value.accountContext === undefined ||
+      (typeof value.accountContext === "string" &&
+        value.accountContext.length > 0 &&
+        value.accountContext.length <= 200)) &&
+    (value.snapshotVersion === undefined || isSnapshotVersion(value.snapshotVersion))
+  );
+}
+
+function hasSiteExclusions(value: Record<string, unknown>): boolean {
+  const state = value.siteExclusions;
+  return (
+    value.siteExclusionsAvailable !== false &&
+    isObject(state) &&
+    validateSiteExclusionPolicy(state.saved) &&
+    validateSiteExclusionPolicy(state.applied) &&
+    typeof state.pending === "boolean" &&
+    typeof state.error === "boolean"
+  );
 }
 
 function isProfile(value: unknown): boolean {

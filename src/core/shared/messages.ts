@@ -87,6 +87,10 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
   const candidate = value as Record<string, unknown>;
   const type = candidate.type;
   if (typeof type !== "string") return false;
+  return hasValidRequestContext(type, candidate) && hasValidCommandPayload(type, candidate);
+}
+
+function hasValidRequestContext(type: string, candidate: Record<string, unknown>): boolean {
   if (
     "accountContext" in candidate &&
     (typeof candidate.accountContext !== "string" ||
@@ -100,6 +104,10 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
     typeof candidate.expectedUserId !== "string"
   )
     return false;
+  return true;
+}
+
+function hasValidCommandPayload(type: string, candidate: Record<string, unknown>): boolean {
   if (type === "update_site_exclusions") {
     return validateSiteExclusionPolicy({
       revision: candidate.expectedRevision,
@@ -117,33 +125,12 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
       typeof candidate.webRtcProtectionEnabled === "boolean"
     );
   }
-  if (type === "web_login")
-    return (
-      typeof candidate.disconnectFirst === "boolean" &&
-      Object.keys(candidate).every((key) => key === "type" || key === "disconnectFirst")
-    );
+  if (type === "web_login") return hasValidWebLoginPayload(candidate);
   if (type === "connect" || type === "change_location" || type === "select_location") {
-    return (
-      isLocationId(candidate.locationId) &&
-      (type !== "connect" ||
-        !("automatic" in candidate) ||
-        typeof candidate.automatic === "boolean")
-    );
+    return hasValidLocationTarget(type, candidate);
   }
-  if (type === "set_ad_blocking")
-    return (
-      typeof candidate.enabled === "boolean" &&
-      Object.keys(candidate).every(
-        (key) => key === "type" || key === "enabled" || key === "accountContext",
-      )
-    );
-  if (type === "set_ad_blocking_level")
-    return (
-      isAdBlockingLevel(candidate.level) &&
-      Object.keys(candidate).every(
-        (key) => key === "type" || key === "level" || key === "accountContext",
-      )
-    );
+  if (type === "set_ad_blocking" || type === "set_ad_blocking_level")
+    return hasValidAdBlockingPayload(type, candidate);
   if (type === "delete_device") {
     return typeof candidate.deviceId === "string" && candidate.deviceId.length > 0;
   }
@@ -163,4 +150,40 @@ export function isExtensionRequest(value: unknown): value is ExtensionRequest {
     "refresh_ad_blocking",
     "reset_device_identity",
   ].includes(type);
+}
+
+function hasValidWebLoginPayload(candidate: Record<string, unknown>): boolean {
+  return (
+    typeof candidate.disconnectFirst === "boolean" &&
+    Object.keys(candidate).every((key) => key === "type" || key === "disconnectFirst")
+  );
+}
+
+function hasValidLocationTarget(
+  type: "connect" | "change_location" | "select_location",
+  candidate: Record<string, unknown>,
+): boolean {
+  return (
+    isLocationId(candidate.locationId) &&
+    (type !== "connect" || !("automatic" in candidate) || typeof candidate.automatic === "boolean")
+  );
+}
+
+function hasValidAdBlockingPayload(
+  type: "set_ad_blocking" | "set_ad_blocking_level",
+  candidate: Record<string, unknown>,
+): boolean {
+  if (type === "set_ad_blocking")
+    return (
+      typeof candidate.enabled === "boolean" &&
+      Object.keys(candidate).every(
+        (key) => key === "type" || key === "enabled" || key === "accountContext",
+      )
+    );
+  return (
+    isAdBlockingLevel(candidate.level) &&
+    Object.keys(candidate).every(
+      (key) => key === "type" || key === "level" || key === "accountContext",
+    )
+  );
 }

@@ -149,6 +149,10 @@ export function isDiagnosticRequest(value: unknown): value is DiagnosticWorkerRe
     default:
       return false;
   }
+  return hasValidReportId(candidate);
+}
+
+function hasValidReportId(candidate: Record<string, unknown>): boolean {
   return (
     typeof candidate.reportId === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(candidate.reportId) &&

@@ -156,6 +156,46 @@ describe("isolated diagnostic delivery", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it("reuses only immutable report labels across publications, never across replacements", async () => {
+    const f = fixture();
+    await f.delivery.enqueue(fullReport(1), OWNER);
+    await f.flush();
+    const reports = await import("../../src/core/shared/diagnostic-report");
+    const parse = vi.spyOn(reports, "parseDiagnosticReport");
+    try {
+      const first = f.delivery.list(OWNER)[0]!;
+      expect(first.type).toBe("full");
+      first.createdAt = "modified by a page";
+      parse.mockClear();
+      f.state.account = null;
+      expect(f.delivery.list(OWNER)).toMatchObject([
+        { createdAt: "2026-09-16T12:00:00Z", status: "session_required" },
+      ]);
+      expect(f.delivery.list("other")).toEqual([]);
+      expect(parse).not.toHaveBeenCalled();
+      expect(f.delivery.getReport(id(1), OWNER)?.report_type).toBe("full");
+      expect(parse).toHaveBeenCalledOnce();
+    } finally {
+      parse.mockRestore();
+    }
+
+    f.state.account = {
+      ownerId: OWNER,
+      token: "synthetic-token-two",
+      expiresAt: NOW + HOUR,
+      generation: 2,
+    };
+    await f.delivery.remove(id(1), OWNER, true);
+    const replacement = { ...report(1), created_at: "2026-09-16T11:59:59Z" };
+    await f.delivery.enqueue(replacement, OWNER);
+    await f.flush();
+    expect(f.delivery.list(OWNER)).toMatchObject([
+      { type: "simple", createdAt: replacement.created_at },
+    ]);
+    f.state.now += 24 * HOUR;
+    expect(f.delivery.list(OWNER)).toEqual([]);
+  });
+
   it.each(["upgradeSession", "refreshSession"] as const)(
     "checks expiry after %s immediately before transport",
     async (route) => {

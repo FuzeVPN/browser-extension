@@ -691,10 +691,12 @@ const pageFunctions = new Set([
   "exportConnectionLog",
   "downloadJson",
 ]);
+// Use the full functions, including rendering helpers. The fixture supplies the DOM lookup.
 const declarations = pageAst.statements
   .filter(ts.isFunctionDeclaration)
-  .filter((node) => pageFunctions.has(node.name?.text ?? ""));
-if (declarations.length !== pageFunctions.size) throw new Error("missing_page_function");
+  .filter((node) => node.name?.text !== "element");
+if ([...pageFunctions].some((name) => !declarations.some((node) => node.name?.text === name)))
+  throw new Error("missing_page_function");
 const handlers = pageAst.statements.filter((node) => {
   const text = node.getText(pageAst);
   return (

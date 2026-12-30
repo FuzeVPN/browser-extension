@@ -78,7 +78,7 @@ interface AccountSettings {
 interface Entry {
   ownerId: string;
   id: string;
-  body: string;
+  readonly body: string;
   queuedAt: number;
   expiresAt: number;
   status: DiagnosticDeliveryStatus;
@@ -130,6 +130,12 @@ export class DiagnosticDeliveryError extends Error {
  * Of a token the server refused, only a digest is: enough to recognize it later. */
 export class DiagnosticDelivery {
   private state: StoredDelivery = { version: 1, accounts: [], reports: [] };
+  // Only immutable display fields. Every committed change replaces entries with
+  // fresh objects, even if an identifier is later reused for another report.
+  private readonly reportLabels = new WeakMap<
+    Entry,
+    Pick<DiagnosticReportSummary, "type" | "createdAt">
+  >();
   private initialization: Promise<void> | null = null;
   private initialized = false;
   private changes: Promise<void> = Promise.resolve();
@@ -395,7 +401,12 @@ export class DiagnosticDelivery {
     return this.state.reports
       .filter((entry) => entry.ownerId === ownerId && entry.expiresAt > this.options.now())
       .map((entry) => {
-        const report = parseDiagnosticReport(entry.body);
+        let label = this.reportLabels.get(entry);
+        if (!label) {
+          const report = parseDiagnosticReport(entry.body);
+          label = { type: report.report_type, createdAt: report.created_at };
+          this.reportLabels.set(entry, label);
+        }
         const status = this.cancelled.has(entryKey(entry))
           ? "cancelled"
           : entry.status === "pending" &&
@@ -404,8 +415,7 @@ export class DiagnosticDelivery {
             : entry.status;
         return {
           id: entry.id,
-          type: report.report_type,
-          createdAt: report.created_at,
+          ...label,
           status,
           attempts: entry.attempts,
           nextAttemptAt:
@@ -748,29 +758,7 @@ export class DiagnosticDelivery {
           saved.nextAttemptAt = saved.status === "pending" ? this.retryAt(saved.attempts) : null;
           return;
         }
-        if (outcome.kind === "received") {
-          saved.status = "received";
-          saved.receipt = outcome.receipt;
-          saved.nextAttemptAt = null;
-          delete saved.error;
-        } else if (outcome.kind === "session") {
-          const account = settings(next, entry.ownerId);
-          account.sessionRequired = true;
-          rememberRejection(account, refused);
-          saved.status = "session_required";
-          saved.nextAttemptAt = null;
-          saved.error = "session_required";
-        } else if (outcome.kind === "stop" || saved.attempts >= DELAYS.length) {
-          saved.status =
-            outcome.kind === "stop" && outcome.error === "expired" ? "expired" : "failed";
-          saved.nextAttemptAt = null;
-          saved.error = outcome.kind === "stop" ? outcome.error : "delivery_failed";
-        } else {
-          saved.nextAttemptAt = Math.max(this.retryAt(saved.attempts), outcome.notBefore ?? 0);
-          saved.status = saved.nextAttemptAt >= saved.expiresAt ? "expired" : "pending";
-          saved.error = saved.status === "expired" ? "expired" : "delivery_failed";
-          if (saved.status === "expired") saved.nextAttemptAt = null;
-        }
+        this.applyOutcome(next, saved, entry, outcome, refused);
         if ((outcome.kind === "stop" || outcome.kind === "retry") && saved.error) {
           this.pendingDecision = {
             key: active.key,
@@ -784,6 +772,38 @@ export class DiagnosticDelivery {
       });
       this.pendingDecision = null;
       if (this.active === active) this.active = null;
+    }
+  }
+
+  /** Only the current, uncancelled attempt can commit its outcome. */
+  private applyOutcome(
+    next: StoredDelivery,
+    saved: Entry,
+    entry: Readonly<Pick<Entry, "ownerId">>,
+    outcome: Outcome,
+    refused: string | null,
+  ): void {
+    if (outcome.kind === "received") {
+      saved.status = "received";
+      saved.receipt = outcome.receipt;
+      saved.nextAttemptAt = null;
+      delete saved.error;
+    } else if (outcome.kind === "session") {
+      const account = settings(next, entry.ownerId);
+      account.sessionRequired = true;
+      rememberRejection(account, refused);
+      saved.status = "session_required";
+      saved.nextAttemptAt = null;
+      saved.error = "session_required";
+    } else if (outcome.kind === "stop" || saved.attempts >= DELAYS.length) {
+      saved.status = outcome.kind === "stop" && outcome.error === "expired" ? "expired" : "failed";
+      saved.nextAttemptAt = null;
+      saved.error = outcome.kind === "stop" ? outcome.error : "delivery_failed";
+    } else {
+      saved.nextAttemptAt = Math.max(this.retryAt(saved.attempts), outcome.notBefore ?? 0);
+      saved.status = saved.nextAttemptAt >= saved.expiresAt ? "expired" : "pending";
+      saved.error = saved.status === "expired" ? "expired" : "delivery_failed";
+      if (saved.status === "expired") saved.nextAttemptAt = null;
     }
   }
 
@@ -939,6 +959,50 @@ export class DiagnosticDelivery {
     if (this.unanswered) throw new DiagnosticDeliveryError("storage_unavailable");
   }
 
+  private nextAlarm(): { when: number | null; preserveEarlier: boolean } {
+    const account = this.currentAccount();
+    const now = this.options.now();
+    const afterFailure = this.storageRetryAt !== null;
+    const retryAt = this.storageRetryAt ?? now + SCHEDULE_RETRY_MS;
+    // A failed initial read leaves the contents unknown, not empty.
+    const unknown = !this.initialized;
+    let when: number | null = unknown ? retryAt : null;
+    const reportDeadline = (entry: Entry): number => {
+      const delivery = this.decisionFor(entry) ?? entry;
+      const eligible =
+        delivery.status === "pending" &&
+        entry.ownerId === account?.ownerId &&
+        this.nativeConsentGranted !== false &&
+        !this.waitingAccounts.has(entry.ownerId) &&
+        !(isAutomatic(entry) && !this.allowsAutomatic(entry.ownerId)) &&
+        !this.cancelled.has(entryKey(entry));
+      const attempt = eligible ? (delivery.nextAttemptAt ?? now) : entry.expiresAt;
+      // Back off only for work already due. Another report can still have
+      // a retry or retention deadline sooner than the next purge attempt.
+      return afterFailure
+        ? Math.min(
+            retryAt,
+            entry.expiresAt > now ? entry.expiresAt : retryAt,
+            attempt > now ? attempt : retryAt,
+          )
+        : Math.min(entry.expiresAt, attempt);
+    };
+    for (const entry of this.state.reports) {
+      const deadline = reportDeadline(entry);
+      when = when === null ? deadline : Math.min(when, deadline);
+    }
+    // After the last report was deleted, a quota can be the only reason
+    // to retain its owner. Wake once when that final quota expires.
+    for (const owner of this.state.accounts) {
+      if (hasDeliveryState(this.state, owner)) continue;
+      const last = Math.max(...owner.attempts, ...owner.automaticReports);
+      if (!Number.isFinite(last)) continue;
+      const deadline = afterFailure ? retryAt : last + HOUR;
+      when = when === null ? deadline : Math.min(when, deadline);
+    }
+    return { when, preserveEarlier: unknown };
+  }
+
   private reschedule(storageFailed = false): Promise<void> {
     // Keep an outstanding recovery deadline across unrelated cancellations
     // and late alarm confirmations until a successful pass has reconciled it.
@@ -948,48 +1012,12 @@ export class DiagnosticDelivery {
     this.scheduling = this.scheduling
       .catch(() => undefined)
       .then(async () => {
-        const account = this.currentAccount();
-        const now = this.options.now();
-        const afterFailure = this.storageRetryAt !== null;
-        const retryAt = this.storageRetryAt ?? now + SCHEDULE_RETRY_MS;
-        // A failed initial read leaves the contents unknown, not empty.
-        const unknown = !this.initialized;
-        let when: number | null = unknown ? retryAt : null;
-        for (const entry of this.state.reports) {
-          const delivery = this.decisionFor(entry) ?? entry;
-          const eligible =
-            delivery.status === "pending" &&
-            entry.ownerId === account?.ownerId &&
-            this.nativeConsentGranted !== false &&
-            !this.waitingAccounts.has(entry.ownerId) &&
-            !(isAutomatic(entry) && !this.allowsAutomatic(entry.ownerId)) &&
-            !this.cancelled.has(entryKey(entry));
-          const attempt = eligible ? (delivery.nextAttemptAt ?? now) : entry.expiresAt;
-          // Back off only for work already due. Another report can still have
-          // a retry or retention deadline sooner than the next purge attempt.
-          const deadline = afterFailure
-            ? Math.min(
-                retryAt,
-                entry.expiresAt > now ? entry.expiresAt : retryAt,
-                attempt > now ? attempt : retryAt,
-              )
-            : Math.min(entry.expiresAt, attempt);
-          when = when === null ? deadline : Math.min(when, deadline);
-        }
-        // After the last report was deleted, a quota can be the only reason
-        // to retain its owner. Wake once when that final quota expires.
-        for (const owner of this.state.accounts) {
-          if (hasDeliveryState(this.state, owner)) continue;
-          const last = Math.max(...owner.attempts, ...owner.automaticReports);
-          if (!Number.isFinite(last)) continue;
-          const deadline = afterFailure ? retryAt : last + HOUR;
-          when = when === null ? deadline : Math.min(when, deadline);
-        }
+        const target = this.nextAlarm();
+        const { when, preserveEarlier: unknown } = target;
         // A quota-only purge can wait until the next startup if alarms fail.
         // Without any reports, never keep the delivery retry loop running.
         const hasReports = unknown || this.state.reports.length > 0;
         if (!hasReports) this.clearScheduleRetry();
-        const target = { when, preserveEarlier: unknown };
         this.desiredAlarm = target;
         let timedOut = false;
         const reconcile = (confirmed: boolean): void => {
@@ -1142,85 +1170,104 @@ function decodeStored(value: unknown): StoredDelivery {
   )
     throw new Error("invalid_delivery_storage");
   const accounts: AccountSettings[] = [];
-  for (const item of value.accounts) {
-    if (
-      !object(item) ||
-      !validOwner(item.ownerId) ||
-      typeof item.automatic !== "boolean" ||
-      !(item.sessionRequired === undefined || typeof item.sessionRequired === "boolean") ||
-      !Array.isArray(item.attempts) ||
-      item.attempts.length > 10 ||
-      !item.attempts.every(timestamp) ||
-      !Array.isArray(item.automaticReports) ||
-      item.automaticReports.length > 5 ||
-      !item.automaticReports.every(timestamp) ||
-      accounts.some((other) => other.ownerId === item.ownerId)
-    )
-      throw new Error("invalid_delivery_storage");
-    const rejected = decodeRejected(item.rejected);
-    accounts.push({
-      ownerId: item.ownerId,
-      automatic: item.automatic,
-      sessionRequired: item.sessionRequired === true,
-      ...(rejected.length ? { rejected } : {}),
-      attempts: [...item.attempts].sort((a, b) => a - b),
-      automaticReports: [...item.automaticReports].sort((a, b) => a - b),
-    });
-  }
+  for (const item of value.accounts) appendStoredAccount(item, accounts);
   const reports: Entry[] = [];
-  for (const item of value.reports) {
-    if (
-      !object(item) ||
-      !validOwner(item.ownerId) ||
-      !isDiagnosticId(item.id) ||
-      typeof item.body !== "string" ||
-      !timestamp(item.queuedAt) ||
-      !timestamp(item.expiresAt) ||
-      item.expiresAt !== item.queuedAt + TTL ||
-      typeof item.status !== "string" ||
-      ![
-        "pending",
-        "sending",
-        "session_required",
-        "received",
-        "failed",
-        "cancelled",
-        "expired",
-      ].includes(item.status) ||
-      !Number.isSafeInteger(item.attempts) ||
-      (item.attempts as number) < 0 ||
-      (item.attempts as number) > DELAYS.length ||
-      !(item.nextAttemptAt === null || timestamp(item.nextAttemptAt)) ||
-      reports.some((other) => other.ownerId === item.ownerId && other.id === item.id)
-    )
-      throw new Error("invalid_delivery_storage");
-    const report = parseDiagnosticReport(item.body);
-    if (report.report_id !== item.id || serializeDiagnosticReport(report) !== item.body)
-      throw new Error("invalid_delivery_storage");
-    const receipt = item.status === "received" ? decodeReceipt(item.receipt, item.id) : undefined;
-    if (item.status === "received" && !receipt) throw new Error("invalid_delivery_storage");
-    const safeErrors: DiagnosticUiError[] = [
-      "session_required",
-      "delivery_failed",
-      "content_unavailable",
-      "expired",
-    ];
-    reports.push({
-      ownerId: item.ownerId,
-      id: item.id,
-      body: item.body,
-      queuedAt: item.queuedAt,
-      expiresAt: item.expiresAt,
-      status: item.status as DiagnosticDeliveryStatus,
-      attempts: item.attempts as number,
-      nextAttemptAt: item.nextAttemptAt,
-      ...(typeof item.error === "string" && safeErrors.includes(item.error as DiagnosticUiError)
-        ? { error: item.error as DiagnosticUiError }
-        : {}),
-      ...(receipt ? { receipt } : {}),
-    });
-  }
+  for (const item of value.reports) appendStoredReport(item, reports);
   return { version: 1, accounts, reports };
+}
+
+function appendStoredAccount(item: unknown, accounts: AccountSettings[]): void {
+  if (
+    !object(item) ||
+    !validOwner(item.ownerId) ||
+    typeof item.automatic !== "boolean" ||
+    !(item.sessionRequired === undefined || typeof item.sessionRequired === "boolean") ||
+    !Array.isArray(item.attempts) ||
+    item.attempts.length > 10 ||
+    !item.attempts.every(timestamp) ||
+    !Array.isArray(item.automaticReports) ||
+    item.automaticReports.length > 5 ||
+    !item.automaticReports.every(timestamp) ||
+    accounts.some((other) => other.ownerId === item.ownerId)
+  )
+    throw new Error("invalid_delivery_storage");
+  const rejected = decodeRejected(item.rejected);
+  accounts.push({
+    ownerId: item.ownerId,
+    automatic: item.automatic,
+    sessionRequired: item.sessionRequired === true,
+    ...(rejected.length ? { rejected } : {}),
+    attempts: [...item.attempts].sort((a, b) => a - b),
+    automaticReports: [...item.automaticReports].sort((a, b) => a - b),
+  });
+}
+
+// The body, receipt and optional error need their own checks after duplicate detection.
+type StoredReportFields = Record<string, unknown> &
+  Pick<
+    Entry,
+    "ownerId" | "id" | "body" | "queuedAt" | "expiresAt" | "status" | "attempts" | "nextAttemptAt"
+  >;
+
+function hasStoredReportFields(item: unknown): item is StoredReportFields {
+  if (
+    !object(item) ||
+    !validOwner(item.ownerId) ||
+    !isDiagnosticId(item.id) ||
+    typeof item.body !== "string" ||
+    !timestamp(item.queuedAt) ||
+    !timestamp(item.expiresAt) ||
+    item.expiresAt !== item.queuedAt + TTL ||
+    typeof item.status !== "string" ||
+    ![
+      "pending",
+      "sending",
+      "session_required",
+      "received",
+      "failed",
+      "cancelled",
+      "expired",
+    ].includes(item.status) ||
+    !Number.isSafeInteger(item.attempts) ||
+    (item.attempts as number) < 0 ||
+    (item.attempts as number) > DELAYS.length ||
+    !(item.nextAttemptAt === null || timestamp(item.nextAttemptAt))
+  )
+    return false;
+  return true;
+}
+
+function appendStoredReport(item: unknown, reports: Entry[]): void {
+  if (
+    !hasStoredReportFields(item) ||
+    reports.some((other) => other.ownerId === item.ownerId && other.id === item.id)
+  )
+    throw new Error("invalid_delivery_storage");
+  const report = parseDiagnosticReport(item.body);
+  if (report.report_id !== item.id || serializeDiagnosticReport(report) !== item.body)
+    throw new Error("invalid_delivery_storage");
+  const receipt = item.status === "received" ? decodeReceipt(item.receipt, item.id) : undefined;
+  if (item.status === "received" && !receipt) throw new Error("invalid_delivery_storage");
+  const safeErrors: DiagnosticUiError[] = [
+    "session_required",
+    "delivery_failed",
+    "content_unavailable",
+    "expired",
+  ];
+  reports.push({
+    ownerId: item.ownerId,
+    id: item.id,
+    body: item.body,
+    queuedAt: item.queuedAt,
+    expiresAt: item.expiresAt,
+    status: item.status,
+    attempts: item.attempts,
+    nextAttemptAt: item.nextAttemptAt,
+    ...(typeof item.error === "string" && safeErrors.includes(item.error as DiagnosticUiError)
+      ? { error: item.error as DiagnosticUiError }
+      : {}),
+    ...(receipt ? { receipt } : {}),
+  });
 }
 
 async function sendReport(

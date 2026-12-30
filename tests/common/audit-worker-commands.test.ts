@@ -652,6 +652,36 @@ describe("worker command responses and fallback publication", () => {
     );
   });
 
+  it("avoids copying the catalog for every synchronous check during location selection", async () => {
+    const f = await fixture();
+    const { snapshot } = await f.raw({ type: "get_snapshot" });
+    f.getSnapshot.mockClear();
+    const response = await f.raw({
+      type: "select_location",
+      locationId: LOCATION_ID,
+      accountContext: snapshot.accountContext!,
+    });
+    expect(response.ok).toBe(true);
+    // Account context, start trace, preparation, selection, end trace and response.
+    expect(f.getSnapshot.mock.calls.length).toBeLessThanOrEqual(6);
+  });
+
+  it("checks the current catalog after a location request waits for initialization", async () => {
+    const f = await fixture();
+    const { snapshot } = await f.raw({ type: "get_snapshot" });
+    const ready = deferred();
+    f.initialize.mockReturnValueOnce(ready.promise);
+    const selecting = f.raw({
+      type: "select_location",
+      locationId: LOCATION_ID,
+      accountContext: snapshot.accountContext!,
+    });
+    f.snapshot.locations = [];
+    ready.resolve();
+    await expect(selecting).resolves.toMatchObject({ ok: false, commandError: "invalid_location" });
+    expect(f.business).not.toHaveBeenCalled();
+  });
+
   it("preserves a capacity refusal through a catalog refresh response", async () => {
     const f = await fixture();
     f.snapshot.error = "server_full";

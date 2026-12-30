@@ -561,16 +561,7 @@ export class PlatformNetworkSafetyService
           if (!hasOwnedRules && !unexpectedAllow) {
             status.blockingScope = "none";
           } else if (status.filterActive) {
-            if (this.exclusionGuard !== null) {
-              status.blockingScope = this.exclusionGuard.length > 0 ? "except_excluded" : "all";
-            } else {
-              status.blockingScope =
-                baseline && !sessionAllowance
-                  ? exclusions.length > 0
-                    ? "except_excluded"
-                    : "all"
-                  : "none";
-            }
+            status.blockingScope = this.verifiedScope(baseline, sessionAllowance, exclusions);
           }
           status.trafficBlocked =
             status.blockingScope === "all" || status.blockingScope === "except_excluded";
@@ -594,6 +585,17 @@ export class PlatformNetworkSafetyService
       })(),
     ]);
     return status;
+  }
+
+  private verifiedScope(
+    baseline: browser.declarativeNetRequest.Rule | undefined,
+    sessionAllowance: browser.declarativeNetRequest.Rule | undefined,
+    exclusions: browser.declarativeNetRequest.Rule[],
+  ): NonNullable<SecurityStatus["blockingScope"]> {
+    if (this.exclusionGuard !== null)
+      return this.exclusionGuard.length > 0 ? "except_excluded" : "all";
+    if (baseline && !sessionAllowance) return exclusions.length > 0 ? "except_excluded" : "all";
+    return "none";
   }
 
   /** Firefox speculative DNS and connections do not all reach webRequest. */

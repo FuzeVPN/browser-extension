@@ -1,6 +1,11 @@
-# Building and validating FuzeVPN 1.1.18
+# Building and validating FuzeVPN
 
 These instructions are the English reconstruction guide for the source archive. Run every command from the extracted repository root.
+
+To reproduce the published 1.1.18 packages, use the source archive from that
+release or check out `v1.1.18`. Development builds can have the same manifest
+version while their inputs differ. Assign a new version before publishing
+changed inputs.
 
 ## Dependencies
 
