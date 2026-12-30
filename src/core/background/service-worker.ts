@@ -79,8 +79,8 @@ function accountContext(snapshot: AppSnapshot): string {
   return `${snapshotWorkerId}:${String(viewGeneration)}`;
 }
 
-function isCurrentView(message: ExtensionRequest): boolean {
-  return message.accountContext === accountContext(controller.getSnapshot());
+function isCurrentView(message: ExtensionRequest, snapshot = controller.getSnapshot()): boolean {
+  return message.accountContext === accountContext(snapshot);
 }
 
 /**
@@ -495,23 +495,15 @@ function carryOut(
   const finishTrace = beginConnectionCommand(message, recordConnection);
   const diagnosticStarted = Date.now();
   const recordDiagnostic = diagnostics.capture(message.type);
+  const respond = (result: CommandResult) => {
+    finishTrace?.(result);
+    if (message.type !== "get_snapshot" && message.type !== "set_language_preference")
+      recordDiagnostic(result, Date.now() - diagnosticStarted);
+    sendResponse({ ...result, snapshot: localizedSnapshot() });
+  };
   void handleMessage(message, recordConnection)
-    .then((result) => {
-      finishTrace?.(result);
-      if (message.type !== "get_snapshot" && message.type !== "set_language_preference")
-        recordDiagnostic(result, Date.now() - diagnosticStarted);
-      sendResponse({ ...result, snapshot: localizedSnapshot() } satisfies ExtensionResponse);
-    })
-    .catch((error: unknown) => {
-      const result = messageFailure(error);
-      finishTrace?.(result);
-      if (message.type !== "get_snapshot" && message.type !== "set_language_preference")
-        recordDiagnostic(result, Date.now() - diagnosticStarted);
-      sendResponse({
-        ...result,
-        snapshot: localizedSnapshot(),
-      } satisfies ExtensionResponse);
-    });
+    .then(respond)
+    .catch((error: unknown) => respond(messageFailure(error)));
 }
 
 extensionApi.alarms.onAlarm.addListener((alarm) => {
@@ -713,49 +705,85 @@ function runBackgroundEvent(event: string, operation: () => Promise<unknown>): v
     });
 }
 
-async function handleMessage(
+type RecordConnection = (event: ConnectionTrace) => void;
+type LocationRequest = Extract<
+  ExtensionRequest,
+  { type: "select_automatic_location" | "select_location" | "change_location" | "connect" }
+>;
+type PopupRequest = Extract<
+  ExtensionRequest,
+  {
+    type:
+      | "get_snapshot"
+      | "refresh_network"
+      | "set_language_preference"
+      | "cancel_web_login"
+      | "set_location_favorite";
+  }
+>;
+type ControllerRequest = Exclude<
+  ExtensionRequest,
+  LocationRequest | PopupRequest | { type: "web_login" }
+>;
+
+function handleMessage(
   message: ExtensionRequest,
-  recordConnection: (event: ConnectionTrace) => void,
+  recordConnection: RecordConnection,
 ): Promise<CommandResult> {
-  if (
-    message.type === "web_login" &&
-    (cancelLoginPreparation || controller.getSnapshot().webLoginPending)
-  )
-    return { ok: false, commandError: "web_login_busy" };
-  const changesConnection = [
-    "web_login",
-    "logout",
-    "connect",
-    "disconnect",
-    "change_location",
-    "select_location",
-    "select_automatic_location",
-    "retry_connection",
-    "reset_device_identity",
-    "delete_device",
-    "update_security_preferences",
-    "update_site_exclusions",
-    "retry_site_exclusions",
-  ].includes(message.type);
-  const intent = changesConnection ? ++locationIntent : locationIntent;
   switch (message.type) {
-    case "update_site_exclusions":
-      await controller.updateSiteExclusions(
-        message.expectedRevision,
-        message.enabled,
-        message.entries,
-        message.expectedUserId,
-      );
-      break;
-    case "retry_site_exclusions":
-      await controller.retrySiteExclusions(message.expectedUserId);
-      break;
+    case "web_login":
+      return startWebLogin(message.disconnectFirst);
+    case "select_automatic_location":
+    case "select_location":
+    case "connect":
+    case "change_location":
+      return handleLocationAction(message, ++locationIntent, recordConnection);
+    case "get_snapshot":
+    case "refresh_network":
+    case "set_language_preference":
+    case "cancel_web_login":
+    case "set_location_favorite":
+      return handlePopupRequest(message, recordConnection);
+    default:
+      return handleControllerRequest(message, recordConnection);
+  }
+}
+
+async function startWebLogin(disconnectFirst: boolean): Promise<CommandResult> {
+  // A refused second login must leave the first one's intent intact.
+  if (cancelLoginPreparation || controller.getSnapshot().webLoginPending)
+    return { ok: false, commandError: "web_login_busy" };
+  const intent = ++locationIntent;
+  const preparation = { cancelled: false };
+  const cancellation = new Promise<void>((resolve) => {
+    cancelLoginPreparation = () => {
+      preparation.cancelled = true;
+      resolve();
+    };
+  });
+  try {
+    await Promise.race([initializeLanguageForPublication(), cancellation]);
+  } finally {
+    cancelLoginPreparation = null;
+  }
+  // Hand over synchronously. A late language read must never release protection
+  // or open a window after a cancellation has been accepted.
+  if (preparation.cancelled) return { ok: false, commandError: "web_login_cancelled" };
+  assertLocationIntent(intent);
+  return controller.webLogin(disconnectFirst, language.getState().effectiveLanguage);
+}
+
+async function handlePopupRequest(
+  message: PopupRequest,
+  recordConnection: RecordConnection,
+): Promise<CommandResult> {
+  switch (message.type) {
     case "get_snapshot":
       loadVpnAddresses();
       await restoreForPopup({ retryProfile: true });
       network.remind();
       renewAccountSession();
-      break;
+      return { ok: true };
     case "refresh_network":
       loadVpnAddresses();
       // The first popup read may have failed. Recover on its normal polling cycle
@@ -766,11 +794,11 @@ async function handleMessage(
       network.remind();
       // Publish the IP later without holding the command response open.
       void network.refresh().catch(() => undefined);
-      break;
+      return { ok: true };
     case "set_language_preference":
       await language.setPreference(message.preference);
       publishSnapshot(controller.getSnapshot());
-      break;
+      return { ok: true };
     case "cancel_web_login":
       if (cancelLoginPreparation) {
         cancelLoginPreparation();
@@ -779,97 +807,48 @@ async function handleMessage(
       // An older popup can still show Cancel while the returned code is being exchanged.
       if (controller.getSnapshot().webLoginFinalizing) return { ok: false, superseded: true };
       return controller.cancelWebLogin();
-    case "web_login": {
-      const preparation = { cancelled: false };
-      const cancellation = new Promise<void>((resolve) => {
-        cancelLoginPreparation = () => {
-          preparation.cancelled = true;
-          resolve();
-        };
-      });
-      try {
-        await Promise.race([initializeLanguageForPublication(), cancellation]);
-      } finally {
-        cancelLoginPreparation = null;
-      }
-      // Hand over synchronously. A late language read must never release protection
-      // or open a window after a cancellation has been accepted.
-      if (preparation.cancelled) return { ok: false, commandError: "web_login_cancelled" };
-      assertLocationIntent(intent);
-      return controller.webLogin(message.disconnectFirst, language.getState().effectiveLanguage);
-    }
-    case "set_location_favorite":
+    case "set_location_favorite": {
       await controller.initialize(recordConnection);
-      if (!isCurrentView(message)) return { ok: false, superseded: true };
-      if (!controller.getSnapshot().profile) throw new Error("unauthorized");
-      requirePreferences();
-      if (message.favorite) assertAvailableLocation(message.locationId, recordConnection);
+      const snapshot = controller.getSnapshot();
+      if (!isCurrentView(message, snapshot)) return { ok: false, superseded: true };
+      requirePreferences(snapshot);
+      if (message.favorite) assertAvailableLocation(snapshot, message.locationId, recordConnection);
       await locations.setFavorite(message.locationId, message.favorite, () =>
         isCurrentView(message),
       );
-      break;
-    case "select_automatic_location": {
-      await prepareLocationAction(intent, recordConnection);
-      if (!isCurrentView(message)) return { ok: false, superseded: true };
-      const snapshot = controller.getSnapshot();
-      if (snapshot.protected)
-        return locations.withStagedMode(
-          true,
-          () => intent === locationIntent && isCurrentView(message),
-          // Not a mere connection: the mode is saved even if the session ends meanwhile.
-          // The refreshed catalogue decides of the location, not the one given here.
-          () =>
-            controller.changeLocation(
-              snapshot.activeLocationId ?? snapshot.selectedLocationId ?? "",
-              recordConnection,
-              true,
-            ),
-        );
-      const recommended = locations.getState(snapshot.locations).recommendedLocationId;
-      if (!recommended) {
-        recordConnection({
-          event: "failure",
-          source: "local",
-          reason: "automatic_empty",
-          error: "invalid_location",
-          count: snapshot.locations.length,
-          requestedPresent: false,
-        });
-        throw new Error("invalid_location");
-      }
-      return controller.selectLocation(recommended, recordConnection, true);
+      return { ok: true };
     }
-    case "select_location":
-      await prepareLocationAction(intent, recordConnection);
-      if (!isCurrentView(message)) return { ok: false, superseded: true };
-      assertAvailableLocation(message.locationId, recordConnection);
-      return controller.selectLocation(message.locationId, recordConnection, false);
-    case "connect": {
-      const expectedMode =
-        message.automatic ?? locations.getState(controller.getSnapshot().locations).automatic;
-      await prepareLocationAction(intent, recordConnection);
-      if (!isCurrentView(message)) return { ok: false, superseded: true };
-      const state = locations.getState(controller.getSnapshot().locations);
-      // Older popups supplied only the displayed ID. If it no longer agrees with
-      // Auto, refresh their view instead of substituting an unseen recommendation.
-      if (
-        state.automatic !== expectedMode ||
-        (message.automatic === undefined &&
-          state.automatic &&
-          message.locationId !== state.recommendedLocationId)
-      )
-        return { ok: false, superseded: true };
-      return controller.connect(state.automatic ? null : message.locationId, recordConnection);
-    }
-    case "change_location":
-      await prepareLocationAction(intent, recordConnection);
-      if (!isCurrentView(message)) return { ok: false, superseded: true };
-      assertAvailableLocation(message.locationId, recordConnection);
-      return locations.withStagedMode(
-        false,
-        () => intent === locationIntent && isCurrentView(message),
-        () => controller.changeLocation(message.locationId, recordConnection),
+  }
+}
+
+const SUPERSEDES_LOCATION: ReadonlySet<ControllerRequest["type"]> = new Set([
+  "logout",
+  "disconnect",
+  "retry_connection",
+  "reset_device_identity",
+  "delete_device",
+  "update_security_preferences",
+  "update_site_exclusions",
+  "retry_site_exclusions",
+]);
+
+async function handleControllerRequest(
+  message: ControllerRequest,
+  recordConnection: RecordConnection,
+): Promise<CommandResult> {
+  if (SUPERSEDES_LOCATION.has(message.type)) locationIntent++;
+  switch (message.type) {
+    case "update_site_exclusions":
+      await controller.updateSiteExclusions(
+        message.expectedRevision,
+        message.enabled,
+        message.entries,
+        message.expectedUserId,
       );
+      return { ok: true };
+    case "retry_site_exclusions":
+      await controller.retrySiteExclusions(message.expectedUserId);
+      return { ok: true };
     case "disconnect":
       return controller.disconnect();
     case "retry_connection":
@@ -901,7 +880,79 @@ async function handleMessage(
     case "reset_device_identity":
       return controller.resetDeviceIdentity();
   }
-  return { ok: true };
+}
+
+async function handleLocationAction(
+  message: LocationRequest,
+  intent: number,
+  recordConnection: RecordConnection,
+): Promise<CommandResult> {
+  const expectedMode =
+    message.type === "connect"
+      ? (message.automatic ?? locations.getState(controller.getSnapshot().locations).automatic)
+      : undefined;
+  await prepareLocationAction(intent, recordConnection);
+  // One fresh copy after preparation. Pending writes still recheck the account at commit time.
+  const snapshot = controller.getSnapshot();
+  if (!isCurrentView(message, snapshot)) return { ok: false, superseded: true };
+  if (message.type === "connect") {
+    const state = locations.getState(snapshot.locations);
+    // Older popups supplied only the displayed ID. If it no longer agrees with
+    // Auto, refresh their view instead of substituting an unseen recommendation.
+    if (
+      state.automatic !== expectedMode ||
+      (message.automatic === undefined &&
+        state.automatic &&
+        message.locationId !== state.recommendedLocationId)
+    )
+      return { ok: false, superseded: true };
+    return controller.connect(state.automatic ? null : message.locationId, recordConnection);
+  }
+  if (message.type === "select_automatic_location")
+    return selectAutomaticLocation(message, snapshot, intent, recordConnection);
+
+  assertAvailableLocation(snapshot, message.locationId, recordConnection);
+  if (message.type === "select_location")
+    return controller.selectLocation(message.locationId, recordConnection, false);
+  return locations.withStagedMode(
+    false,
+    () => intent === locationIntent && isCurrentView(message),
+    () => controller.changeLocation(message.locationId, recordConnection),
+  );
+}
+
+function selectAutomaticLocation(
+  message: Extract<LocationRequest, { type: "select_automatic_location" }>,
+  snapshot: AppSnapshot,
+  intent: number,
+  recordConnection: RecordConnection,
+): Promise<CommandResult> {
+  if (snapshot.protected)
+    return locations.withStagedMode(
+      true,
+      () => intent === locationIntent && isCurrentView(message),
+      // Not a mere connection: the mode is saved even if the session ends meanwhile.
+      // The refreshed catalogue decides of the location, not the one given here.
+      () =>
+        controller.changeLocation(
+          snapshot.activeLocationId ?? snapshot.selectedLocationId ?? "",
+          recordConnection,
+          true,
+        ),
+    );
+  const recommended = locations.getState(snapshot.locations).recommendedLocationId;
+  if (!recommended) {
+    recordConnection({
+      event: "failure",
+      source: "local",
+      reason: "automatic_empty",
+      error: "invalid_location",
+      count: snapshot.locations.length,
+      requestedPresent: false,
+    });
+    throw new Error("invalid_location");
+  }
+  return controller.selectLocation(recommended, recordConnection, true);
 }
 
 function messageFailure(error: unknown): CommandResult {
@@ -941,21 +992,22 @@ async function initializeLanguageForPublication(): Promise<void> {
 
 async function prepareLocationAction(
   intent: number,
-  recordConnection: (event: ConnectionTrace) => void,
+  recordConnection: RecordConnection,
 ): Promise<void> {
   // A restoration retried here belongs to the command, like the one it would retry itself.
   await Promise.all([controller.initialize(recordConnection), locations.initialize()]);
   // A restoration leaves the connection it found due to be made after it, and that
   // connection reads the catalogue. An action on a location needs the catalogue: while
   // none is known, it waits for the one being read.
-  if (controller.getSnapshot().locations.length === 0) await controller.startupConnectionSettled();
+  const snapshot = controller.getSnapshot();
+  const waitingForCatalog = snapshot.locations.length === 0;
+  if (waitingForCatalog) await controller.startupConnectionSettled();
   assertLocationIntent(intent);
-  if (!controller.getSnapshot().profile) throw new Error("unauthorized");
-  requirePreferences();
+  requirePreferences(waitingForCatalog ? controller.getSnapshot() : snapshot);
 }
 
-function requirePreferences(): void {
-  const userId = controller.getSnapshot().profile?.userId;
+function requirePreferences(snapshot: AppSnapshot): void {
+  const userId = snapshot.profile?.userId;
   if (!userId) throw new Error("unauthorized");
   if (!preferenceOwner.isSettled(userId)) throw new Error("storage_unavailable");
 }
@@ -965,10 +1017,10 @@ function assertLocationIntent(intent: number): void {
 }
 
 function assertAvailableLocation(
+  snapshot: AppSnapshot,
   id: string,
-  recordConnection: (event: ConnectionTrace) => void,
+  recordConnection: RecordConnection,
 ): void {
-  const snapshot = controller.getSnapshot();
   if (!snapshot.profile || !snapshot.locations.some((location) => location.id === id)) {
     recordConnection({
       event: "failure",
@@ -998,7 +1050,7 @@ function commandOutcome(result: CommandResult): NonNullable<ConnectionTrace["out
 
 function beginConnectionCommand(
   message: ExtensionRequest,
-  recordConnection: (event: ConnectionTrace) => void,
+  recordConnection: RecordConnection,
 ): ((result: CommandResult) => void) | undefined {
   const action = message.type;
   if (

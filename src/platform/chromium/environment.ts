@@ -52,19 +52,7 @@ export async function detectBrowserEnvironment(
     chromium: /(?:^|\s)Chromium\/([^\s()]+)/.exec(agent),
     chrome: /(?:^|\s)Chrome\/([^\s()]+)/.exec(agent),
   };
-  // Product brands win over the Chromium engine and compatibility UA tokens.
-  const browserName: BrowserName =
-    braveResult === true || has("brave") || products.brave
-      ? "brave"
-      : has("edge") || products.edge
-        ? "edge"
-        : has("opera") || products.opera
-          ? "opera"
-          : has("chrome")
-            ? "chrome"
-            : has("chromium") || products.chromium
-              ? "chromium"
-              : "unknown";
+  const browserName = advertisedBrowser(braveResult, has, products);
   if (browserName === "unknown") return { browserName };
 
   // Brave's client hints advertise a Chromium version, not the Brave product version.
@@ -75,6 +63,20 @@ export async function detectBrowserEnvironment(
         version(products[browserName]?.[1]) ??
         brandVersion(brands, browserName));
   return { browserName, ...(browserVersion ? { browserVersion } : {}) };
+}
+
+// Product brands win over the Chromium engine and compatibility UA tokens.
+function advertisedBrowser(
+  braveResult: unknown,
+  has: (name: BrowserName) => boolean,
+  products: Record<Exclude<BrowserName, "unknown">, RegExpExecArray | null>,
+): BrowserName {
+  if (braveResult === true || has("brave") || products.brave) return "brave";
+  if (has("edge") || products.edge) return "edge";
+  if (has("opera") || products.opera) return "opera";
+  if (has("chrome")) return "chrome";
+  if (has("chromium") || products.chromium) return "chromium";
+  return "unknown";
 }
 
 export function browserDeviceName(environment: BrowserEnvironment): string {

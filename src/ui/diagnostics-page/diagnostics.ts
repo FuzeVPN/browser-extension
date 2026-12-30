@@ -7,6 +7,7 @@ import type {
   DiagnosticRequest,
   DiagnosticReportSummary,
   DiagnosticUiError,
+  DiagnosticUiState,
 } from "../../core/shared/diagnostics-ui";
 import {
   parseDiagnosticReport,
@@ -268,11 +269,16 @@ async function selectReport(id: string, automatic = false, canRetry = true): Pro
   const request = { type: "diagnostics_report", reportId: id } as const;
   const response = await (automatic ? client.refresh(request) : client.request(request));
   if (revision !== selectionRevision || selectedId !== id || !selected()) return;
-  try {
+
+  function readSelectedReport(): DiagnosticReport {
     if (!response?.ok || !response.report) throw new Error("diagnostics_content_unavailable");
     const report = parseDiagnosticReport(response.report);
     if (report.report_id !== id) throw new Error("diagnostics_content_unavailable");
-    content = report;
+    return report;
+  }
+
+  try {
+    content = readSelectedReport();
     contentFailure = false;
   } catch {
     content = null;
@@ -368,17 +374,25 @@ function schedulePoll(visibilityChanged = false): void {
   );
 }
 
-function date(value: string | number): string {
-  return new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(value),
-  );
+interface PageView {
+  state: DiagnosticUiState | null;
+  unavailable: boolean;
+  exportable: boolean;
+  dates?: Intl.DateTimeFormat;
 }
 
-function render(): void {
-  // Avoid re-announcing unchanged live regions on every poll.
-  const setText = (node: HTMLElement, value: string) => {
-    if (node.textContent !== value) node.textContent = value;
-  };
+function date(value: string | number, view: PageView): string {
+  // Share one formatter across the entire list, picking up locale or time zone changes next render.
+  view.dates ??= new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
+  return view.dates.format(new Date(value));
+}
+
+// Avoid re-announcing unchanged live regions on every poll.
+function setText(node: HTMLElement, value: string): void {
+  if (node.textContent !== value) node.textContent = value;
+}
+
+function renderLanguage(): void {
   configureLegalLinks(language);
   document.documentElement.lang = language;
   document.documentElement.dir = languageDirection(language);
@@ -386,42 +400,71 @@ function render(): void {
   document.querySelectorAll<HTMLElement>("[data-i18n]").forEach((node) => {
     setText(node, message(node.dataset.i18n ?? ""));
   });
-  const state = client.state;
-  const unavailable = !client.available;
-  const exportable = !unavailable && content !== null;
-  const errorKey = (error: DiagnosticUiError, forSelectedReport = false) => {
-    // The session quota can be used up by drafts that belong to other accounts.
-    if (error === "draft_limit" && !state?.reports.some((item) => item.status === "ready"))
-      return "diagnosticsDraftLimitReached";
-    const key = diagnosticErrorKey(error);
-    if (key !== "diagnosticsContentUnavailable") return key;
-    if (contentFailure) return null;
-    // A command may have failed for a different report before selection changed.
-    if (!forSelectedReport) return "diagnosticsFailure";
-    return exportable ? key : "diagnosticsReadError";
-  };
+}
+
+function errorKey(
+  view: PageView,
+  error: DiagnosticUiError,
+  forSelectedReport = false,
+): string | null {
+  // The session quota can be used up by drafts that belong to other accounts.
+  if (error === "draft_limit" && !view.state?.reports.some((item) => item.status === "ready"))
+    return "diagnosticsDraftLimitReached";
+  const key = diagnosticErrorKey(error);
+  if (key !== "diagnosticsContentUnavailable") return key;
+  if (contentFailure) return null;
+  // A command may have failed for a different report before selection changed.
+  if (!forSelectedReport) return "diagnosticsFailure";
+  return view.exportable ? key : "diagnosticsReadError";
+}
+
+function pageErrorKey(view: PageView, settingUnknown: boolean): string | null {
+  if (localFailure || languageCatalogFailed) return "diagnosticsFailure";
+  // A live worker can refuse a command with the same code as a lost connection.
+  if (client.error === "unavailable" && !view.unavailable) return "diagnosticsFailure";
+  if (client.error) return errorKey(view, client.error);
+  if (settingUnknown || view.state?.historyClearPending || view.state?.draftsUnavailable)
+    return "diagnosticsFailure";
+  return null;
+}
+
+function renderPageControls(view: PageView): void {
+  const { state, unavailable } = view;
   const historyCount = (state?.historyCount ?? 0) + (state?.connectionHistoryCount ?? 0);
-  // A worker which answered "unavailable" refused a command: it is not a dead worker,
-  // and reloading the extension would not help.
   const workerLost = client.error === "unavailable" && unavailable;
   const settingUnknown = state?.signedIn === true && state.autoReportingUnavailable === true;
-  const error =
-    localFailure || languageCatalogFailed
-      ? "diagnosticsFailure"
-      : client.error
-        ? client.error === "unavailable" && !workerLost
-          ? "diagnosticsFailure"
-          : errorKey(client.error)
-        : settingUnknown || state?.historyClearPending || state?.draftsUnavailable
-          ? "diagnosticsFailure"
-          : null;
+  const error = pageErrorKey(view, settingUnknown);
   const banner = element("pageError");
   banner.hidden = error === null;
   setText(banner, error ? message(error) : "");
   elements.reload.hidden = !workerLost && !settingUnknown && !state?.draftsUnavailable;
+  renderAutoReportingControl(state, unavailable, settingUnknown);
+  renderCollectionControls(state, unavailable, historyCount);
+  renderAutoReportingHelp(state, settingUnknown);
+  setText(
+    element("historyCount"),
+    state
+      ? message("diagnosticsHistoryCount", [new Intl.NumberFormat(language).format(historyCount)])
+      : "",
+  );
+  element("preparing").hidden = state?.preparing !== true;
+}
+
+function renderAutoReportingControl(
+  state: DiagnosticUiState | null,
+  unavailable: boolean,
+  settingUnknown: boolean,
+): void {
   elements.auto.indeterminate = !state || settingUnknown;
   elements.auto.checked = state?.signedIn === true && !settingUnknown && state.autoReporting;
   elements.auto.disabled = unavailable || busy || !state?.signedIn || settingUnknown;
+}
+
+function renderCollectionControls(
+  state: DiagnosticUiState | null,
+  unavailable: boolean,
+  historyCount: number,
+): void {
   elements.run.disabled =
     unavailable || busy || state?.accountEpoch === undefined || state.preparing;
   elements.clear.disabled =
@@ -430,6 +473,9 @@ function render(): void {
     state?.accountEpoch === undefined ||
     (historyCount === 0 && !state.historyClearPending);
   elements.connectionLog.disabled = exportingConnectionLog;
+}
+
+function renderAutoReportingHelp(state: DiagnosticUiState | null, settingUnknown: boolean): void {
   element("accountRequired").hidden = state?.signedIn !== false;
   const description = settingUnknown
     ? "autoHelp pageError"
@@ -438,18 +484,9 @@ function render(): void {
       : "autoHelp accountRequired";
   if (elements.auto.getAttribute("aria-describedby") !== description)
     elements.auto.setAttribute("aria-describedby", description);
-  setText(
-    element("historyCount"),
-    state
-      ? message("diagnosticsHistoryCount", [new Intl.NumberFormat(language).format(historyCount)])
-      : "",
-  );
-  element("preparing").hidden = state?.preparing !== true;
-  const reports = state?.reports ?? [];
-  element("emptyReports").hidden = !state || !!state.draftsUnavailable || reports.length !== 0;
-  element("reportLabel").hidden = reports.length === 0;
-  elements.select.hidden = reports.length === 0;
-  elements.select.disabled = unavailable || busy;
+}
+
+function reportTags(reports: DiagnosticReportSummary[]): (id: string) => string {
   // Reports can have identical timestamps. Keep the same identifier in the
   // selector and summary, expanding collisions and isolating it in RTL text.
   const suffixes = new Map<string, number>();
@@ -461,12 +498,22 @@ function render(): void {
     const suffix = id.slice(-8);
     return `\u2066#${suffixes.get(suffix) === 1 ? suffix : id}\u2069`;
   };
+  return reportTag;
+}
+
+function renderReportSelector(view: PageView, reportTag: (id: string) => string): void {
+  const { state, unavailable } = view;
+  const reports = state?.reports ?? [];
+  element("emptyReports").hidden = !state || !!state.draftsUnavailable || reports.length !== 0;
+  element("reportLabel").hidden = reports.length === 0;
+  elements.select.hidden = reports.length === 0;
+  elements.select.disabled = unavailable || busy;
   const reportLabels = reports.map(
     (item) =>
       `${reportTag(item.id)} · ` +
       message("diagnosticsReportLabel", [
         message(item.type === "full" ? "diagnosticsTypeFull" : "diagnosticsTypeSimple"),
-        date(item.createdAt),
+        date(item.createdAt, view),
         message(item.temporary ? "diagnosticsTemporaryLabel" : `diagnosticsStatus_${item.status}`),
       ]),
   );
@@ -483,30 +530,36 @@ function render(): void {
     );
   if (selectedId !== null && elements.select.value !== selectedId)
     elements.select.value = selectedId;
-  const summary = selected();
+}
+
+function renderReportStatus(view: PageView, summary: DiagnosticReportSummary | undefined): void {
   element("reportView").hidden = !summary;
   const status = element("reportStatus");
   const statusValue = summary?.temporary ? "temporary" : (summary?.status ?? "");
   if (status.dataset.status !== statusValue) status.dataset.status = statusValue;
   let statusText = "";
   if (summary?.temporary) {
-    if (exportable) statusText = message("diagnosticsStatusTemporary");
+    if (view.exportable) statusText = message("diagnosticsStatusTemporary");
   } else if (summary) {
     statusText = message(`diagnosticsStatus_${summary.status}`);
     if (summary.status === "received" && summary.receipt)
-      statusText += ` · ${message("diagnosticsReceivedAt", [date(summary.receipt.received_at)])}`;
+      statusText += ` · ${message("diagnosticsReceivedAt", [date(summary.receipt.received_at, view)])}`;
     else if (
       summary.status === "pending" &&
       summary.nextAttemptAt !== null &&
       summary.nextAttemptAt > Date.now()
     )
-      statusText += ` · ${message("diagnosticsRetryAt", [date(summary.nextAttemptAt)])}`;
+      statusText += ` · ${message("diagnosticsRetryAt", [date(summary.nextAttemptAt, view)])}`;
   }
   status.hidden = !statusText;
   setText(status, statusText);
+}
+
+function renderReportFailure(view: PageView, summary: DiagnosticReportSummary | undefined): void {
+  const { unavailable } = view;
   const failure =
     summary?.error && !(summary.status === "pending" && summary.error === "delivery_failed")
-      ? errorKey(summary.error, true)
+      ? errorKey(view, summary.error, true)
       : null;
   const failureNode = element("reportFailure");
   failureNode.hidden = !failure;
@@ -516,6 +569,9 @@ function render(): void {
   retryReport.hidden = !contentFailure || unavailable;
   retryReport.disabled = unavailable || busy;
   setText(element("reportContentError"), contentFailure ? message("diagnosticsReadError") : "");
+}
+
+function renderReportContent(view: PageView, reportTag: (id: string) => string): void {
   // The vocabulary of the service names a policy for a missing access to sites or to private
   // windows too. Only the level which the browser reported tells them apart.
   const unattested =
@@ -533,10 +589,16 @@ function render(): void {
     element("reportSummary"),
     content
       ? `${reportTag(content.report_id)} · ` +
-          message("diagnosticsSummary", [date(content.created_at), content.app_version]) +
+          message("diagnosticsSummary", [date(content.created_at, view), content.app_version]) +
           (reportError ? ` ${reportError}` : "")
       : "",
   );
+  renderChecks();
+  element("jsonDetails").hidden = content === null;
+  setText(element("reportJson"), content ? JSON.stringify(content, null, 2) : "");
+}
+
+function renderChecks(): void {
   const checks = content?.checks ?? [];
   element("checksSection").hidden = checks.length === 0;
   const labels: Record<string, string> = {
@@ -561,8 +623,10 @@ function render(): void {
       return li;
     }),
   );
-  element("jsonDetails").hidden = content === null;
-  setText(element("reportJson"), content ? JSON.stringify(content, null, 2) : "");
+}
+
+function renderReportActions(view: PageView, summary: DiagnosticReportSummary | undefined): void {
+  const { state, unavailable, exportable } = view;
   elements.export.disabled = !exportable;
   elements.delete.disabled = unavailable || busy || !summary;
   const canSend =
@@ -576,4 +640,19 @@ function render(): void {
   const canCancel = summary && ["pending", "sending", "session_required"].includes(summary.status);
   elements.cancel.hidden = !canCancel;
   elements.cancel.disabled = unavailable || busy || !canCancel;
+}
+
+function render(): void {
+  renderLanguage();
+  const state = client.state;
+  const unavailable = !client.available;
+  const view: PageView = { state, unavailable, exportable: !unavailable && content !== null };
+  renderPageControls(view);
+  const reportTag = reportTags(state?.reports ?? []);
+  renderReportSelector(view, reportTag);
+  const summary = selected();
+  renderReportStatus(view, summary);
+  renderReportFailure(view, summary);
+  renderReportContent(view, reportTag);
+  renderReportActions(view, summary);
 }

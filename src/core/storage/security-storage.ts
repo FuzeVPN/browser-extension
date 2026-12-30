@@ -124,6 +124,10 @@ export class ExtensionSecurityStorage implements SecurityStorage {
   }
 }
 
+function isPositiveSafeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
 function sanitize(value: unknown): SecurityState {
   if (!isRecord(value)) return { ...DEFAULT_SECURITY_STATE };
   return {
@@ -136,93 +140,58 @@ function sanitize(value: unknown): SecurityState {
       value.reconnectAttempts >= 0
         ? value.reconnectAttempts
         : 0,
-    nextRetryAt:
-      typeof value.nextRetryAt === "number" &&
-      Number.isSafeInteger(value.nextRetryAt) &&
-      value.nextRetryAt > 0
-        ? value.nextRetryAt
-        : null,
-    ...(typeof value.nextRetryAt === "number" &&
-    Number.isSafeInteger(value.nextRetryAt) &&
-    value.nextRetryAt > 0 &&
-    typeof value.nextRetryAfterMs === "number" &&
-    Number.isSafeInteger(value.nextRetryAfterMs) &&
-    value.nextRetryAfterMs > 0
+    nextRetryAt: isPositiveSafeInteger(value.nextRetryAt) ? value.nextRetryAt : null,
+    ...(isPositiveSafeInteger(value.nextRetryAt) && isPositiveSafeInteger(value.nextRetryAfterMs)
       ? { nextRetryAfterMs: value.nextRetryAfterMs }
       : {}),
     retrySuspended: value.retrySuspended === true,
     proxyCreationUncertain: value.proxyCreationUncertain === true,
     proxyCleanupUncertain: value.proxyCleanupUncertain === true,
-    retryNotBefore:
-      typeof value.retryNotBefore === "number" &&
-      Number.isSafeInteger(value.retryNotBefore) &&
-      value.retryNotBefore > 0
-        ? value.retryNotBefore
-        : null,
-    ...(typeof value.retryAfterMs === "number" &&
-    Number.isSafeInteger(value.retryAfterMs) &&
-    value.retryAfterMs > 0 &&
-    typeof value.retryNotBefore === "number" &&
-    Number.isSafeInteger(value.retryNotBefore) &&
-    value.retryNotBefore > 0
+    retryNotBefore: isPositiveSafeInteger(value.retryNotBefore) ? value.retryNotBefore : null,
+    ...(isPositiveSafeInteger(value.retryAfterMs) && isPositiveSafeInteger(value.retryNotBefore)
       ? { retryAfterMs: value.retryAfterMs }
       : {}),
     selectedLocationId: isLocationId(value.selectedLocationId) ? value.selectedLocationId : null,
     capacityBlockedLocationId: isLocationId(value.capacityBlockedLocationId)
       ? value.capacityBlockedLocationId
       : null,
+    ...recoveryDetails(value),
+  };
+}
+
+/** Optional recovery metadata may be absent from older records. */
+function recoveryDetails(value: Record<string, unknown>) {
+  return {
     // A deadline without its marker, or one which cannot be read, suspends nothing more
     // than the marker alone does.
     ...(value.proxyCreationUncertain === true &&
-    typeof value.proxyCreationUncertainUntil === "number" &&
-    Number.isSafeInteger(value.proxyCreationUncertainUntil) &&
-    value.proxyCreationUncertainUntil > 0
+    isPositiveSafeInteger(value.proxyCreationUncertainUntil)
       ? { proxyCreationUncertainUntil: value.proxyCreationUncertainUntil }
       : {}),
-    ...(value.proxyCreationUncertain === true &&
-    typeof value.proxyCreationSignedAt === "number" &&
-    Number.isSafeInteger(value.proxyCreationSignedAt) &&
-    value.proxyCreationSignedAt > 0
+    ...(value.proxyCreationUncertain === true && isPositiveSafeInteger(value.proxyCreationSignedAt)
       ? { proxyCreationSignedAt: value.proxyCreationSignedAt }
       : {}),
     // The same holds for the time at which the cleanup marker ends.
     ...(value.proxyCleanupUncertain === true &&
-    typeof value.proxyCleanupUncertainUntil === "number" &&
-    Number.isSafeInteger(value.proxyCleanupUncertainUntil) &&
-    value.proxyCleanupUncertainUntil > 0
+    isPositiveSafeInteger(value.proxyCleanupUncertainUntil)
       ? { proxyCleanupUncertainUntil: value.proxyCleanupUncertainUntil }
       : {}),
     ...(isSuspensionCause(value.suspensionCause) ? { suspensionCause: value.suspensionCause } : {}),
     // The cause of a retry is kept with that retry only.
-    ...(typeof value.nextRetryAt === "number" &&
-    Number.isSafeInteger(value.nextRetryAt) &&
-    value.nextRetryAt > 0 &&
-    isRetryCause(value.retryCause)
+    ...(isPositiveSafeInteger(value.nextRetryAt) && isRetryCause(value.retryCause)
       ? { retryCause: value.retryCause }
       : {}),
-    ...(typeof value.backoffLevel === "number" &&
-    Number.isSafeInteger(value.backoffLevel) &&
-    value.backoffLevel > 0
+    ...(isPositiveSafeInteger(value.backoffLevel)
       ? { backoffLevel: Math.min(value.backoffLevel, 1_000) }
       : {}),
-    ...(typeof value.limitedRetries === "number" &&
-    Number.isSafeInteger(value.limitedRetries) &&
-    value.limitedRetries > 0
+    ...(isPositiveSafeInteger(value.limitedRetries)
       ? { limitedRetries: Math.min(value.limitedRetries, MAX_LIMITED_RETRIES) }
       : {}),
-    ...(typeof value.connectedSince === "number" &&
-    Number.isSafeInteger(value.connectedSince) &&
-    value.connectedSince > 0
+    ...(isPositiveSafeInteger(value.connectedSince)
       ? { connectedSince: value.connectedSince }
       : {}),
-    ...(typeof value.heldSince === "number" &&
-    Number.isSafeInteger(value.heldSince) &&
-    value.heldSince > 0
-      ? { heldSince: value.heldSince }
-      : {}),
-    ...(typeof value.withdrawnExclusions === "number" &&
-    Number.isSafeInteger(value.withdrawnExclusions) &&
-    value.withdrawnExclusions > 0
+    ...(isPositiveSafeInteger(value.heldSince) ? { heldSince: value.heldSince } : {}),
+    ...(isPositiveSafeInteger(value.withdrawnExclusions)
       ? { withdrawnExclusions: value.withdrawnExclusions }
       : {}),
   };

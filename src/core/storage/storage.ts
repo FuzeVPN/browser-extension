@@ -279,17 +279,29 @@ function isProxySession(value: unknown): value is ProxySession {
     value.id.trim().length > 0 &&
     typeof value.locationId === "string" &&
     value.locationId.trim().length > 0 &&
+    hasValidProxyEndpoint(value) &&
+    typeof value.username === "string" &&
+    value.username.length > 0 &&
+    typeof value.password === "string" &&
+    value.password.length > 0 &&
+    hasValidProxyTiming(value)
+  );
+}
+
+function hasValidProxyEndpoint(value: Record<string, unknown>): boolean {
+  return (
     value.scheme === "https" &&
     typeof value.host === "string" &&
     value.host.trim().length > 0 &&
     typeof value.port === "number" &&
     Number.isInteger(value.port) &&
     value.port >= 1 &&
-    value.port <= 65_535 &&
-    typeof value.username === "string" &&
-    value.username.length > 0 &&
-    typeof value.password === "string" &&
-    value.password.length > 0 &&
+    value.port <= 65_535
+  );
+}
+
+function hasValidProxyTiming(value: Record<string, unknown>): boolean {
+  return (
     typeof value.issuedAt === "string" &&
     Number.isFinite(Date.parse(value.issuedAt)) &&
     typeof value.expiresAt === "string" &&

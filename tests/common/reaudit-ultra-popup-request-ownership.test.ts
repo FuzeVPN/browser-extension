@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import { popupDom, popupRequestFunctions } from "./popup-dom";
 import ts from "typescript";
 import type { ExtensionRequest, ExtensionResponse } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
@@ -57,10 +57,7 @@ function deferred<T>() {
 const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
 const functionNames = new Set([
-  "request",
-  "render",
-  "isBusy",
-  "connectionRequestState",
+  ...popupRequestFunctions,
   "refreshAccount",
   "resendVerification",
   "renderVerification",
@@ -78,7 +75,7 @@ const declarations = ast.statements
   .map((node) => node.getText(ast));
 if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
 
-// The automatic location action only exists as a click handler inside bindEvents.
+// The automatic location action only exists as a click handler inside bindLocationEvents.
 function clickHandler(target: string): string {
   let handler: string | undefined;
   const visit = (node: ts.Node): void => {

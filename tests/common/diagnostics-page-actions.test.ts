@@ -331,6 +331,22 @@ describe("the actions of the diagnostics page", () => {
     vi.unstubAllGlobals();
   });
 
+  it("uses a single date formatter per render for the list and the selected report", async () => {
+    const page = await openPage([FIRST, SECOND]);
+    expect(page.node("reportJson").textContent).toContain(FIRST);
+    const Original = Intl.DateTimeFormat;
+    const formats = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (...args) {
+      return new Original(...args);
+    });
+    page.node("sendConsent").dispatch("change");
+    expect(formats).toHaveBeenCalledTimes(1);
+    expect(page.node("reportSelect").options).toHaveLength(2);
+    formats.mockClear();
+    await page.publish({ reports: [] });
+    expect(formats).not.toHaveBeenCalled();
+    expect(page.node("reportJson").textContent).toBe("");
+  });
+
   it("OK E2 A double click on the delete button of the diagnostics page deletes only one report", async () => {
     const page = await openPage([FIRST, SECOND]);
     expect(page.node("reportSelect").value).toBe(FIRST);

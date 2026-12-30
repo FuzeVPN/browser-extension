@@ -42,6 +42,14 @@ export default tseslint.config(
     },
   },
   {
+    files: ["src/**/*.ts"],
+    rules: {
+      // Include callbacks and keep documentation free of a line budget.
+      "max-lines-per-function": ["error", { max: 100, skipComments: true, skipBlankLines: true }],
+      complexity: ["error", 20],
+    },
+  },
+  {
     files: ["src/core/**/*.ts", "src/ui/**/*.ts"],
     rules: {
       "no-restricted-globals": ["error", "chrome", "browser"],

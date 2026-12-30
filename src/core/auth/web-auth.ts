@@ -2,6 +2,8 @@
 
 import { readWebAuthIdentity, isValidRedirectUri } from "@platform/web-auth";
 import type { AuthenticationTab, WebAuthIdentity } from "../../platform/contracts/web-auth";
+import { WebAuthError } from "./web-auth-error";
+export { WebAuthError } from "./web-auth-error";
 export type { WebAuthIdentity } from "../../platform/contracts/web-auth";
 
 export const WEB_AUTH_CLIENT_ID = "fuzevpn-browser-extension";
@@ -37,21 +39,6 @@ export interface WebAuthOptions {
   crypto?: WebAuthCrypto;
   timeoutMs?: number;
   now?: () => number;
-}
-
-export class WebAuthError extends Error {
-  constructor(
-    readonly code:
-      | "web_login_unavailable"
-      | "web_login_busy"
-      | "web_login_timeout"
-      | "web_login_invalid_callback"
-      | "web_login_denied"
-      | "web_login_cancelled",
-  ) {
-    super(code);
-    this.name = "WebAuthError";
-  }
 }
 
 interface Attempt {
@@ -288,25 +275,30 @@ function validateRedirectUri(value: string): string {
   }
 }
 
+function validateCallbackUrl(value: string, redirectUri: string): URL {
+  const url = new URL(value);
+  const redirect = new URL(redirectUri);
+  if (
+    url.origin !== redirect.origin ||
+    url.pathname !== redirect.pathname ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    value.includes("#") ||
+    !value.startsWith(`${redirectUri}?`) ||
+    url.searchParams.toString() !== url.search.slice(1) ||
+    // Reject URL normalisation (encoded paths, explicit default ports, whitespace, etc.).
+    url.href !== value
+  )
+    throw new WebAuthError("web_login_invalid_callback");
+  return url;
+}
+
 function validateResponse(value: string | undefined, redirectUri: string, state: string): string {
   if (!value || value.length > MAX_RETURN_URL_LENGTH)
     throw new WebAuthError("web_login_invalid_callback");
   try {
-    const url = new URL(value);
-    const redirect = new URL(redirectUri);
-    if (
-      url.origin !== redirect.origin ||
-      url.pathname !== redirect.pathname ||
-      url.username ||
-      url.password ||
-      url.hash ||
-      value.includes("#") ||
-      !value.startsWith(`${redirectUri}?`) ||
-      url.searchParams.toString() !== url.search.slice(1) ||
-      // Reject URL normalisation (encoded paths, explicit default ports, whitespace, etc.).
-      url.href !== value
-    )
-      throw new WebAuthError("web_login_invalid_callback");
+    const url = validateCallbackUrl(value, redirectUri);
     for (const key of url.searchParams.keys()) {
       if (!["code", "state", "error"].includes(key) || url.searchParams.getAll(key).length !== 1)
         throw new WebAuthError("web_login_invalid_callback");

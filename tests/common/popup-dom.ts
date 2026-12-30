@@ -7,7 +7,44 @@ import * as abandonedCommands from "../../src/ui/popup/abandoned-command";
 import { deviceIsHeld } from "../../src/ui/popup/device-display";
 import { formatCount, setContent, setText } from "../../src/ui/popup/dom";
 import * as recovery from "../../src/ui/popup/recovery";
-import { awaitPopupReply, PopupReplyTimeout } from "../../src/ui/popup/reply";
+import * as replies from "../../src/ui/popup/reply";
+
+// The VM fixtures load just the declarations they exercise, without popup startup.
+// Keep each set of collaborators together when a handler is split into helpers.
+export const popupRequestFunctions = [
+  "request",
+  "beginPopupRequest",
+  "readPopupResponse",
+  "acceptPopupResponse",
+  "reconcileLostReply",
+  "render",
+  "renderSnapshot",
+  "releasePendingRequests",
+  "resetAccountView",
+  "confirmSnapshot",
+  "loadSnapshotLanguage",
+  "isBusy",
+  "connectionRequestState",
+];
+
+export const popupDeletionFunctions = [
+  "deleteDevice",
+  "deviceRowNames",
+  "restoreDeviceFocus",
+  "sendDeviceDeletion",
+];
+
+export const popupEventFunctions = [
+  "bindEvents",
+  "bindDiagnosticEvents",
+  "bindAppearanceEvents",
+  "bindConnectionEvents",
+  "bindLocationEvents",
+  "bindAdBlockingEvents",
+  "bindRecoveryEvents",
+  "bindExclusionEvents",
+  "bindAccountEvents",
+];
 
 /**
  * The writers of the popup, for the tests which run its functions against stand-ins of
@@ -32,8 +69,7 @@ export const popupDom = {
   stopSlow: false,
   STOP_SLOW_MS: 4_000,
   deviceIsHeld,
-  awaitPopupReply,
-  PopupReplyTimeout,
+  ...replies,
   requiresAccountContext,
   locationFavoriteFailure: null,
   performance: { now: () => globalThis.performance.now() },

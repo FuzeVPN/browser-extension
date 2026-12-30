@@ -1362,6 +1362,17 @@ describe("the account which storage holds", () => {
 });
 
 describe("the sessions which storage keeps", () => {
+  it("uses the first valid record for a handle and ignores later copies", async () => {
+    const f = setup();
+    const access = await f.sessions.credential(HANDLE);
+    const record = f.stored().sessions[0]!;
+    f.stored().sessions.unshift({ ...record, credentials: { accessToken: "", refreshToken: "" } });
+    f.stored().sessions.push({ ...record, credentials: null, refused: true });
+
+    expect(await f.worker().credential(HANDLE)).toBe(access);
+    expect(f.server.rotations).toHaveLength(1);
+  });
+
   it("include every session which can still be renewed, beyond four", async () => {
     const f = setup();
     const handles = ["one", "two", "three", "four", "five"];

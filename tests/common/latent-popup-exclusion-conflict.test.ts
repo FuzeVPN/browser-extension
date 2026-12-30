@@ -80,7 +80,7 @@ function setup(initial: SiteExclusionsState) {
     structuredClone,
     queueMicrotask,
     renderSiteExclusions: vi.fn(),
-    render(value: ReturnType<typeof snapshot>) {
+    renderSnapshot(value: ReturnType<typeof snapshot>) {
       context.snapshot = value;
     },
     async request(message: ExtensionRequest) {

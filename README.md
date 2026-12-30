@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. Current extension version: **1.1.18**.
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. The latest published version is [1.1.18](https://github.com/FuzeVPN/browser-extension/releases/tag/v1.1.18).
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -17,6 +17,10 @@ Authentication opens the FuzeVPN client at **https://app.fuzevpn.com/extension/c
 Chrome and Edge use the same compiled files except `manifest.json`. Their public manifest keys are distinct. Firefox retains its native background, proxy, authentication and Mozilla consent integration.
 
 See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
+
+## Development since 1.1.18
+
+The background controller now delegates commands to [domain modules](docs/ARCHITECTURE.md#organisation-du-contrôleur) while keeping a single public API and one state owner per worker. [Automated checks](docs/TESTING.md#controller-and-module-boundaries) detect circular dependencies and limit function complexity across production TypeScript. These changes are still unreleased. Use the published tag to reproduce 1.1.18.
 
 ## What changed in 1.1.18
 

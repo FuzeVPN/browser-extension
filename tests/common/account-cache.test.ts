@@ -110,6 +110,38 @@ async function worker(
 afterEach(() => vi.restoreAllMocks());
 
 describe("a worker which starts after an earlier one refreshed the account", () => {
+  it("waits one read deadline when both display stores are silent and ignores late answers", async () => {
+    const cache = new KeptAccountCache();
+    const h = createHarness({ persisted: authenticatedState(), accountCache: cache });
+    const device = delayedRead<string>();
+    const catalogue = delayedRead<AccountCache>();
+    const identity = vi.spyOn(h.identity, "getDeviceId").mockReturnValueOnce(device.pending);
+    const read = vi.spyOn(cache, "read").mockReturnValueOnce(catalogue.pending);
+    const reads = accountReads(h);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const startup = h.controller.initialize();
+      await settle();
+      expect(identity).toHaveBeenCalledWith(PROFILE.userId);
+      expect(read).toHaveBeenCalledWith(PROFILE.userId);
+      expect(h.snapshots).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(STARTUP_PREFLIGHT_TIMEOUT_MS);
+      await startup;
+      await settle();
+      expect(reads.counts()).toEqual(ONCE);
+      device.release("stale-device");
+      catalogue.release({ locations: [NEW_LOCATION], refreshedAt: NOW });
+      await settle();
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: "disconnected",
+        currentDeviceId: null,
+        locations: LOCATIONS,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads the account from the API when nothing was kept", async () => {
     const cache = new KeptAccountCache();
     const first = await worker(cache, NOW);
@@ -443,6 +475,31 @@ describe("a worker which restores a protected connection", () => {
 });
 
 describe("an account which leaves", () => {
+  it("clears a cache read during startup if logout arrives before the device answers", async () => {
+    const cache = new KeptAccountCache();
+    const first = await worker(cache, NOW);
+    const h = createHarness({ persisted: first.h.storage.persisted, accountCache: cache });
+    const device = delayedRead<string>();
+    vi.spyOn(h.identity, "getDeviceId").mockReturnValueOnce(device.pending);
+    const read = vi.spyOn(cache, "read");
+    const startup = h.controller.initialize();
+    await settle();
+    expect(read).toHaveBeenCalledWith(PROFILE.userId);
+    expect(h.snapshots).toHaveLength(0);
+    const logout = h.controller.logout();
+    device.release("device-before-logout");
+    await startup;
+    expect(await logout).toEqual({ ok: true });
+    await settle();
+    expect(cache.record).toBeNull();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "logged_out",
+      profile: null,
+      currentDeviceId: null,
+      locations: [],
+    });
+  });
+
   it("leaves nothing kept at logout", async () => {
     const cache = new KeptAccountCache();
     const first = await worker(cache, NOW);
@@ -567,6 +624,19 @@ describe("the account cache in session storage", () => {
   const CACHE: AccountCache = { locations: LOCATIONS, refreshedAt: NOW };
 
   afterEach(() => vi.unstubAllGlobals());
+
+  it("replaces a full catalogue with a cache miss if the next one is too large", async () => {
+    const { values } = sessionStorage();
+    const written = vi.spyOn(browser.storage.session, "set");
+    const storage = new ExtensionAccountCacheStorage(digest);
+    const locations = Array.from({ length: 2_000 }, (_, i) => ({ ...NEW_LOCATION, id: String(i) }));
+    await storage.write(PROFILE.userId, { ...CACHE, locations });
+    expect((await storage.read(PROFILE.userId))?.locations).toHaveLength(2_000);
+    await storage.write(PROFILE.userId, { ...CACHE, locations: [...locations, NEW_LOCATION] });
+    expect(written).toHaveBeenCalledOnce();
+    expect(values[ACCOUNT_CACHE_KEY]).toBeUndefined();
+    expect(await storage.read(PROFILE.userId)).toBeNull();
+  });
 
   it("names its account by a digest and stays out of local storage", async () => {
     const { values, local } = sessionStorage();

@@ -373,6 +373,30 @@ export function decodeAdBlocking(value: unknown): AdBlockingChoice | null {
   return { enabled: root.ad_blocking, level: root.level, available: root.available };
 }
 
+function decodeDeviceProfiles(items: readonly unknown[]): DeviceProfile[] {
+  const profiles: DeviceProfile[] = [];
+  for (const profileItem of items) {
+    const profile = object(profileItem);
+    if (
+      !profile ||
+      !string(profile.protocol) ||
+      !string(profile.status) ||
+      !dateString(profile.created_at) ||
+      (profile.expires_at !== undefined &&
+        profile.expires_at !== null &&
+        !dateString(profile.expires_at))
+    )
+      continue;
+    profiles.push({
+      protocol: profile.protocol,
+      status: profile.status,
+      createdAt: profile.created_at,
+      expiresAt: typeof profile.expires_at === "string" ? profile.expires_at : null,
+    });
+  }
+  return profiles;
+}
+
 export function decodeDeviceList(value: unknown): DeviceList | null {
   const root = object(value);
   if (!root || !Number.isSafeInteger(root.limit) || (root.limit as number) < 1) return null;
@@ -398,26 +422,7 @@ export function decodeDeviceList(value: unknown): DeviceList | null {
     }
     if (identifiers.has(data.device_id)) return null;
     identifiers.add(data.device_id);
-    const profiles: DeviceProfile[] = [];
-    for (const profileItem of data.profiles) {
-      const profile = object(profileItem);
-      if (
-        !profile ||
-        !string(profile.protocol) ||
-        !string(profile.status) ||
-        !dateString(profile.created_at) ||
-        (profile.expires_at !== undefined &&
-          profile.expires_at !== null &&
-          !dateString(profile.expires_at))
-      )
-        continue;
-      profiles.push({
-        protocol: profile.protocol,
-        status: profile.status,
-        createdAt: profile.created_at,
-        expiresAt: typeof profile.expires_at === "string" ? profile.expires_at : null,
-      });
-    }
+    const profiles = decodeDeviceProfiles(data.profiles);
     devices.push({
       deviceId: data.device_id,
       name: data.name,

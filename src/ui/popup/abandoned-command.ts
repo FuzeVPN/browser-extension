@@ -132,12 +132,12 @@ function holds(command: ExtensionRequest, next: AppSnapshot): boolean {
   const preferences = next.locationPreferences;
   switch (command.type) {
     case "connect":
-      return next.protected || next.protectionRequested || next.status === "connecting";
+      return connectionStarted(next);
     case "retry_connection":
     case "resend_verification":
       return next.protected;
     case "disconnect":
-      return !next.protected && !next.protectionRequested && !next.trafficBlocked;
+      return fullyDisconnected(next);
     case "change_location":
     case "select_location":
       return (
@@ -164,12 +164,27 @@ function holds(command: ExtensionRequest, next: AppSnapshot): boolean {
     case "set_ad_blocking_level":
       return next.adBlocking?.level === command.level;
     case "delete_device":
-      return (
-        next.deviceLimit !== null &&
-        !next.deviceListIncomplete &&
-        !next.devices.some(({ deviceId }) => deviceId === command.deviceId)
-      );
+      return deviceDeletionConfirmed(command, next);
     default:
       return false;
   }
+}
+
+function connectionStarted(next: AppSnapshot): boolean {
+  return next.protected || next.protectionRequested || next.status === "connecting";
+}
+
+function fullyDisconnected(next: AppSnapshot): boolean {
+  return !next.protected && !next.protectionRequested && !next.trafficBlocked;
+}
+
+function deviceDeletionConfirmed(
+  command: Extract<ExtensionRequest, { type: "delete_device" }>,
+  next: AppSnapshot,
+): boolean {
+  return (
+    next.deviceLimit !== null &&
+    !next.deviceListIncomplete &&
+    !next.devices.some(({ deviceId }) => deviceId === command.deviceId)
+  );
 }

@@ -44,9 +44,8 @@ function integer(value: unknown, maximum = Number.MAX_SAFE_INTEGER): boolean {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 }
 
-export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState {
-  if (
-    !record(value) ||
+function invalidWorkerState(value: Record<string, unknown>): boolean {
+  return (
     value.version !== 1 ||
     typeof value.workerId !== "string" ||
     !value.workerId ||
@@ -54,7 +53,50 @@ export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState 
     !integer(value.revision) ||
     (value.accountEpoch !== undefined && !integer(value.accountEpoch)) ||
     (value.ownerEpoch !== undefined && !integer(value.ownerEpoch)) ||
-    (value.historyClearPending !== undefined && typeof value.historyClearPending !== "boolean") ||
+    (value.historyClearPending !== undefined && typeof value.historyClearPending !== "boolean")
+  );
+}
+
+function invalidReportDetails(summary: Record<string, unknown>): boolean {
+  return (
+    (summary.type !== "simple" && summary.type !== "full") ||
+    typeof summary.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(summary.createdAt)) ||
+    typeof summary.status !== "string" ||
+    !statuses.has(summary.status) ||
+    (summary.temporary !== undefined &&
+      (summary.temporary !== true || summary.status !== "ready" || summary.type !== "full")) ||
+    !integer(summary.attempts) ||
+    typeof summary.canSend !== "boolean" ||
+    // The deadline will be passed to Intl.DateTimeFormat. Not every safe integer is a Date.
+    (summary.nextAttemptAt !== null && !integer(summary.nextAttemptAt, 8_640_000_000_000_000)) ||
+    (summary.error !== undefined &&
+      (typeof summary.error !== "string" || !errors.has(summary.error)))
+  );
+}
+
+function validReportReceipt(summary: Record<string, unknown>): boolean {
+  if (summary.status === "received" && summary.receipt === undefined) return false;
+  if (summary.receipt === undefined) return true;
+  const receipt = summary.receipt;
+  return (
+    record(receipt) &&
+    receipt.status === "received" &&
+    receipt.client_report_id === summary.id &&
+    typeof receipt.report_id === "string" &&
+    uuid.test(receipt.report_id) &&
+    typeof receipt.received_at === "string" &&
+    Number.isFinite(Date.parse(receipt.received_at)) &&
+    typeof receipt.expires_at === "string" &&
+    Number.isFinite(Date.parse(receipt.expires_at)) &&
+    typeof receipt.duplicate === "boolean"
+  );
+}
+
+export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState {
+  if (
+    !record(value) ||
+    invalidWorkerState(value) ||
     !isLanguagePreference(value.language) ||
     value.language === "auto" ||
     typeof value.signedIn !== "boolean" ||
@@ -77,41 +119,50 @@ export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState 
       !uuid.test(summary.id) ||
       summary.id === "00000000-0000-0000-0000-000000000000" ||
       ids.has(summary.id) ||
-      (summary.type !== "simple" && summary.type !== "full") ||
-      typeof summary.createdAt !== "string" ||
-      !Number.isFinite(Date.parse(summary.createdAt)) ||
-      typeof summary.status !== "string" ||
-      !statuses.has(summary.status) ||
-      (summary.temporary !== undefined &&
-        (summary.temporary !== true || summary.status !== "ready" || summary.type !== "full")) ||
-      !integer(summary.attempts) ||
-      typeof summary.canSend !== "boolean" ||
-      // The deadline will be passed to Intl.DateTimeFormat. Not every safe integer is a Date.
-      (summary.nextAttemptAt !== null && !integer(summary.nextAttemptAt, 8_640_000_000_000_000)) ||
-      (summary.error !== undefined &&
-        (typeof summary.error !== "string" || !errors.has(summary.error)))
+      invalidReportDetails(summary)
     )
       return false;
     ids.add(summary.id);
-    if (summary.status === "received" && summary.receipt === undefined) return false;
-    if (summary.receipt !== undefined) {
-      const receipt = summary.receipt;
-      if (
-        !record(receipt) ||
-        receipt.status !== "received" ||
-        receipt.client_report_id !== summary.id ||
-        typeof receipt.report_id !== "string" ||
-        !uuid.test(receipt.report_id) ||
-        typeof receipt.received_at !== "string" ||
-        !Number.isFinite(Date.parse(receipt.received_at)) ||
-        typeof receipt.expires_at !== "string" ||
-        !Number.isFinite(Date.parse(receipt.expires_at)) ||
-        typeof receipt.duplicate !== "boolean"
-      )
-        return false;
-    }
-    return true;
+    return validReportReceipt(summary);
   });
+}
+
+// The page parses report contents separately before displaying or exporting them.
+type ResponseEnvelope = Pick<DiagnosticResponse, "diagnosticsVersion" | "ok" | "state" | "error">;
+
+/** Captured before sending. A broadcast can change both the owner and the visible error. */
+interface RequestContext {
+  readonly previous: DiagnosticUiState | null;
+  readonly boundary: number;
+  readonly allowHistoryReset: boolean;
+  readonly generation: number;
+  readonly errorGeneration: number;
+  readonly refresh: number | undefined;
+}
+
+function isResponseEnvelope(response: unknown): response is ResponseEnvelope {
+  return (
+    record(response) &&
+    response.diagnosticsVersion === 1 &&
+    typeof response.ok === "boolean" &&
+    isDiagnosticUiState(response.state) &&
+    (response.error === undefined ||
+      (typeof response.error === "string" && errors.has(response.error)))
+  );
+}
+
+function commandError(
+  request: DiagnosticWorkerRequest,
+  response: ResponseEnvelope,
+): DiagnosticUiError | null {
+  // Temporarily unreadable data is shown directly from the state.
+  // The next successful broadcast must be able to remove this warning.
+  const next = response.state;
+  const incompleteState =
+    request.type === "diagnostics_state" &&
+    (next.autoReportingUnavailable === true || next.draftsUnavailable === true) &&
+    response.error === "storage_unavailable";
+  return response.ok || incompleteState ? null : (response.error ?? "unavailable");
 }
 
 // A history reset advances accountEpoch, but leaves the owner of the view unchanged.
@@ -265,6 +316,103 @@ export class DiagnosticConnection {
     return { ...request, workerId: context.workerId, accountEpoch: context.accountEpoch };
   }
 
+  private refusalError(
+    request: DiagnosticWorkerRequest,
+    response: ResponseEnvelope,
+    previous: DiagnosticUiState | null,
+  ): DiagnosticUiError | null {
+    const next = response.state;
+    if (request.type === "diagnostics_run") {
+      // Only show a specific quota message after a restart if the two
+      // views have a report in common. Otherwise ask for a fresh attempt.
+      const sameList =
+        this.hasSameOwner(previous) ||
+        (previous?.signedIn === next.signedIn &&
+          previous.workerId !== next.workerId &&
+          previous.reports.some(({ id }) => next.reports.some((item) => item.id === id)));
+      return sameList && (response.error === "draft_limit" || response.error === "queue_full")
+        ? response.error
+        : "invalid_report";
+    }
+    if (request.type === "diagnostics_delete") return "invalid_report";
+    if (response.error !== "invalid_report") return null;
+    if (request.type === "diagnostics_clear_history") return "invalid_report";
+    if (
+      (request.type === "diagnostics_set_auto" || request.type === "diagnostics_send") &&
+      request.workerId !== next.workerId
+    )
+      return "invalid_report";
+    return null;
+  }
+
+  private ignoreRefreshFailure(request: DiagnosticWorkerRequest, refresh: number): boolean {
+    if (refresh !== this.refreshGeneration || this.error !== null) return true;
+    return (
+      request.type === "diagnostics_report" &&
+      !this.state?.reports.some((item) => item.id === request.reportId)
+    );
+  }
+
+  private updateReplyError(
+    request: DiagnosticWorkerRequest,
+    response: ResponseEnvelope,
+    next: DiagnosticUiState,
+    context: RequestContext,
+  ): void {
+    if (context.refresh === undefined) {
+      this.error = commandError(request, response);
+      if (request.type === "diagnostics_clear_history" && next.historyClearPending)
+        this.clearErrorGeneration = this.errorGeneration;
+    } else if (!this.available && this.error === "unavailable") {
+      this.currentError = null;
+    }
+  }
+
+  private applyReply(
+    request: DiagnosticWorkerRequest,
+    response: ResponseEnvelope,
+    context: RequestContext,
+  ): DiagnosticResponse | null {
+    const { previous, boundary, allowHistoryReset, generation, errorGeneration } = context;
+    const next = response.state;
+    if (this.retiredWorkers.has(next.workerId)) return null;
+    // A reply predating a confirmed worker change cannot establish another unknown worker.
+    // Revisions remain comparable for replies from the worker already confirmed.
+    if (
+      this.state &&
+      this.state.workerId !== next.workerId &&
+      previous?.workerId !== this.state.workerId
+    )
+      return null;
+    const sameContext = (state: DiagnosticUiState | null) =>
+      sameOwner(state, next) && (allowHistoryReset || state?.accountEpoch === next.accountEpoch);
+    const currentContext = previous
+      ? boundary === this.accountBoundary && sameContext(previous) && sameContext(this.state)
+      : !this.state || sameContext(this.state);
+    // State freshness and the action owning the error are independent: an older
+    // action can still deliver a newer state without replacing a later refusal.
+    if (
+      generation === this.actionGeneration &&
+      errorGeneration === this.errorGeneration &&
+      currentContext
+    )
+      this.updateReplyError(request, response, next, context);
+    this.accept(next);
+    // A page can outlive its worker. Explain the current command's refusal
+    // without replaying it or overwriting feedback from a newer action.
+    if (
+      !response.ok &&
+      generation === this.actionGeneration &&
+      sameContext(this.state) &&
+      this.error === null
+    ) {
+      const refusal = this.refusalError(request, response, previous);
+      if (refusal !== null) this.error = refusal;
+    }
+    this.changed();
+    return response;
+  }
+
   private async transmit(
     request: DiagnosticWorkerRequest,
     generation: number,
@@ -285,97 +433,22 @@ export class DiagnosticConnection {
           timer = setTimeout(() => reject(new Error("diagnostics_unavailable")), this.timeoutMs);
         }),
       ]);
-      if (
-        !record(response) ||
-        response.diagnosticsVersion !== 1 ||
-        typeof response.ok !== "boolean" ||
-        !isDiagnosticUiState(response.state) ||
-        (response.error !== undefined &&
-          (typeof response.error !== "string" || !errors.has(response.error)))
-      )
-        throw new Error("diagnostics_unavailable");
-      const next = response.state;
-      if (this.retiredWorkers.has(next.workerId)) return null;
-      // A reply predating a confirmed worker change cannot establish another unknown worker.
-      // Revisions remain comparable for replies from the worker already confirmed.
-      if (
-        this.state &&
-        this.state.workerId !== next.workerId &&
-        previous?.workerId !== this.state.workerId
-      )
-        return null;
-      const sameContext = (state: DiagnosticUiState | null) =>
-        sameOwner(state, next) && (allowHistoryReset || state?.accountEpoch === next.accountEpoch);
-      const currentContext = previous
-        ? boundary === this.accountBoundary && sameContext(previous) && sameContext(this.state)
-        : !this.state || sameContext(this.state);
-      // State freshness and the action owning the error are independent: an older
-      // action can still deliver a newer state without replacing a later refusal.
-      if (
-        generation === this.actionGeneration &&
-        errorGeneration === this.errorGeneration &&
-        currentContext
-      ) {
-        if (refresh === undefined) {
-          // Temporarily unreadable data is shown directly from the state.
-          // The next successful broadcast must be able to remove this warning.
-          const incompleteState =
-            request.type === "diagnostics_state" &&
-            (next.autoReportingUnavailable === true || next.draftsUnavailable === true) &&
-            response.error === "storage_unavailable";
-          this.error =
-            response.ok || incompleteState
-              ? null
-              : ((response.error as DiagnosticUiError | undefined) ?? "unavailable");
-          if (request.type === "diagnostics_clear_history" && next.historyClearPending)
-            this.clearErrorGeneration = this.errorGeneration;
-        } else if (!this.available && this.error === "unavailable") {
-          this.currentError = null;
-        }
-      }
-      this.accept(next);
-      // A page can outlive its worker. Explain the current command's refusal
-      // without replaying it or overwriting feedback from a newer action.
-      if (
-        !response.ok &&
-        generation === this.actionGeneration &&
-        sameContext(this.state) &&
-        this.error === null
-      ) {
-        if (request.type === "diagnostics_run") {
-          // Only show a specific quota message after a restart if the two
-          // views have a report in common. Otherwise ask for a fresh attempt.
-          const sameList =
-            this.hasSameOwner(previous) ||
-            (previous?.signedIn === next.signedIn &&
-              previous.workerId !== next.workerId &&
-              previous.reports.some(({ id }) => next.reports.some((item) => item.id === id)));
-          this.error =
-            sameList && (response.error === "draft_limit" || response.error === "queue_full")
-              ? response.error
-              : "invalid_report";
-        } else if (
-          request.type === "diagnostics_delete" ||
-          (response.error === "invalid_report" &&
-            (request.type === "diagnostics_clear_history" ||
-              ((request.type === "diagnostics_set_auto" || request.type === "diagnostics_send") &&
-                request.workerId !== next.workerId)))
-        )
-          this.error = "invalid_report";
-      }
-      this.changed();
-      return response as unknown as DiagnosticResponse;
+      if (!isResponseEnvelope(response)) throw new Error("diagnostics_unavailable");
+      return this.applyReply(request, response, {
+        previous,
+        boundary,
+        allowHistoryReset,
+        generation,
+        errorGeneration,
+        refresh,
+      });
     } catch {
       if (
         generation !== this.actionGeneration ||
         errorGeneration !== this.errorGeneration ||
         boundary !== this.accountBoundary ||
         (!allowHistoryReset && previous?.accountEpoch !== this.state?.accountEpoch) ||
-        (refresh !== undefined &&
-          (refresh !== this.refreshGeneration ||
-            this.error !== null ||
-            (request.type === "diagnostics_report" &&
-              !this.state?.reports.some((item) => item.id === request.reportId))))
+        (refresh !== undefined && this.ignoreRefreshFailure(request, refresh))
       )
         return null;
       this.available = false;

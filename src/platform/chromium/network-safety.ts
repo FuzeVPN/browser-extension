@@ -508,24 +508,14 @@ export class PlatformNetworkSafetyService
           const filters = safetyFilterRules(chrome.runtime.id);
           const exclusions = siteExclusionRules(this.exclusions);
           const guard = exclusionGuardRules(this.exclusionGuard);
-          const apiAllow = filters.find((rule) => rule.id === SAFETY_RULE_IDS.apiAllow);
-          const expectedAllows = new Map(
-            [...exclusions, ...guard]
-              .filter((rule) => rule.action.type === "allow")
-              .map((rule) => [rule.id, rule]),
+          const unexpectedAllow = hasUnexpectedAllowance(
+            dynamic,
+            session,
+            filters,
+            exclusions,
+            guard,
           );
-          if (apiAllow) expectedAllows.set(apiAllow.id, apiAllow);
-          const unexpectedAllow =
-            dynamic.some((rule) => {
-              if (!isAllowance(rule)) return false;
-              const expected = expectedAllows.get(rule.id);
-              return !expected || !sameRule(rule, expected);
-            }) || session.some((rule) => isAllowance(rule) && !sameRule(rule, sessionRule()));
-          const exclusionRulesVerified =
-            sameOwnedRules(dynamic, exclusions, SAFETY_EXCLUSION_RULE_IDS) &&
-            sameOwnedRules(dynamic, guard, EXCLUSION_GUARD_IDS) &&
-            !dynamic.some((rule) => rule.id === SAFETY_RULE_IDS.sessionAllow) &&
-            !session.some((rule) => DYNAMIC_IDS.includes(rule.id));
+          const exclusionRulesVerified = verifyExclusionRules(dynamic, session, exclusions, guard);
           const baseline = dynamic.find((rule) => rule.id === SAFETY_RULE_IDS.baseline);
           const malformedBaseline = baseline !== undefined && !sameRule(baseline, baselineRule());
           const sessionAllowance = session.find((rule) => rule.id === SAFETY_RULE_IDS.sessionAllow);
@@ -589,6 +579,43 @@ export class PlatformNetworkSafetyService
     });
     assertNoneOwned(await nativeRead(() => chrome.declarativeNetRequest.getSessionRules()));
   }
+}
+
+function hasUnexpectedAllowance(
+  dynamic: chrome.declarativeNetRequest.Rule[],
+  session: chrome.declarativeNetRequest.Rule[],
+  filters: chrome.declarativeNetRequest.Rule[],
+  exclusions: chrome.declarativeNetRequest.Rule[],
+  guard: chrome.declarativeNetRequest.Rule[],
+): boolean {
+  const apiAllow = filters.find((rule) => rule.id === SAFETY_RULE_IDS.apiAllow);
+  const expectedAllows = new Map(
+    [...exclusions, ...guard]
+      .filter((rule) => rule.action.type === "allow")
+      .map((rule) => [rule.id, rule]),
+  );
+  if (apiAllow) expectedAllows.set(apiAllow.id, apiAllow);
+  return (
+    dynamic.some((rule) => {
+      if (!isAllowance(rule)) return false;
+      const expected = expectedAllows.get(rule.id);
+      return !expected || !sameRule(rule, expected);
+    }) || session.some((rule) => isAllowance(rule) && !sameRule(rule, sessionRule()))
+  );
+}
+
+function verifyExclusionRules(
+  dynamic: chrome.declarativeNetRequest.Rule[],
+  session: chrome.declarativeNetRequest.Rule[],
+  exclusions: chrome.declarativeNetRequest.Rule[],
+  guard: chrome.declarativeNetRequest.Rule[],
+): boolean {
+  return (
+    sameOwnedRules(dynamic, exclusions, SAFETY_EXCLUSION_RULE_IDS) &&
+    sameOwnedRules(dynamic, guard, EXCLUSION_GUARD_IDS) &&
+    !dynamic.some((rule) => rule.id === SAFETY_RULE_IDS.sessionAllow) &&
+    !session.some((rule) => DYNAMIC_IDS.includes(rule.id))
+  );
 }
 
 function assertNoneOwned(rules: { id: number }[] = []): void {

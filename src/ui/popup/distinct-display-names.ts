@@ -30,16 +30,22 @@ interface DisplayTarget {
   names: string[];
 }
 
+function keyFor(scope: string | undefined, normalized: string): string {
+  return JSON.stringify([scope, normalized]);
+}
+
 /** Resolve labels against the whole list, independently of filtering and API order. */
 export function distinctDisplayNames(
   targets: DisplayTarget[],
   locale: string,
 ): ReadonlyMap<string, string> {
   const entries = targets.map(({ id, scope, names }) => {
-    const name = names.find((candidate) => comparisonName(candidate, locale)) ?? "—";
-    const keyFor = (value: string): string =>
-      JSON.stringify([scope, comparisonName(value, locale)]);
-    return { id, name, key: keyFor(name), keyFor };
+    for (const name of names) {
+      const normalized = comparisonName(name, locale);
+      if (normalized) return { id, name, scope, key: keyFor(scope, normalized) };
+    }
+    const name = "—";
+    return { id, name, scope, key: keyFor(scope, comparisonName(name, locale)) };
   });
   const counts = new Map<string, number>();
   for (const { key } of entries) counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -51,15 +57,17 @@ export function distinctDisplayNames(
   const result = new Map<string, string>();
   // IDs determine order internally only; API ordering must not exchange two targets.
   entries.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-  for (const { id, name, key, keyFor } of entries) {
+  for (const { id, name, scope, key } of entries) {
     let distinctName = name;
     if ((counts.get(key) ?? 0) > 1) {
       let number = nextNumbers.get(key) ?? 1;
+      let distinctKey: string;
       do {
         distinctName = `${name} (${numbers.format(number++)})`;
-      } while (reserved.has(keyFor(distinctName)));
+        distinctKey = keyFor(scope, comparisonName(distinctName, locale));
+      } while (reserved.has(distinctKey));
       nextNumbers.set(key, number);
-      reserved.add(keyFor(distinctName));
+      reserved.add(distinctKey);
     }
     result.set(id, distinctName);
   }

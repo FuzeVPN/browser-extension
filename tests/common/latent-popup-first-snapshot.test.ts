@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { popupDom } from "./popup-dom";
+import { popupDom, popupRequestFunctions } from "./popup-dom";
 import ts from "typescript";
 import type { ExtensionRequest } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
@@ -29,14 +29,7 @@ function deferred<T>() {
 
 const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
-  "initializePopup",
-  "refreshAccount",
-  "request",
-  "render",
-  "isBusy",
-  "connectionRequestState",
-]);
+const functionNames = new Set(["initializePopup", "refreshAccount", ...popupRequestFunctions]);
 const declarations = ast.statements
   .filter(ts.isFunctionDeclaration)
   .filter((node) => functionNames.has(node.name?.text ?? ""))
@@ -90,7 +83,7 @@ function setup() {
     locationsRefreshFailed: false,
     locationSelectionPending: false,
     snapshotOrder: new PopupSnapshotOrder(),
-    popupSnapshot,
+    popupSnapshot: vi.fn(popupSnapshot),
     EMPTY_SNAPSHOT,
     expandedLocationCountries: new Set<string>(),
     expandedLocationCities: new Set<string>(),
@@ -116,6 +109,7 @@ function setup() {
   return {
     subject: context as unknown as Subject,
     pending,
+    decode: context.popupSnapshot,
     sent: () => pending.map(({ message }) => message.type),
   };
 }
@@ -125,6 +119,18 @@ function settle(): Promise<void> {
 }
 
 describe("the account refresh of a popup that has just been opened", () => {
+  it("validates the initial reply once before rendering and still validates publications", async () => {
+    const { subject, pending, decode } = setup();
+    const startup = subject.initializePopup();
+    pending[0]!.resolve({ ok: true, snapshot: state(1) });
+    await startup;
+    expect(subject.snapshot?.profile?.userId).toBe(PROFILE.userId);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(subject.render({ status: "connected" }, true)).toBe(false);
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(subject.communicationFailed).toBe(true);
+  });
+
   it("follows the reply to its first snapshot request", async () => {
     const { subject, pending, sent } = setup();
     void subject.initializePopup();

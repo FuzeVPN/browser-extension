@@ -5,6 +5,7 @@ import {
   type GuardedRequest,
   type RouteGuardState,
 } from "../../../src/core/background/route-guard";
+import * as siteExclusions from "../../../src/core/shared/site-exclusions";
 
 const ROOT = "moz-extension://bca3eea0-32d4-497c-bd3b-4ae589202204/";
 const endpoint = { host: "proxy.fuzevpn.example", port: 443 };
@@ -36,6 +37,7 @@ function request(change: Partial<GuardedRequest> = {}): GuardedRequest {
 
 describe("Firefox actual request route guard", () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -210,6 +212,44 @@ describe("Firefox actual request route guard", () => {
     await expect(guard.decide(request({ url: "https://127.0.0.1/" }), true)).resolves.toEqual({
       cancel: true,
     });
+  });
+
+  it("normalizes each shared entry once but decides each destination against the current list", async () => {
+    const normalize = vi.spyOn(siteExclusions, "normalizeSavedExclusion");
+    const exclusions = [{ domain: "example.com", includeSubdomains: false }];
+    const { guard } = fixture({ mode: "block", isCurrent: current, exclusions });
+    await expect(guard.decide(request(), false)).resolves.toEqual({});
+    await expect(guard.decide(request(), true)).resolves.toEqual({});
+    await expect(guard.decide(request({ url: "https://other.com/" }), true)).resolves.toEqual({
+      cancel: true,
+    });
+    expect(normalize).toHaveBeenCalledOnce();
+
+    exclusions.length = 0;
+    await expect(guard.decide(request(), true)).resolves.toEqual({ cancel: true });
+    exclusions.push({ domain: "example.com", includeSubdomains: false });
+    await expect(guard.decide(request(), true)).resolves.toEqual({});
+    expect(normalize).toHaveBeenCalledTimes(2);
+  });
+
+  it("revalidates either field changed in place before headers", async () => {
+    const entry = { domain: "example.com", includeSubdomains: true };
+    const { guard } = fixture({ mode: "block", isCurrent: current, exclusions: [entry] });
+    const child = request({ url: "https://shop.example.com/" });
+    await expect(guard.decide(child, false)).resolves.toEqual({});
+    entry.includeSubdomains = false;
+    await expect(guard.decide(child, true)).resolves.toEqual({ cancel: true });
+    await expect(guard.decide(request(), true)).resolves.toEqual({});
+
+    entry.domain = "127.0.0.1";
+    await expect(guard.decide(request({ url: "https://127.0.0.1/" }), true)).resolves.toEqual({
+      cancel: true,
+    });
+    entry.domain = "other.com";
+    const other = request({ url: "https://other.com/" });
+    await expect(guard.decide(other, false)).resolves.toEqual({});
+    Object.assign(entry, { includeSubdomains: 0 });
+    await expect(guard.decide(other, true)).resolves.toEqual({ cancel: true });
   });
 
   it("rechecks transitions before headers instead of retaining the earlier allowance", async () => {
