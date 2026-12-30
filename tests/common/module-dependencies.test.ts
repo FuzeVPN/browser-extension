@@ -113,8 +113,18 @@ describe("module dependencies", () => {
 
   it("keeps the dependencies between controller domains acyclic", () => {
     const graph = controllerGraph();
-    expect(graph.get(directory + "mutations.ts")).toContain(directory + "operations.ts");
+    expect(graph.get(directory + "exclusions.ts")).toContain(directory + "operations.ts");
     expect(graph.get(directory + "state.ts")).toContain(directory + "retry.ts");
     checkAcyclic(graph);
+  });
+
+  it("limits the number of direct dependencies of controller domains", () => {
+    const graph = controllerGraph();
+    let total = 0;
+    for (const [file, targets] of graph) {
+      expect(targets.size, file + " -> " + [...targets].join(", ")).toBeLessThanOrEqual(15);
+      total += targets.size;
+    }
+    expect(total).toBeLessThanOrEqual(382);
   });
 });

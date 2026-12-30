@@ -7,12 +7,14 @@ import {
   withSuspensionCause,
   type SecurityState,
 } from "../../shared/security";
+import { computeRefreshAt } from "../session-refresh";
 import { SafetyError } from "../network-safety";
 import { boundedRead } from "../../shared/read-deadline";
 import { assertGuarded, assertWebRtcProtected } from "../../../platform/contracts/network-safety";
 import {
   LocalError,
   StorageRefusedError,
+  fromStorage,
   isSilence,
   securityKey,
   persistently,
@@ -332,4 +334,79 @@ export async function prepareAuthorizationRecord(
   if (this.creationVerifiable()) await this.scheduleCreationCheck();
   else await this.dependencies.alarms.clearReconnect();
   return confirmed;
+}
+
+type RetainedSessionContext = Scope<
+  | "activeSession"
+  | "assertCurrent"
+  | "assertNoProxyRefusal"
+  | "authorizeSession"
+  | "authorizedSessionId"
+  | "canUseCredentials"
+  | "credentialsAllowed"
+  | "exclusionsInterrupted"
+  | "inspectSafety"
+  | "isProxyExpired"
+  | "locationChangeOf"
+  | "refreshResumeAt"
+  | "retiredSessions"
+  | "scheduleRetainedSession"
+  | "scheduleSession"
+  | "security"
+  | "sessionRenewals"
+  | "writeTransient",
+  "now" | "storage"
+>;
+
+/** Caller holds stateMutation: authorizes the active session again with its renewal. */
+export async function reauthorizeRetainedSession(
+  this: RetainedSessionContext,
+  session: ProxySession,
+  id: number,
+): Promise<void> {
+  // A location chosen meanwhile is not that of this session: its reconnection follows it.
+  if (this.exclusionsInterrupted() && !this.locationChangeOf(id)) return this.inspectSafety();
+  await persistently(() => this.authorizeSession(session, id));
+  await this.scheduleRetainedSession(session, id);
+  // A TLS refusal received after authorization still forbids protection.
+  this.assertNoProxyRefusal(session);
+}
+
+/** Caller holds stateMutation; retaining credentials also retains their renewal budget. */
+export async function scheduleRetainedSession(
+  this: RetainedSessionContext,
+  session: ProxySession,
+  expectedId: number,
+  deferUntil = 0,
+): Promise<void> {
+  this.assertCurrent(expectedId);
+  if (
+    this.activeSession !== session ||
+    this.authorizedSessionId !== session.id ||
+    !this.credentialsAllowed ||
+    !this.security.protectionRequested ||
+    this.isProxyExpired(session)
+  )
+    return;
+  let transient = await fromStorage(boundedRead(this.dependencies.storage.readTransient()));
+  this.assertCurrent(expectedId);
+  if (this.activeSession !== session || !this.canUseCredentials() || this.isProxyExpired(session))
+    return;
+  if (transient.proxySession?.id !== session.id) {
+    // The mutation queue has settled any superseded write. Commit the retained
+    // session and its own budget before confirming selection or scheduling it.
+    const renewal = this.sessionRenewals.get(session);
+    if (!renewal) throw new SafetyError("traffic_guard_failed");
+    transient = { proxySession: session, ...renewal, retiredSessions: this.retiredSessions };
+    await this.writeTransient(transient);
+    this.assertCurrent(expectedId);
+  }
+  const resumeAt = this.refreshResumeAt(session, transient);
+  await this.scheduleSession(
+    session,
+    resumeAt === null
+      ? null
+      : Math.max(computeRefreshAt(session, this.dependencies.now()), resumeAt, deferUntil),
+  );
+  this.assertCurrent(expectedId);
 }

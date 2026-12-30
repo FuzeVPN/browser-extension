@@ -106,6 +106,10 @@ Validation builds all three distributions under `dist/chrome`, `dist/edge` and
 `dist/firefox`. To build without running checks, use `npm run build`. Individual
 targets are available as `build:chrome`, `build:edge` and `build:firefox`.
 
+Run `npm run lint:firefox` to recheck the [desktop Firefox build](docs/TESTING.md#firefox-desktop-validation).
+The command preserves Mozilla's JSON report and flags unexpected warnings.
+Run `npm run audit:dependencies` separately to check the lockfile against the npm registry.
+
 Validation includes an unfiltered `npm run validate:tests` run to check that each
 registered acceptance test passes exactly once. The [release checks](docs/TESTING.md#release-blockers)
 also require a clean candidate commit and a complete native run on all three browsers.

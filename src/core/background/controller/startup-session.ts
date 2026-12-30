@@ -148,11 +148,6 @@ export async function finishSignedOutStartup(
   if (logoutOutcome) this.publish({ logoutOutcome });
 }
 
-export function clearStartupProxyFailures(this: Context): void {
-  this.startupProxyFailures.length = 0;
-  this.startupProxyFailureOverflow = false;
-}
-
 function trackUncertainStartupCreation(context: Context): void {
   // An unanswered creation suspends the retries for as long as its marker stands,
   // which a refusal with a cause of its own can make longer than any session lives.

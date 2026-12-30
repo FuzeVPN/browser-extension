@@ -3,7 +3,14 @@
 import type { ProxySession } from "../../api/types";
 import { CLOCK_TOLERANCE_MS, STABLE_CONNECTION_MS } from "../../shared/config";
 import type { ProxyErrorProvenance } from "../../../platform/contracts/extension-api";
-import { LocalError, isProxyCertificateError, isOverOnceClockIsRight } from "./support";
+import { assertGuarded } from "../../../platform/contracts/network-safety";
+import {
+  LocalError,
+  asError,
+  mapError,
+  isProxyCertificateError,
+  isOverOnceClockIsRight,
+} from "./support";
 import type { Scope } from "./context";
 import { type ProxyControlLevel, ProxyControlError } from "../proxy-controller";
 
@@ -178,6 +185,91 @@ export async function handleProxyAuthenticationFailure(
   // obtain fresh credentials; do not automatically loop on authentication failures.
   await this.enterFailure(new LocalError("proxy_authentication_failed"), id, false);
   void this.safeRevoke(session.id, token);
+}
+
+type PrivacyContext = Scope<
+  | "assertCurrent"
+  | "clearestFailure"
+  | "credentialsAllowed"
+  | "enterFailure"
+  | "exclusions"
+  | "initializeAfterChange"
+  | "inspectSafety"
+  | "isCurrent"
+  | "operationId"
+  | "privacyFailure"
+  | "publish"
+  | "requiresWebRtc"
+  | "resumeAfterHold"
+  | "safetyStatus"
+  | "security"
+  | "snapshot"
+  | "standingFailure"
+  | "startupGuardFailure"
+  | "startupSecondaryStorageLoaded"
+  | "stillHeld"
+  | "withStateMutation",
+  "safety"
+>;
+
+export async function handlePrivacyChange(this: PrivacyContext): Promise<void> {
+  await this.initializeAfterChange();
+  if (!this.startupSecondaryStorageLoaded) return;
+  if (this.startupGuardFailure) return;
+  const id = this.operationId;
+  const inspection: { failure: Error | null } = { failure: null };
+  await this.withStateMutation(async () => {
+    this.assertCurrent(id);
+    await this.inspectSafety();
+    this.assertCurrent(id);
+    const guardRequired =
+      this.security.protectionRequested ||
+      this.exclusions.pending ||
+      this.exclusions.getState().error;
+    const webRtcRequired = this.requiresWebRtc();
+    if (webRtcRequired && !this.safetyStatus.webRtcProtected) {
+      // A temporary blocked route needs RTC confinement even when the user's
+      // optional setting for an authorized session is disabled.
+      await this.dependencies.safety.setWebRtc(true).catch(() => undefined);
+      this.assertCurrent(id);
+      await this.inspectSafety();
+      this.assertCurrent(id);
+    }
+    if (guardRequired) {
+      try {
+        assertGuarded(this.safetyStatus, webRtcRequired);
+      } catch (error) {
+        inspection.failure = await this.clearestFailure(asError(error));
+        this.assertCurrent(id);
+      }
+    }
+    if (!inspection.failure) this.privacyFailure = null;
+    if (inspection.failure) this.publish({ protected: false, error: mapError(inspection.failure) });
+    // The setting is ours again.
+    else if (this.snapshot.error === "webrtc_control_unavailable") {
+      const error = await this.stillHeld();
+      this.assertCurrent(id);
+      this.publish({ error });
+    } else this.publish({});
+    if (!inspection.failure) await this.resumeAfterHold(id);
+  });
+  if (!this.isCurrent(id) || !this.security.protectionRequested) return;
+  if (!inspection.failure) return;
+  const code = mapError(inspection.failure);
+  // Recording a failure closes the guard again, which writes the settings. Firefox reports
+  // each write of the extension which holds a setting, even one which changes nothing: the
+  // failure which already stands would be recorded again for its own events, without end.
+  if (
+    this.privacyFailure?.operation === id &&
+    this.privacyFailure.code === code &&
+    !this.credentialsAllowed &&
+    this.standingFailure() !== null
+  )
+    return;
+  const recording = this.enterFailure(inspection.failure, id);
+  // Its own operation, which it starts at once: anything tried later has another one.
+  this.privacyFailure = { operation: this.operationId, code };
+  await recording;
 }
 
 export async function handleProxyControlLost(

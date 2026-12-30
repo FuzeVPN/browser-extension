@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { EXPIRY_RECONNECT_DELAY_MS } from "../../shared/config";
+import { withSuspensionCause } from "../../shared/security";
 import { boundedRead } from "../../shared/read-deadline";
 import type { ConnectionRecorder } from "./contracts";
-import { SelectionSupersededError, persistently } from "./support";
+import { LocalError, SelectionSupersededError, failedCommand, persistently } from "./support";
 import type { Scope, Controller as AppController } from "./context";
 
 type Context = Scope<
@@ -175,4 +176,106 @@ export async function releaseIdleRoute(this: Context): Promise<void> {
   } catch {
     // The outcome of the mutation stands. The next one tries again.
   }
+}
+
+type MutationContext = Scope<
+  | "releaseIdleRoute"
+  | "routeIsIdle"
+  | "startupGuardFailure"
+  | "startupStorageLoaded"
+  | "stateMutation"
+>;
+
+export async function withStateMutation<T>(
+  this: MutationContext,
+  mutation: () => T | Promise<T>,
+): Promise<T> {
+  if (!this.startupStorageLoaded) throw new LocalError("storage_unavailable");
+  const previous = this.stateMutation;
+  let release!: () => void;
+  this.stateMutation = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return await mutation();
+  } finally {
+    if (this.startupGuardFailure === null && this.routeIsIdle()) await this.releaseIdleRoute();
+    release();
+  }
+}
+
+type StartupRepairContext = Scope<
+  "initialization" | "startupGuardFailure" | "startupRecoveryCommands" | "withStateMutation"
+>;
+
+/**
+ * A mutation which arms or releases a guard of its own after a start-up which was refused,
+ * or which could not read its stores. The events of its writes would try that start-up again
+ * in the middle of it, which would take that guard for the one of a requested connection:
+ * they wait for its end.
+ */
+export function beforeStartupRepair<T>(
+  this: StartupRepairContext,
+  mutation: () => Promise<T>,
+): Promise<T> {
+  const change = this.withStateMutation(mutation);
+  if (this.startupGuardFailure !== null || !this.initialization) {
+    const ended = change.then(() => ({ ok: true }), failedCommand);
+    this.startupRecoveryCommands.add(ended);
+    void ended.then(() => this.startupRecoveryCommands.delete(ended));
+  }
+  return change;
+}
+
+type ProtectionContext = Scope<
+  | "assertCurrent"
+  | "assertSelectionOwner"
+  | "blockSafety"
+  | "creationMarkerOwner"
+  | "inspectSafety"
+  | "proxyCreations"
+  | "security"
+  | "settingHeld"
+  | "withStateMutation"
+  | "writeSecurity"
+>;
+
+export function prepareConnectionProtection(
+  this: ProtectionContext,
+  id: number,
+  selectionRevision: number,
+  requestedLocationId: string | null,
+  manual: boolean,
+): Promise<void> {
+  return this.withStateMutation(async () => {
+    this.assertCurrent(id);
+    this.assertSelectionOwner(selectionRevision, requestedLocationId);
+    this.settingHeld = null;
+    this.security = withSuspensionCause(
+      {
+        ...this.security,
+        protectionRequested: true,
+        retrySuspended: false,
+        selectedLocationId: requestedLocationId ?? this.security.selectedLocationId,
+        // An attempt of the user takes the place of the scheduled one: superseded by a
+        // preference, it is made again at once and not at that earlier deadline.
+        ...(manual ? { capacityBlockedLocationId: null, nextRetryAt: null } : {}),
+      },
+      null,
+    );
+    delete this.security.heldSince;
+    if (manual) delete this.security.limitedRetries;
+    // An earlier request still unanswered keeps its marker: only its answer settles
+    // it, and resumes the retries which this attempt may leave deferred.
+    if (
+      ![...this.proxyCreations].some((creation) => creation.sequence === this.creationMarkerOwner)
+    )
+      this.creationMarkerOwner = 0;
+    await this.blockSafety(this.security.killSwitchEnabled);
+    this.assertCurrent(id);
+    await this.writeSecurity();
+    this.assertCurrent(id);
+    await this.inspectSafety();
+  });
 }

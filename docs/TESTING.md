@@ -49,8 +49,11 @@ The composition tests check prototype methods, independent workers, shared
 startup promises, competing writes and short reconnect timers. The dependency
 tests follow imports across `src` for both platform aliases, including types.
 They also check the methods requested by controller domains through `Scope`
-and direct accesses on `this`. A failure prints the path back to the first
-repeated module. Runtime behavior of deferred callbacks still needs tests.
+and direct accesses on `this`. A cycle failure prints the path back to the
+first repeated module. Each controller file may depend on at most 15 other
+files in the controller. The total limit is 382 directed file pairs, including
+`state.ts`. Multiple calls from one file to another count once. Deferred
+callbacks still need runtime tests.
 
 `npm run lint` enforces a cyclomatic complexity limit of 20 and a limit of
 100 lines per production TypeScript function, excluding blank lines and
@@ -265,9 +268,20 @@ STUN/TURN path. The reports identify the browser versions actually used.
 Screenshots cover the popup document at popup width and the assistance page.
 Toolbar anchoring and screen reader behavior require separate checks.
 
-`addons-linter` reports an Android minimum-version warning for `data_collection_permissions`
-introduced on Android 142. This project targets desktop Firefox 140; the warning does
-not change that desktop target.
+## Firefox desktop validation
+
+`npm run lint:firefox` checks the built manifest against the source and runs
+Mozilla's validator on the complete Firefox distribution. The build rejects
+`gecko_android`, which would [enable Android distribution](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings#gecko_android).
+Firefox supports [built-in data consent](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
+from desktop 140 and Android 142. The validator also checks the desktop minimum
+against Android. Its JSON report is printed unchanged.
+
+Errors, inconsistent counts and unexpected warnings fail validation. A single
+Android warning about `gecko.data_collection_permissions` is informational only
+when its code, description, file and the desktop 140 target all match. A clean
+report also passes. [Regression tests](../tests/common/firefox-validator.test.ts)
+cover the decision and the parser used by the validator.
 
 ## IP observation recovery
 
@@ -676,7 +690,9 @@ Dependency audit results apply to the versions checked at the time of execution.
 The check rejects inconsistent reports and blocks high or critical advisories
 unless a current exception covers the affected package.
 [Exceptions](../scripts/dependency-audit-exceptions.json) specify an advisory,
-package, reason and last accepted date. Unit tests use a simulated registry.
+package, reason and last accepted date. The list is currently empty. Unit
+tests use a simulated registry and reject new exceptions for the validator's
+`domutils` and `parse5` dependencies.
 
 In CI the audit has its own job, which fails without holding back the packages: an
 advisory on a development tool must not delay a release which does not contain it. Look at

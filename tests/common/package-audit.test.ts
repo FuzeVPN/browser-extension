@@ -74,7 +74,7 @@ describe("source package audit", () => {
     expect(manifest.host_permissions).toEqual(["https://api.fuzevpn.com/*", "<all_urls>"]);
     expect(manifest).not.toHaveProperty("content_scripts");
     expect(manifest).not.toHaveProperty("minimum_chrome_version");
-    expect(manifest.browser_specific_settings).toMatchObject({
+    expect(manifest.browser_specific_settings).toEqual({
       gecko: {
         id: "fuzevpn-firefox@vpn1euro.com",
         strict_min_version: "140.0",
