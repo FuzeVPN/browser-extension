@@ -28,7 +28,7 @@
     "audit:dist": "node scripts/audit-dist.mjs",
     "audit:publication": "node scripts/audit-publication.mjs --history",
     "audit:dependencies": "node scripts/audit-dependencies.mjs",
-    "lint:firefox": "addons-linter --output json dist/firefox",
+    "lint:firefox": "node scripts/lint-firefox.mjs",
     "validate": "npm run format:check && npm run typecheck && npm run lint && npm run validate:tests && npm run build && npm run audit:dist && npm run lint:firefox",
     "validate:browser": "node scripts/validate-browser.mjs",
     "validate:tests": "node scripts/validate-tests.mjs",
@@ -41,7 +41,7 @@
     "@types/chrome": "^0.1.1",
     "@types/firefox-webext-browser": "^143.0.0",
     "@types/node": "^24.3.0",
-    "addons-linter": "10.13.0",
+    "addons-linter": "10.18.0",
     "eslint": "^10.9.1",
     "geckodriver": "^6.1.1",
     "globals": "^16.3.0",
@@ -55,10 +55,12 @@
   },
   "overrides": {
     "css-what": "8.1.0",
-    "minimatch@^10.0.0": "11.0.12",
+    "minimatch@^10.0.0": "11.0.31",
     "image-size": "^2.0.3",
     "cheerio@1.2.0": {
-      "encoding-sniffer": "1.0.2"
+      "encoding-sniffer": "1.0.2",
+      "domutils": "4.1.2",
+      "parse5": "8.1.1"
     }
   }
 }

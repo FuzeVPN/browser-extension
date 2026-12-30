@@ -2,7 +2,7 @@
 
 import { ApiError } from "../../api/client";
 import type { Location, ProxySession } from "../../api/types";
-import { MAX_LIMITED_RETRIES, withSuspensionCause } from "../../shared/security";
+import { MAX_LIMITED_RETRIES } from "../../shared/security";
 import type { CommandResult } from "../../shared/messages";
 import type { ConnectionTrace } from "../connection-journal";
 import type { ConnectionRecorder } from "./contracts";
@@ -24,13 +24,11 @@ type Context = Scope<
   | "assertSelectionOwner"
   | "assertSessionLocation"
   | "authorizeSession"
-  | "blockSafety"
   | "commitCreatedSession"
   | "commitCreationMarker"
   | "connectionAttempt"
   | "connectionTarget"
   | "createSignedProxySession"
-  | "creationMarkerOwner"
   | "credentialsAllowed"
   | "deferToServerDelay"
   | "discardSupersededSession"
@@ -40,12 +38,10 @@ type Context = Scope<
   | "handleOperationError"
   | "hastenAccount"
   | "hydrateAccount"
-  | "inspectSafety"
   | "isCurrent"
   | "pendingSessions"
   | "persisted"
   | "prepareConnectionProtection"
-  | "proxyCreations"
   | "publish"
   | "reconnectDueAt"
   | "refusalCleanup"
@@ -60,7 +56,6 @@ type Context = Scope<
   | "security"
   | "selectionRevision"
   | "sessionActivatedAt"
-  | "settingHeld"
   | "settleAbandonedCreation"
   | "settleFailedCreation"
   | "snapshot"
@@ -70,7 +65,6 @@ type Context = Scope<
   | "traceConnection"
   | "traceConnectionFailure"
   | "withStateMutation"
-  | "writeSecurity"
   | "writeTransient",
   "now" | "proxy" | "resolveAutomaticLocation" | "storage"
 >;
@@ -227,45 +221,6 @@ export async function failConnectionAttempt(
   if (isUnauthorized(error)) await this.handleOperationError(error, false);
   else await this.enterFailure(error, operation.id, true, false, scheduled);
   return failedCommand(error);
-}
-
-export function prepareConnectionProtection(
-  this: Context,
-  id: number,
-  selectionRevision: number,
-  requestedLocationId: string | null,
-  manual: boolean,
-): Promise<void> {
-  return this.withStateMutation(async () => {
-    this.assertCurrent(id);
-    this.assertSelectionOwner(selectionRevision, requestedLocationId);
-    this.settingHeld = null;
-    this.security = withSuspensionCause(
-      {
-        ...this.security,
-        protectionRequested: true,
-        retrySuspended: false,
-        selectedLocationId: requestedLocationId ?? this.security.selectedLocationId,
-        // An attempt of the user takes the place of the scheduled one: superseded by a
-        // preference, it is made again at once and not at that earlier deadline.
-        ...(manual ? { capacityBlockedLocationId: null, nextRetryAt: null } : {}),
-      },
-      null,
-    );
-    delete this.security.heldSince;
-    if (manual) delete this.security.limitedRetries;
-    // An earlier request still unanswered keeps its marker: only its answer settles
-    // it, and resumes the retries which this attempt may leave deferred.
-    if (
-      ![...this.proxyCreations].some((creation) => creation.sequence === this.creationMarkerOwner)
-    )
-      this.creationMarkerOwner = 0;
-    await this.blockSafety(this.security.killSwitchEnabled);
-    this.assertCurrent(id);
-    await this.writeSecurity();
-    this.assertCurrent(id);
-    await this.inspectSafety();
-  });
 }
 
 /** Only a new connection can fall back to a previously saved target. */

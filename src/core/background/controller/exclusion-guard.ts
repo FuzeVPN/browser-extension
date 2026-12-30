@@ -141,11 +141,3 @@ export async function releaseExclusionGuard(this: Context): Promise<void> {
   await this.dependencies.safety.release();
   await this.forgetTemporaryGuard();
 }
-
-/**
- * The browser stays blocked, and the session in place waits: whatever finishes that
- * change authorizes it again. No one else can meanwhile, nor has to give it up for that.
- */
-export function exclusionsInterrupted(this: Context): boolean {
-  return this.exclusions.pending || this.exclusions.getState().error;
-}

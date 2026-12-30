@@ -9,22 +9,18 @@ type Context = Scope<
   | "activeSession"
   | "assertNoProxyRefusal"
   | "authorizedSessionId"
-  | "clearTransientCredentials"
   | "credentialsAllowed"
   | "hasProxyRefusal"
   | "isProxyExpired"
-  | "isRetainedAuthorizedSession"
   | "isRetainedSession"
   | "persisted"
   | "proxyRefusal"
-  | "safeRevoke"
   | "security"
   | "sessionProxyRefusals"
   | "startupGeneration"
   | "startupProxyErrorCode"
   | "startupProxyFailureOverflow"
   | "startupProxyFailures"
-  | "withStateMutation"
 >;
 
 /**
@@ -58,6 +54,13 @@ export function assertNoProxyRefusal(this: Context, session: ProxySession): void
   if (refusal) throw new LocalError(refusal);
 }
 
+export function clearStartupProxyFailures(
+  this: Scope<"startupProxyFailureOverflow" | "startupProxyFailures">,
+): void {
+  this.startupProxyFailures.length = 0;
+  this.startupProxyFailureOverflow = false;
+}
+
 export function startupProxyErrorCode(this: Context, session: ProxySession): AppErrorCode | null {
   if (this.startupProxyFailureOverflow) return "proxy_unavailable";
   return (
@@ -80,26 +83,6 @@ export function isRetainedAuthorizedSession(
     this.security.protectionRequested &&
     this.isRetainedSession(session)
   );
-}
-
-/**
- * Revokes the session of an attempt superseded while installing it, unless it is the
- * authorized one. Neither a command which waits for the mutation lock nor a later
- * worker may then authorize it: it is forgotten at once, and its stored copy next.
- */
-export async function discardSupersededSession(
-  this: Context,
-  session: ProxySession,
-  token: string | undefined,
-): Promise<void> {
-  if (this.isRetainedAuthorizedSession(session, token)) return;
-  void this.safeRevoke(session.id, token);
-  if (this.activeSession === session) this.activeSession = null;
-  // The session in place instead stores its own copy with its next renewal deadline.
-  if (this.activeSession) return;
-  await this.withStateMutation(async () => {
-    if (!this.activeSession) await this.clearTransientCredentials();
-  }).catch(() => undefined);
 }
 
 /**

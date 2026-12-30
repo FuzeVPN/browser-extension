@@ -49,6 +49,8 @@ export async function manifestFor(target) {
   if (target === "firefox") {
     if (manifest.browser_specific_settings?.gecko?.id !== EXPECTED_IDENTITIES.firefox)
       throw new Error("Firefox identity differs from the existing add-on");
+    if (Object.hasOwn(manifest.browser_specific_settings, "gecko_android"))
+      throw new Error("This build targets desktop Firefox only");
     if (manifest.key || manifest.background.service_worker)
       throw new Error("Chromium capabilities in Firefox manifest");
   } else {

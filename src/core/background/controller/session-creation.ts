@@ -220,6 +220,25 @@ export async function createSignedProxySession(
   throw new DeviceRecoveryExhaustedError();
 }
 
+type DeviceRecoveryContext = Scope<
+  "deviceDatabaseOpened" | "isCurrent" | "operationId" | "persisted" | "withStateMutation",
+  "identity"
+>;
+
+export async function allowExplicitDeviceRecovery(this: DeviceRecoveryContext): Promise<boolean> {
+  const userId = this.persisted.profile?.userId;
+  if (!userId) return true;
+  const id = this.operationId;
+  await this.deviceDatabaseOpened();
+  return this.withStateMutation(async () => {
+    if (!this.isCurrent(id) || this.persisted.profile?.userId !== userId) return false;
+    const deviceId = await this.dependencies.identity.getDeviceId(userId);
+    if (!this.isCurrent(id)) return false;
+    await this.dependencies.identity.allowRecoveryRetry(userId, deviceId);
+    return this.isCurrent(id);
+  });
+}
+
 export function rotateRejectedIdentity(
   this: Context,
   {

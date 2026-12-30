@@ -54,7 +54,9 @@ npm run validate
 node scripts/verify-dist.mjs
 ```
 
-`validate` runs formatting, TypeScript, ESLint, unit tests, build, distribution audits and Firefox validation through Mozilla's `addons-linter` 10.13.0. This is the validator used by `web-ext` and addons.mozilla.org; the project invokes it directly without the Android tooling dependency. The evidence-producing unit runner additionally rejects out-of-project writes and reports failure if inputs change while tests execute. Tests use synthetic accounts and dependencies.
+`validate` runs formatting, TypeScript, ESLint, unit tests, build, distribution audits and Firefox validation through Mozilla's `addons-linter` 10.18.0. Run `npm run lint:firefox` to repeat just the [desktop validation](docs/TESTING.md#firefox-desktop-validation) on the current build. The evidence-producing unit runner additionally rejects out-of-project writes and reports failure if inputs change while tests execute. Tests use synthetic accounts and dependencies.
+
+The lockfile pins `parse5` 8.1.1 and `domutils` 4.1.2 under Cheerio 1.2.0. Use the project command for Firefox validation. The standalone linter CLI lacks the [compatibility code](scripts/firefox-validator.mjs) that supplies the DOM predicates required by Cheerio's selectors. The code restores the original module exports immediately after loading Cheerio. It runs only in the build tools. When Cheerio adopts both major versions, revisit the overrides and remove the compatibility code after the parser tests and Firefox validation pass.
 
 The unit step runs `npm run validate:tests` once without filters. A missing, skipped,
 failed or duplicate acceptance scenario fails validation. CI saves the resulting

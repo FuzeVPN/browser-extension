@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { ApiError } from "../../api/client";
+import type { ProxySession } from "../../api/types";
 import type { AppErrorCode } from "../../shared/state";
 import { LocalError, isUnauthorized, mapError, isProxyControlError } from "./support";
 import type { Scope } from "./context";
@@ -32,6 +33,34 @@ type Context = Scope<
   | "withStateMutation"
   | "writeSecurity"
 >;
+
+type SupersededSessionContext = Scope<
+  | "activeSession"
+  | "clearTransientCredentials"
+  | "isRetainedAuthorizedSession"
+  | "safeRevoke"
+  | "withStateMutation"
+>;
+
+/**
+ * Revokes the session of an attempt superseded while installing it, unless it is the
+ * authorized one. Neither a command which waits for the mutation lock nor a later
+ * worker may then authorize it: it is forgotten at once, and its stored copy next.
+ */
+export async function discardSupersededSession(
+  this: SupersededSessionContext,
+  session: ProxySession,
+  token: string | undefined,
+): Promise<void> {
+  if (this.isRetainedAuthorizedSession(session, token)) return;
+  void this.safeRevoke(session.id, token);
+  if (this.activeSession === session) this.activeSession = null;
+  // The session in place instead stores its own copy with its next renewal deadline.
+  if (this.activeSession) return;
+  await this.withStateMutation(async () => {
+    if (!this.activeSession) await this.clearTransientCredentials();
+  }).catch(() => undefined);
+}
 
 /**
  * A newer selection superseded an attempt before it created a session. Its creation

@@ -21,8 +21,8 @@ Cette façade expose les commandes et les lectures publiques. Le répertoire
 | Contrôle du proxy                   | `proxy-events`, `proxy-control`, `session-refusal`                                                                                    |
 | Horloges, alarmes et renouvellement | `clock`, `alarms`, `alarm-recovery`, `renewal`, `retry`                                                                               |
 | Échec et reprise d’une opération    | `operation-recovery`, `failures`, `failure-policy`                                                                                    |
-| Arrêt et révocation                 | `stop-commands`, `stop-order`, `disconnect`, `logout`, `cleanup`, `cleanup-history`                                                   |
-| État, commandes et diagnostics      | `operations`, `mutations`, `persistence`, `snapshot`, `diagnostics`                                                                   |
+| Arrêt et révocation                 | `stop-commands`, `stop-order`, `disconnect`, `logout`, `cleanup`                                                                      |
+| État, commandes et diagnostics      | `operations`, `persistence`, `snapshot`, `diagnostics`                                                                                |
 
 Chaque domaine exporte des fonctions qui reçoivent le contrôleur comme `this`.
 Le type `Scope` de `context.ts` limite les champs, les opérations et les services
@@ -34,16 +34,26 @@ de `support.ts`. À l’exécution, ils ne s’importent pas les uns les autres.
 `actions.ts` réexporte les méthodes de chaque domaine. Deux exports homonymes
 provoquent une erreur TypeScript. `state.ts` les installe une seule fois sur le
 prototype avec les mêmes attributs qu’une méthode de classe. Chaque instance
-conserve ses propres champs et sa propre file de mutations. Le module `mutations`
-gère la file. La façade assemble les types des actions et de l’instance, en
+conserve ses propres champs et sa propre file de mutations. Le module `operations`
+sérialise les mutations avec `withStateMutation` et suit les réparations en cours
+avec `beforeStartupRepair`. La façade assemble les types des actions et de l’instance, en
 conservant le type de retour générique des deux opérations de verrouillage.
 Un appel entre domaines passe par le même récepteur, sans promesse intermédiaire.
 
 Le [test des dépendances](../tests/common/module-dependencies.test.ts) vérifie que
 les imports de tout `src`, types inclus, restent acycliques pour chaque résolution
 de `@platform`. Il contrôle aussi les méthodes demandées par les domaines dans
-leur `Scope` et les accès directs sur `this`. Les appels récursifs pendant la
-restauration restent dans `initialization`.
+leur `Scope` et les accès directs sur `this`. Il compte une dépendance par paire
+orientée de fichiers distincts, même si plusieurs méthodes sont demandées.
+Le plafond est de 15 cibles par fichier et de 382 dépendances directes pour
+les 49 domaines et `state.ts`. Les appels récursifs pendant la restauration
+restent dans `initialization`.
+
+La réautorisation d’une session conservée et la programmation de son renouvellement
+se trouvent dans `authorization`. Les changements de confidentialité arrivent
+dans `proxy-events`. Le module `cleanup` regroupe les révocations et la reprise
+des nettoyages différés. Les deux groupes conservent des portées distinctes pour
+limiter l’accès aux services de stockage et à l’API.
 
 Une échéance de reconnexion peut déclencher une nouvelle commande. Le domaine
 `operations` enregistre l’alarme persistante et demande à `scheduleResume` un

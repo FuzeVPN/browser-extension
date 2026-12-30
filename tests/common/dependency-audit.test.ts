@@ -309,4 +309,9 @@ describe("the dependency gate of the workflow", () => {
       expect(Date.parse(until)).toBeLessThanOrEqual(Date.parse("2027-03-23"));
     }
   });
+
+  it("keeps the HTML validator dependencies off the exception list", () => {
+    const listed = readExceptions(listedExceptions());
+    expect(listed.filter((entry) => ["domutils", "parse5"].includes(entry.package))).toEqual([]);
+  });
 });

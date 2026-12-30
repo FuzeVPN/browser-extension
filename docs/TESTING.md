@@ -265,9 +265,20 @@ STUN/TURN path. The reports identify the browser versions actually used.
 Screenshots cover the popup document at popup width and the assistance page.
 Toolbar anchoring and screen reader behavior require separate checks.
 
-`addons-linter` reports an Android minimum-version warning for `data_collection_permissions`
-introduced on Android 142. This project targets desktop Firefox 140; the warning does
-not change that desktop target.
+## Firefox desktop validation
+
+`npm run lint:firefox` checks the built manifest against the source and runs
+Mozilla's validator on the complete Firefox distribution. The build rejects
+`gecko_android`, which would [enable Android distribution](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings#gecko_android).
+Firefox supports [built-in data consent](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/)
+from desktop 140 and Android 142. The validator also checks the desktop minimum
+against Android. Its JSON report is printed unchanged.
+
+Errors, inconsistent counts and unexpected warnings fail validation. A single
+Android warning about `gecko.data_collection_permissions` is informational only
+when its code, description, file and the desktop 140 target all match. A clean
+report also passes. [Regression tests](../tests/common/firefox-validator.test.ts)
+cover the decision and the parser used by the validator.
 
 ## IP observation recovery
 
