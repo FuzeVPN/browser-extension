@@ -96,7 +96,7 @@ function hasStartupConflict(controller: Context): boolean {
 }
 
 function hasStableExclusions(controller: Context): boolean {
-  return !controller.exclusions.pending && !controller.exclusions.getState().error;
+  return !controller.exclusions.interrupted;
 }
 
 export async function readStandingAllowance(this: Context, wait: WaitForRead): Promise<boolean> {

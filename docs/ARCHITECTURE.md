@@ -46,7 +46,7 @@ les imports de tout `src`, types inclus, restent acycliques pour chaque résolut
 de `@platform`. Il contrôle aussi les méthodes demandées par les domaines dans
 leur `Scope` et les accès directs sur `this`. Il compte une dépendance par paire
 orientée de fichiers distincts, même si plusieurs méthodes sont demandées.
-Le plafond est de 15 cibles par fichier et de 382 dépendances directes pour
+Le plafond est de 15 cibles par fichier et de 381 dépendances directes pour
 les 49 domaines et `state.ts`. Les appels récursifs pendant la restauration
 restent dans `initialization`.
 

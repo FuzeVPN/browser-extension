@@ -27,7 +27,7 @@ type Context = Scope<
   | "connectInitialized"
   | "connectionIntentRevision"
   | "deferToServerDelay"
-  | "exclusionsInterrupted"
+  | "exclusions"
   | "expiryRelief"
   | "failureSuspendedRetries"
   | "hasValidApiSession"
@@ -164,7 +164,7 @@ export async function retryAfterStartup(
  * interrupted change of the excluded sites, or the end of a stop which was not confirmed.
  */
 export async function retryWithoutConnection(this: Context): Promise<CommandResult> {
-  const interrupted = this.exclusionsInterrupted();
+  const interrupted = this.exclusions.interrupted;
   if (!interrupted && this.snapshot.blockingScope !== "unverified") return { ok: true };
   const operation = this.operationId;
   const result = await fromStorage(this.retrySiteExclusions()).then(

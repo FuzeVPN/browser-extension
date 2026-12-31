@@ -16,7 +16,7 @@ type Context = Scope<
   | "credentialsAllowed"
   | "disconnectInitialized"
   | "enterFailure"
-  | "exclusionsInterrupted"
+  | "exclusions"
   | "followRequestedLocation"
   | "forgetInvalidAccount"
   | "inspectSafety"
@@ -181,7 +181,7 @@ export async function confirmStopped(this: Context, id: number): Promise<void> {
   const unverified = () =>
     this.isCurrent(id) &&
     !this.security.protectionRequested &&
-    !this.exclusionsInterrupted() &&
+    !this.exclusions.interrupted &&
     this.safetyStatus.blockingScope === "unverified";
   if (!unverified()) return;
   const status = await this.dependencies.safety.inspect().catch(() => null);

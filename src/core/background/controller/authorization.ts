@@ -90,7 +90,7 @@ export async function releaseProtection(
   ]);
   try {
     await step(() => this.dependencies.proxy.clear());
-    if (this.exclusions.pending || this.exclusions.getState().error) {
+    if (this.exclusions.interrupted) {
       await step(() => this.exclusions.rollback()).catch(async (error: unknown) => {
         // A list which storage refuses to settle keeps nobody from stopping.
         if (!(await step(() => this.withdrawUnwrittenExclusions(error)))) throw error;
@@ -176,8 +176,7 @@ export async function nothingInPlace(this: Context, transient: TransientState): 
   if (
     !safety.verifyReleased ||
     this.security.protectionRequested ||
-    this.exclusions.pending ||
-    this.exclusions.getState().error ||
+    this.exclusions.interrupted ||
     transient.proxySession !== null ||
     transient.retiredSessions.length > 0 ||
     transient.refreshAttempts !== 0 ||
@@ -225,8 +224,7 @@ export async function authorizeSession(
   this.assertCurrent(id);
   this.assertNoStartupStop();
   this.assertNoProxyRefusal(session);
-  if (this.exclusions.pending || this.exclusions.getState().error)
-    throw new SafetyError("traffic_guard_failed");
+  if (this.exclusions.interrupted) throw new SafetyError("traffic_guard_failed");
   this.requireToken();
   this.followSessionClock(session);
   if (!this.security.protectionRequested || this.isProxyExpired(session))
@@ -344,7 +342,7 @@ type RetainedSessionContext = Scope<
   | "authorizedSessionId"
   | "canUseCredentials"
   | "credentialsAllowed"
-  | "exclusionsInterrupted"
+  | "exclusions"
   | "inspectSafety"
   | "isProxyExpired"
   | "locationChangeOf"
@@ -365,7 +363,7 @@ export async function reauthorizeRetainedSession(
   id: number,
 ): Promise<void> {
   // A location chosen meanwhile is not that of this session: its reconnection follows it.
-  if (this.exclusionsInterrupted() && !this.locationChangeOf(id)) return this.inspectSafety();
+  if (this.exclusions.interrupted && !this.locationChangeOf(id)) return this.inspectSafety();
   await persistently(() => this.authorizeSession(session, id));
   await this.scheduleRetainedSession(session, id);
   // A TLS refusal received after authorization still forbids protection.

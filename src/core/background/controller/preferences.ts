@@ -27,7 +27,6 @@ type Context = Scope<
   | "credentialsAllowed"
   | "enterFailure"
   | "exclusions"
-  | "exclusionsInterrupted"
   | "followRequestedLocation"
   | "guardRetainedSession"
   | "guardWithoutSession"
@@ -147,7 +146,7 @@ async function applyPreferences(
       (await context.dependencies.proxy.isActiveConfiguration(context.activeSession))
     ) {
       context.assertCurrent(id);
-      if (!context.exclusionsInterrupted()) {
+      if (!context.exclusions.interrupted) {
         await context.authorizeSession(context.activeSession, id);
         await context.scheduleRetainedSession(context.activeSession, id);
       }
@@ -156,7 +155,7 @@ async function applyPreferences(
       context.credentialsAllowed = false;
       if (!context.requiresBlockingGuard()) await context.dependencies.proxy.clear();
     }
-  } else if (context.exclusions.pending || context.exclusions.getState().error) {
+  } else if (context.exclusions.interrupted) {
     await context.blockSafety(true);
   } else {
     await context.dependencies.safety.setWebRtc(false);
@@ -291,7 +290,7 @@ export async function guardRetainedSession(
     !session ||
     !this.security.protectionRequested ||
     !this.isRetainedSession(session) ||
-    this.exclusionsInterrupted()
+    this.exclusions.interrupted
   )
     return null;
   try {

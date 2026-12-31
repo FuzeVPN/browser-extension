@@ -114,7 +114,7 @@ export async function finishSiteExclusions(
     this.assertExclusionOwner(expectedUserId);
     // A settled policy has nothing to resume: applying it again would arm the guard of
     // a transaction for nothing, and leave it armed where its route cannot be written.
-    if (!this.exclusions.pending && !this.exclusions.getState().error) {
+    if (!this.exclusions.interrupted) {
       await this.inspectSafety();
       this.publish({});
       return null;
@@ -187,8 +187,7 @@ export async function applySiteExclusions(
       (applied || (error instanceof DOMException && error.name === "AbortError"));
     if (
       (superseded || (applied && !(error instanceof SafetyError))) &&
-      !this.exclusions.pending &&
-      !this.exclusions.getState().error
+      !this.exclusions.interrupted
     ) {
       // The policy is complete. The newer network operation now owns the
       // traffic guard; its cancellation must not become a policy failure.
@@ -214,8 +213,7 @@ export async function resumeSiteExclusions(
   this: Context,
   manual = false,
 ): Promise<CommandResult | null> {
-  const interrupted = () => this.exclusions.pending || this.exclusions.getState().error;
-  if (!interrupted()) return null;
+  if (!this.exclusions.interrupted) return null;
   if (manual) delete this.security.limitedRetries;
   const operation = this.operationId;
   const intent = this.connectionIntentRevision;
@@ -223,7 +221,7 @@ export async function resumeSiteExclusions(
   try {
     const lost = await fromStorage(
       this.withStateMutation(() =>
-        current() && interrupted() ? this.applySiteExclusions(false) : null,
+        current() && this.exclusions.interrupted ? this.applySiteExclusions(false) : null,
       ),
     );
     if (lost) throw lost.error;
@@ -232,7 +230,7 @@ export async function resumeSiteExclusions(
       // What took over may make no connection. A stop, or a finished change, leaves
       // nothing to try again.
       await this.withStateMutation(async () => {
-        if (interrupted() && isLocalFault(error))
+        if (this.exclusions.interrupted && isLocalFault(error))
           await this.scheduleRestoration(this.reconnectDueAt());
       });
       return supersededCommand();

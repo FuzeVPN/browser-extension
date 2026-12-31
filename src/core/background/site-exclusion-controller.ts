@@ -54,6 +54,20 @@ export class SiteExclusionController {
     return this.record.pending || this.unreadable;
   }
 
+  /** Not a change which only waits: its last step, or the reading of the policy, failed. */
+  get failed(): boolean {
+    return this.error;
+  }
+
+  /**
+   * A change is to be finished: the browser stays blocked, and the session in place waits.
+   * Whatever finishes that change authorizes it again. No one else can meanwhile, nor has
+   * to give it up for that.
+   */
+  get interrupted(): boolean {
+    return this.pending || this.error;
+  }
+
   /**
    * One read at a time: a caller arriving during a read joins it. No read is then left
    * to end, with what storage held when it began, after a caller has moved on. Storage is

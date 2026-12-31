@@ -93,7 +93,7 @@ function exclusionRecoveryFailure(
   if (resumed?.commandError) return resumed;
   // A command received since then may not have started its operation yet.
   if (intent !== controller.connectionIntentRevision) return supersededCommand();
-  if (resumed && !resumed.ok && controller.exclusions.getState().error) return resumed;
+  if (resumed && !resumed.ok && controller.exclusions.failed) return resumed;
   return null;
 }
 
@@ -107,11 +107,7 @@ export async function changeLocation(
   await this.initialize(observer);
   if (!this.startupSecondaryStorageLoaded)
     return failedCommand(new LocalError("storage_unavailable"));
-  if (
-    this.security.protectionRequested &&
-    this.exclusions.getState().error &&
-    !this.startupGuardFailure
-  ) {
+  if (this.security.protectionRequested && this.exclusions.failed && !this.startupGuardFailure) {
     // Neither session could be used before that change is finished. Where it cannot be,
     // the session in place ends, and its reconnection follows this choice.
     const requested = {

@@ -134,7 +134,7 @@ export async function actOnAlarm(
     return;
   }
   // A renewed session could not be used either before that change is finished.
-  if (this.exclusions.getState().error) {
+  if (this.exclusions.failed) {
     const resumed = await this.resumeSiteExclusions();
     if (resumed?.commandError) return;
   }
@@ -207,7 +207,7 @@ export async function retryFromAlarm(this: Context, observer: ConnectionRecorder
     !attempting();
   // A start-up which failed has just tried them itself, and set the next alarm. So does
   // the connection which is due now: trying them twice would spend two of its retries.
-  if (!this.startupGuardFailure && this.exclusions.getState().error && !retried)
+  if (!this.startupGuardFailure && this.exclusions.failed && !retried)
     await this.finishSiteExclusions().catch(() => undefined);
   const due = this.reconnectDueAt();
   if (!this.security.protectionRequested || !due) return;

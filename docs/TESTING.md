@@ -51,7 +51,7 @@ tests follow imports across `src` for both platform aliases, including types.
 They also check the methods requested by controller domains through `Scope`
 and direct accesses on `this`. A cycle failure prints the path back to the
 first repeated module. Each controller file may depend on at most 15 other
-files in the controller. The total limit is 382 directed file pairs, including
+files in the controller. The total limit is 381 directed file pairs, including
 `state.ts`. Multiple calls from one file to another count once. Deferred
 callbacks still need runtime tests.
 

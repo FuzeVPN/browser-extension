@@ -222,10 +222,7 @@ export async function handlePrivacyChange(this: PrivacyContext): Promise<void> {
     this.assertCurrent(id);
     await this.inspectSafety();
     this.assertCurrent(id);
-    const guardRequired =
-      this.security.protectionRequested ||
-      this.exclusions.pending ||
-      this.exclusions.getState().error;
+    const guardRequired = this.security.protectionRequested || this.exclusions.interrupted;
     const webRtcRequired = this.requiresWebRtc();
     if (webRtcRequired && !this.safetyStatus.webRtcProtected) {
       // A temporary blocked route needs RTC confinement even when the user's

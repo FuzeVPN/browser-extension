@@ -132,6 +132,6 @@ describe("module dependencies", () => {
       expect(targets.size, file + " -> " + [...targets].join(", ")).toBeLessThanOrEqual(15);
       total += targets.size;
     }
-    expect(total).toBeLessThanOrEqual(382);
+    expect(total).toBeLessThanOrEqual(381);
   });
 });
