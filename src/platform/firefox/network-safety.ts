@@ -378,7 +378,7 @@ export class PlatformNetworkSafetyService
             const prediction = await nativeRead(() =>
               browser.privacy.network.networkPredictionEnabled.get({}),
             );
-            status.filterActive = predictionOff(prediction.levelOfControl, prediction.value);
+            status.filterActive = heldAt(prediction, false);
           }
           if (!hasOwnedRules && !unexpectedAllow) {
             status.blockingScope = "none";
@@ -409,7 +409,13 @@ export class PlatformNetworkSafetyService
     return status;
   }
 
-  /** Firefox speculative DNS and connections do not all reach webRequest. */
+  /**
+   * Firefox speculative DNS and connections do not all reach webRequest. They must be asked
+   * off by this extension, or by another one which holds the setting: ad blockers do so.
+   * Firefox answers false as soon as one of the three mechanisms it covers is off (link
+   * prefetching, speculative connections, DNS prefetching), and tells them apart nowhere: a
+   * preference changed by hand under another extension may leave the other two on.
+   */
   private async setPredictionProtection(enabled: boolean): Promise<void> {
     const setting = browser.privacy.network.networkPredictionEnabled;
     if (enabled) {
@@ -423,11 +429,7 @@ export class PlatformNetworkSafetyService
     }
     const read = nativeRead(() => setting.get({}));
     const after = await (enabled ? read : unlessSilent(read));
-    if (
-      enabled
-        ? !predictionOff(after?.levelOfControl, after?.value)
-        : after?.levelOfControl === "controlled_by_this_extension"
-    )
+    if (enabled ? !heldAt(after, false) : after?.levelOfControl === "controlled_by_this_extension")
       throw new SafetyError("traffic_guard_failed");
   }
 
@@ -440,19 +442,6 @@ export class PlatformNetworkSafetyService
     });
     assertNoneOwned(await nativeRead(() => browser.declarativeNetRequest.getSessionRules()));
   }
-}
-
-/**
- * Asked off by this extension, or by another one which holds the setting: ad blockers do so.
- * Firefox answers false as soon as one of the three mechanisms it covers is off (link
- * prefetching, speculative connections, DNS prefetching), and tells them apart nowhere: a
- * preference changed by hand under another extension may leave the other two on.
- */
-function predictionOff(level: string | undefined, value: unknown): boolean {
-  return (
-    value === false &&
-    (level === "controlled_by_this_extension" || level === "controlled_by_other_extensions")
-  );
 }
 
 // Firefox getDynamicRules/getSessionRules materialize absent optional schema fields

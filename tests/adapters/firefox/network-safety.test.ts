@@ -1099,6 +1099,16 @@ describe("persistent Firefox traffic guard", () => {
     expect(fake.session).toEqual([]);
   });
 
+  // Nothing then keeps it off: Firefox or its user can turn it on again at any time.
+  it("does not rely on speculative networking which is off while no extension holds it", async () => {
+    await safety.block(true);
+    fake.prediction = { value: false, levelOfControl: "controllable_by_this_extension" };
+    await expect(safety.inspect()).resolves.toMatchObject({
+      filterActive: false,
+      blockingScope: "unverified",
+    });
+  });
+
   it("retains blocking rules if Firefox ignores the network prediction override", async () => {
     fake.ignorePredictionSet = true;
     await expect(safety.block(true)).rejects.toThrow("traffic_guard_failed");
