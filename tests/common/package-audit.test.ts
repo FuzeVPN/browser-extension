@@ -230,6 +230,12 @@ describe("source package audit", () => {
     for (const key of keys) expect(fr).toHaveProperty(key ?? "");
   });
 
+  it("points to the source archive without a version number that goes stale", async () => {
+    const notice = await readFile(resolve(root, "assets/SOURCE_NOTICE.txt"), "utf8");
+    expect(notice).toContain("fuzevpn-extensions-v<version>-sources.zip");
+    expect(notice).not.toMatch(/\d+\.\d+\.\d+/);
+  });
+
   it("contains no remote runtime code, forbidden brand or prohibited Chrome APIs", async () => {
     const forbiddenBrand = ["VPN", "1", "Dollar"].join(" ");
     const patterns = [
