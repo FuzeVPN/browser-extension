@@ -426,7 +426,7 @@ describe("resetting the location preferences", () => {
   it("refuses a name which is none, and ignores a stored one", async () => {
     const h = preferencesOver({ favoriteIds: ["fr"], recentIds: [], automatic: false, reset: 7 });
     await expect(h.preferences.reset("again")).rejects.toThrow("invalid_location_preference");
-    await h.preferences.setAutomatic(true);
+    await h.preferences.select(true, (save) => save({}));
 
     expect(h.stored()).toEqual({ favoriteIds: ["fr"], recentIds: [], automatic: true });
   });

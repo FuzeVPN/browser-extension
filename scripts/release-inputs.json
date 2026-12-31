@@ -532,7 +532,6 @@
   "src/platform/chromium/web-auth.ts",
   "src/platform/contracts/environment.ts",
   "src/platform/contracts/extension-api.ts",
-  "src/platform/contracts/index.ts",
   "src/platform/contracts/network-safety.ts",
   "src/platform/contracts/proxy-auth.ts",
   "src/platform/contracts/proxy-endpoints.ts",

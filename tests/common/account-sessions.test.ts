@@ -451,13 +451,13 @@ describe("the renewal of an account session in use", () => {
     }
   });
 
-  it("resumes at worker start a request which a previous worker left unanswered", async () => {
+  it("sends again, unchanged, a request which a previous worker left unanswered", async () => {
     const f = setup();
     f.server.faults.push("lost");
     await f.sessions.credential(HANDLE);
     f.clock.now += 2_000;
-    f.worker().resume();
-    await vi.waitFor(() => expect(f.record()?.credentials).not.toBeNull());
+    await f.worker().credential(HANDLE);
+    expect(f.record()?.credentials).not.toBeNull();
     expect(f.server.rotations).toHaveLength(2);
     expect(f.server.rotations[1]).toEqual(f.server.rotations[0]);
   });
@@ -1064,7 +1064,6 @@ describe("the delay before a rotation is sent again", () => {
 
     f.clock.now += 3 * MINUTE;
     const next = f.worker();
-    next.resume();
     expect(await next.credential(HANDLE)).toBe(first);
     expect(f.server.rotations).toHaveLength(2);
 

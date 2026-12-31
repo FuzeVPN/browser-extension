@@ -325,17 +325,6 @@ export class AccountSessions {
     void this.credential(handle).catch(() => undefined);
   }
 
-  /** Sends again the rotations a previous worker left unanswered; never throws. */
-  resume(): void {
-    void this.initialize().then(
-      () => {
-        for (const record of this.records.values())
-          if (record.pending && !record.refused) this.touch(record.handle);
-      },
-      () => undefined,
-    );
-  }
-
   /**
    * Told which account storage holds, each time it is read or written. The session of
    * any other account leaves storage at once: this worker can still end it on the

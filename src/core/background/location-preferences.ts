@@ -124,14 +124,6 @@ export class LocationPreferences {
     });
   }
 
-  setAutomatic(automatic: boolean, stillCurrent = () => true): Promise<void> {
-    return this.update((current) => {
-      if (!stillCurrent()) throw new Error("location_selection_superseded");
-      if (typeof automatic !== "boolean") throw new Error("invalid_location_preference");
-      return { ...current, automatic };
-    });
-  }
-
   /**
    * Prepare a mode change before requesting another session. A rejected write leaves
    * the live connection alone. A restart during the request reads the previous mode

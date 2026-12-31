@@ -204,7 +204,7 @@ describe("location preferences", () => {
   it("persists favorites and automatic mode across service-worker restarts", async () => {
     const f = setup();
     await f.preferences.setFavorite("de", true);
-    await f.preferences.setAutomatic(true);
+    await f.preferences.select(true, (save) => save({}));
     await f.preferences.recordConnected("nl");
     const restored = f.restart();
     await restored.initialize();
@@ -244,7 +244,7 @@ describe("location preferences", () => {
     f.write.mockImplementationOnce(async () => gate.promise);
     const first = f.preferences.setFavorite("fr", true);
     const second = f.preferences.setFavorite("de", true);
-    const third = f.preferences.setAutomatic(true);
+    const third = f.preferences.select(true, (save) => save({}));
     const fourth = f.preferences.recordConnected("nl");
     await vi.waitFor(() => expect(f.write).toHaveBeenCalledTimes(1));
     expect(f.preferences.getState(LOCATIONS).favoriteIds).toEqual([]);
@@ -325,7 +325,11 @@ describe("location preferences", () => {
     await f.preferences.setFavorite("fr", true);
     await f.preferences.setFavorite("nl", false);
     await f.preferences.recordConnected("de");
-    await f.preferences.setAutomatic(true);
+    await f.preferences.withStagedMode(
+      true,
+      () => true,
+      async () => undefined,
+    );
     expect(f.write).not.toHaveBeenCalled();
     expect(f.onChanged).not.toHaveBeenCalled();
   });
