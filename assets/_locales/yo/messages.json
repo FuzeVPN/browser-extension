@@ -38,9 +38,6 @@
   "email": {
     "message": "Àdírẹ́sì ímeèlì"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Ọ̀rọ̀ aṣínà"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "O gbàgbé ọ̀rọ̀ aṣínà?"
-  },
-  "createAccount": {
-    "message": "Ṣẹ̀dá àkọọ́lẹ̀"
   },
   "settings": {
     "message": "Ètò"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "Ẹ̀rọ VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy aṣàwákiri"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "kò sí"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Pa ẹ̀rọ rẹ́"
   },
-  "deleteDeviceNamed": {
-    "message": "Pa ẹ̀rọ rẹ́: $1"
-  },
   "confirmDeleteDevice": {
     "message": "Yọ “$1” kúrò? Àwọn ìsopọ̀ VPN rẹ̀ yóò dúró, a ó sì yọ àwọn profaili rẹ̀ kúrò."
-  },
-  "resetDevice": {
-    "message": "Tún ẹ̀rọ tò"
-  },
-  "confirmResetDevice": {
-    "message": "Tún àfikún yìí tò? A ó forúkọ rẹ̀ sílẹ̀ gẹ́gẹ́ bí ẹ̀rọ tuntun nígbà tí o bá lò ó lẹ́ẹ̀kan sí i."
   },
   "signOutAccount": {
     "message": "Jáde kúrò nínú àkọọ́lẹ̀"

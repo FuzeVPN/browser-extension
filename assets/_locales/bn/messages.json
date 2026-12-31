@@ -38,9 +38,6 @@
   "email": {
     "message": "ইমেল ঠিকানা"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "পাসওয়ার্ড"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "পাসওয়ার্ড ভুলে গেছেন?"
-  },
-  "createAccount": {
-    "message": "অ্যাকাউন্ট তৈরি করুন"
   },
   "settings": {
     "message": "সেটিংস"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "VPN ডিভাইস"
   },
-  "profile_browser_proxy": {
-    "message": "ব্রাউজার প্রক্সি"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "কিছু নেই"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "ডিভাইস মুছুন"
   },
-  "deleteDeviceNamed": {
-    "message": "ডিভাইস $1 মুছুন"
-  },
   "confirmDeleteDevice": {
     "message": "“$1” সরাবেন? এর VPN সংযোগগুলো বন্ধ হয়ে যাবে এবং এর প্রোফাইলগুলো সরিয়ে দেওয়া হবে।"
-  },
-  "resetDevice": {
-    "message": "ডিভাইস রিসেট করুন"
-  },
-  "confirmResetDevice": {
-    "message": "এই এক্সটেনশনটি রিসেট করবেন? পরের বার ব্যবহার করার সময় এটি নতুন ডিভাইস হিসেবে রেজিস্টার হবে।"
   },
   "signOutAccount": {
     "message": "অ্যাকাউন্ট থেকে সাইন আউট করুন"

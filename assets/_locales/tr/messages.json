@@ -38,9 +38,6 @@
   "email": {
     "message": "E-posta adresi"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Şifre"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "Şifrenizi mi unuttunuz?"
-  },
-  "createAccount": {
-    "message": "Hesap oluştur"
   },
   "settings": {
     "message": "Ayarlar"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "VPN cihazı"
   },
-  "profile_browser_proxy": {
-    "message": "Tarayıcı proxy'si"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "hiçbiri"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Cihazı sil"
   },
-  "deleteDeviceNamed": {
-    "message": "$1 cihazını sil"
-  },
   "confirmDeleteDevice": {
     "message": "“$1” kaldırılsın mı? VPN bağlantıları durdurulacak ve profilleri kaldırılacak."
-  },
-  "resetDevice": {
-    "message": "Cihazı sıfırla"
-  },
-  "confirmResetDevice": {
-    "message": "Bu uzantı sıfırlansın mı? Bir sonraki kullanımınızda yeni bir cihaz olarak kaydedilecektir."
   },
   "signOutAccount": {
     "message": "Hesaptan çıkış yap"

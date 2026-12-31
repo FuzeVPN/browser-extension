@@ -38,9 +38,6 @@
   "email": {
     "message": "Adiresy mailaka"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Tenimiafina"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "Adinonao ny tenimiafina?"
-  },
-  "createAccount": {
-    "message": "Hamorona kaonty"
   },
   "settings": {
     "message": "Fikirana"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "Fitaovana VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy an'ny mpitety"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "tsy misy"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Hamafa ny fitaovana"
   },
-  "deleteDeviceNamed": {
-    "message": "Hamafa ny fitaovana: $1"
-  },
   "confirmDeleteDevice": {
     "message": "Esorina ve ny “$1”? Hijanona ny fifandraisana VPN-ny ary hesorina ny mombamomba azy."
-  },
-  "resetDevice": {
-    "message": "Hamerina ny fitaovana amin'ny laoniny"
-  },
-  "confirmResetDevice": {
-    "message": "Haverina amin'ny laoniny ve ity fanitarana ity? Hisoratra ho fitaovana vaovao izy amin'ny manaraka hampiasanao azy."
   },
   "signOutAccount": {
     "message": "Hivoaka amin'ny kaonty"

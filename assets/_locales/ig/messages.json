@@ -38,9 +38,6 @@
   "email": {
     "message": "Adreesị email"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Okwuntughe"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "Chefuru okwuntughe?"
-  },
-  "createAccount": {
-    "message": "Mepụta akaụntụ"
   },
   "settings": {
     "message": "Ntọala"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "Ngwaọrụ VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy ihe nchọgharị"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "ọ dịghị"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Hichapụ ngwaọrụ"
   },
-  "deleteDeviceNamed": {
-    "message": "Hichapụ ngwaọrụ: $1"
-  },
   "confirmDeleteDevice": {
     "message": "Wepụ “$1”? Njikọ VPN ya ga-akwụsị, a ga-ewepụkwa profaịlụ ya."
-  },
-  "resetDevice": {
-    "message": "Tọgharịa ngwaọrụ"
-  },
-  "confirmResetDevice": {
-    "message": "Tọgharịa ndọtị a? A ga-edebanye ya aha dị ka ngwaọrụ ọhụrụ oge ọzọ ị ga-eji ya."
   },
   "signOutAccount": {
     "message": "Pụọ na akaụntụ"

@@ -38,9 +38,6 @@
   "email": {
     "message": "អាសយដ្ឋានអ៊ីមែល"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "ពាក្យសម្ងាត់"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "ភ្លេចពាក្យសម្ងាត់?"
-  },
-  "createAccount": {
-    "message": "បង្កើតគណនី"
   },
   "settings": {
     "message": "ការកំណត់"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "ឧបករណ៍ VPN"
   },
-  "profile_browser_proxy": {
-    "message": "ប្រូកស៊ីកម្មវិធីរុករក"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "គ្មាន"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "លុបឧបករណ៍"
   },
-  "deleteDeviceNamed": {
-    "message": "លុបឧបករណ៍ $1"
-  },
   "confirmDeleteDevice": {
     "message": "ដក “$1” ចេញ? ការតភ្ជាប់ VPN របស់វានឹងឈប់ ហើយប្រូហ្វាល់របស់វានឹងត្រូវបានដកចេញ។"
-  },
-  "resetDevice": {
-    "message": "កំណត់ឧបករណ៍ឡើងវិញ"
-  },
-  "confirmResetDevice": {
-    "message": "កំណត់កម្មវិធីបន្ថែមនេះឡើងវិញ? វានឹងត្រូវបានចុះឈ្មោះជាឧបករណ៍ថ្មី នៅពេលអ្នកប្រើវាលើកក្រោយ។"
   },
   "signOutAccount": {
     "message": "ចេញពីគណនី"

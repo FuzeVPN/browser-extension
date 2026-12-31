@@ -38,9 +38,6 @@
   "email": {
     "message": "ಇಮೇಲ್ ವಿಳಾಸ"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "ಪಾಸ್‌ವರ್ಡ್"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿದ್ದೀರಾ?"
-  },
-  "createAccount": {
-    "message": "ಖಾತೆ ರಚಿಸಿ"
   },
   "settings": {
     "message": "ಸೆಟ್ಟಿಂಗ್‌ಗಳು"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "VPN ಸಾಧನ"
   },
-  "profile_browser_proxy": {
-    "message": "ಬ್ರೌಸರ್ ಪ್ರಾಕ್ಸಿ"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "ಯಾವುದೂ ಇಲ್ಲ"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "ಸಾಧನವನ್ನು ಅಳಿಸಿ"
   },
-  "deleteDeviceNamed": {
-    "message": "ಸಾಧನವನ್ನು ಅಳಿಸಿ: $1"
-  },
   "confirmDeleteDevice": {
     "message": "“$1” ಅನ್ನು ತೆಗೆದುಹಾಕಬೇಕೆ? ಇದರ VPN ಸಂಪರ್ಕಗಳು ನಿಲ್ಲುತ್ತವೆ ಮತ್ತು ಇದರ ಪ್ರೊಫೈಲ್‌ಗಳನ್ನು ತೆಗೆದುಹಾಕಲಾಗುತ್ತದೆ."
-  },
-  "resetDevice": {
-    "message": "ಸಾಧನವನ್ನು ರೀಸೆಟ್ ಮಾಡಿ"
-  },
-  "confirmResetDevice": {
-    "message": "ಈ ವಿಸ್ತರಣೆಯನ್ನು ರೀಸೆಟ್ ಮಾಡಬೇಕೆ? ಮುಂದಿನ ಬಾರಿ ನೀವು ಇದನ್ನು ಬಳಸಿದಾಗ ಇದನ್ನು ಹೊಸ ಸಾಧನವಾಗಿ ನೋಂದಾಯಿಸಲಾಗುತ್ತದೆ."
   },
   "signOutAccount": {
     "message": "ಖಾತೆಯಿಂದ ಸೈನ್ ಔಟ್ ಮಾಡಿ"

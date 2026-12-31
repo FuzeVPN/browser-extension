@@ -38,9 +38,6 @@
   "email": {
     "message": "Διεύθυνση ηλεκτρονικού ταχυδρομείου"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Κωδικός πρόσβασης"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "Ξεχάσατε τον κωδικό πρόσβασης;"
-  },
-  "createAccount": {
-    "message": "Δημιουργήστε έναν λογαριασμό"
   },
   "settings": {
     "message": "Ρυθμίσεις"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "Συσκευή VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Διακομιστής μεσολάβησης προγράμματος περιήγησης"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "κανένα"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Διαγραφή συσκευής"
   },
-  "deleteDeviceNamed": {
-    "message": "Διαγραφή της συσκευής $1"
-  },
   "confirmDeleteDevice": {
     "message": "Κατάργηση \"$1\"; Οι συνδέσεις VPN του θα σταματήσουν και τα προφίλ του θα αφαιρεθούν."
-  },
-  "resetDevice": {
-    "message": "Επαναφορά συσκευής"
-  },
-  "confirmResetDevice": {
-    "message": "Επαναφορά αυτής της επέκτασης; Θα καταχωρηθεί ως νέα συσκευή την επόμενη φορά που θα τη χρησιμοποιήσετε."
   },
   "signOutAccount": {
     "message": "Αποσύνδεση από λογαριασμό"

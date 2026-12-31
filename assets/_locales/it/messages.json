@@ -38,9 +38,6 @@
   "email": {
     "message": "Indirizzo e-mail"
   },
-  "emailPlaceholder": {
-    "message": "tu@esempio.it"
-  },
   "password": {
     "message": "Password"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "Password dimenticata?"
-  },
-  "createAccount": {
-    "message": "Crea un account"
   },
   "settings": {
     "message": "Impostazioni"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "Dispositivo VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy del browser"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "nessuno"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Elimina dispositivo"
   },
-  "deleteDeviceNamed": {
-    "message": "Elimina il dispositivo $1"
-  },
   "confirmDeleteDevice": {
     "message": "Rimuovere «$1»? Le connessioni VPN saranno interrotte e i profili rimossi."
-  },
-  "resetDevice": {
-    "message": "Reimposta dispositivo"
-  },
-  "confirmResetDevice": {
-    "message": "Reimpostare questa estensione? Al prossimo utilizzo sarà registrata come un nuovo dispositivo."
   },
   "signOutAccount": {
     "message": "Esci dall’account"

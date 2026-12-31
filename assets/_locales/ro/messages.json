@@ -38,9 +38,6 @@
   "email": {
     "message": "Adresă de e-mail"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Parolă"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "Ai uitat parola?"
-  },
-  "createAccount": {
-    "message": "Creați un cont"
   },
   "settings": {
     "message": "Setări"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "Dispozitiv VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy de browser"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "nici unul"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Ștergeți dispozitivul"
   },
-  "deleteDeviceNamed": {
-    "message": "Șterge dispozitivul $1"
-  },
   "confirmDeleteDevice": {
     "message": "Eliminați „$1”? Conexiunile sale VPN se vor opri și profilurile sale vor fi eliminate."
-  },
-  "resetDevice": {
-    "message": "Resetați dispozitivul"
-  },
-  "confirmResetDevice": {
-    "message": "Resetați această extensie? Va fi înregistrată ca dispozitiv nou data viitoare când o utilizați."
   },
   "signOutAccount": {
     "message": "Deconectați-vă de la cont"

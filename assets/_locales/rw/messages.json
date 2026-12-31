@@ -38,9 +38,6 @@
   "email": {
     "message": "Aderesi ya imeri"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Ijambobanga"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "Wibagiwe ijambobanga?"
-  },
-  "createAccount": {
-    "message": "Fungura konti"
   },
   "settings": {
     "message": "Igenamiterere"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "Igikoresho cya VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Porokisi ya mushakisha"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "nta na kimwe"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Siba igikoresho"
   },
-  "deleteDeviceNamed": {
-    "message": "Siba igikoresho: $1"
-  },
   "confirmDeleteDevice": {
     "message": "Ukuraho “$1”? Guhuza kwacyo kwa VPN kuzahagarara kandi porofayili zacyo zizakurwaho."
-  },
-  "resetDevice": {
-    "message": "Subiza igikoresho ku ntangiriro"
-  },
-  "confirmResetDevice": {
-    "message": "Usubiza uyu mugereka ku ntangiriro? Uzandikwa nk'igikoresho gishya ubutaha uwukoresheje."
   },
   "signOutAccount": {
     "message": "Sohoka muri konti"

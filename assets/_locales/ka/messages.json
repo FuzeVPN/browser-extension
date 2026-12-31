@@ -38,9 +38,6 @@
   "email": {
     "message": "ელფოსტის მისამართი"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "პაროლი"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "დაგავიწყდათ პაროლი?"
-  },
-  "createAccount": {
-    "message": "ანგარიშის შექმნა"
   },
   "settings": {
     "message": "პარამეტრები"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "VPN მოწყობილობა"
   },
-  "profile_browser_proxy": {
-    "message": "ბრაუზერის პროქსი"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "არცერთი"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "მოწყობილობის წაშლა"
   },
-  "deleteDeviceNamed": {
-    "message": "მოწყობილობის წაშლა: $1"
-  },
   "confirmDeleteDevice": {
     "message": "წაიშალოს „$1“? მისი VPN კავშირები შეწყდება, ხოლო პროფილები წაიშლება."
-  },
-  "resetDevice": {
-    "message": "მოწყობილობის ჩამოყრა"
-  },
-  "confirmResetDevice": {
-    "message": "ჩამოიყაროს ეს გაფართოება? შემდეგი გამოყენებისას ის ახალ მოწყობილობად დარეგისტრირდება."
   },
   "signOutAccount": {
     "message": "ანგარიშიდან გასვლა"

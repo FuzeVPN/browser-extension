@@ -38,9 +38,6 @@
   "email": {
     "message": "عنوان البريد الإلكتروني"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "كلمة المرور"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "هل نسيت كلمة المرور؟"
-  },
-  "createAccount": {
-    "message": "إنشاء حساب"
   },
   "settings": {
     "message": "الإعدادات"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "جهاز VPN"
   },
-  "profile_browser_proxy": {
-    "message": "وكيل المتصفح"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "لا شيء"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "احذف الجهاز"
   },
-  "deleteDeviceNamed": {
-    "message": "حذف الجهاز $1"
-  },
   "confirmDeleteDevice": {
     "message": "هل تريد إزالة \"$1\"؟ ستتوقف اتصالات VPN الخاصة به وستتم إزالة ملفات التعريف الخاصة به."
-  },
-  "resetDevice": {
-    "message": "إعادة ضبط الجهاز"
-  },
-  "confirmResetDevice": {
-    "message": "هل تريد إعادة ضبط هذه الإضافة؟ سيتم تسجيلها كجهاز جديد في المرة التالية التي تستخدمها فيها."
   },
   "signOutAccount": {
     "message": "تسجيل الخروج من الحساب"

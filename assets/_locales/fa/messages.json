@@ -38,9 +38,6 @@
   "email": {
     "message": "آدرس ایمیل"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "رمز عبور"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "رمز عبور را فراموش کرده اید؟"
-  },
-  "createAccount": {
-    "message": "یک حساب کاربری ایجاد کنید"
   },
   "settings": {
     "message": "تنظیمات"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "دستگاه VPN"
   },
-  "profile_browser_proxy": {
-    "message": "پروکسی مرورگر"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "هیچ کدام"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "دستگاه را حذف کنید"
   },
-  "deleteDeviceNamed": {
-    "message": "حذف دستگاه $1"
-  },
   "confirmDeleteDevice": {
     "message": "«$1» حذف شود؟ اتصالات VPN آن متوقف می شود و نمایه های آن حذف می شود."
-  },
-  "resetDevice": {
-    "message": "دستگاه را بازنشانی کنید"
-  },
-  "confirmResetDevice": {
-    "message": "این افزونه بازنشانی شود؟ دفعه بعد که از آن استفاده می کنید به عنوان یک دستگاه جدید ثبت می شود."
   },
   "signOutAccount": {
     "message": "از حساب کاربری خارج شوید"

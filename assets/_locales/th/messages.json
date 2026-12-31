@@ -38,9 +38,6 @@
   "email": {
     "message": "ที่อยู่อีเมล"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "รหัสผ่าน"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "ลืมรหัสผ่าน?"
-  },
-  "createAccount": {
-    "message": "สร้างบัญชี"
   },
   "settings": {
     "message": "การตั้งค่า"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "อุปกรณ์วีพีเอ็น"
   },
-  "profile_browser_proxy": {
-    "message": "พร็อกซีเบราว์เซอร์"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "ไม่มี"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "ลบอุปกรณ์"
   },
-  "deleteDeviceNamed": {
-    "message": "ลบอุปกรณ์ $1"
-  },
   "confirmDeleteDevice": {
     "message": "ลบ \"$1\" ออกหรือไม่ การเชื่อมต่อ VPN จะหยุดลงและโปรไฟล์จะถูกลบออก"
-  },
-  "resetDevice": {
-    "message": "รีเซ็ตอุปกรณ์"
-  },
-  "confirmResetDevice": {
-    "message": "รีเซ็ตส่วนขยายนี้ไหม มันจะถูกลงทะเบียนเป็นอุปกรณ์ใหม่ในครั้งต่อไปที่คุณใช้มัน"
   },
   "signOutAccount": {
     "message": "ออกจากระบบบัญชี"

@@ -38,9 +38,6 @@
   "email": {
     "message": "כתובת דוא״ל"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "סיסמה"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "שכחתם את הסיסמה?"
-  },
-  "createAccount": {
-    "message": "יצירת חשבון"
   },
   "settings": {
     "message": "הגדרות"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "מכשיר VPN"
   },
-  "profile_browser_proxy": {
-    "message": "פרוקסי דפדפן"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "אין"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "מחיקת המכשיר"
   },
-  "deleteDeviceNamed": {
-    "message": "מחיקת המכשיר $1"
-  },
   "confirmDeleteDevice": {
     "message": "להסיר את “$1”? חיבורי ה-VPN שלו ייעצרו והפרופילים שלו יוסרו."
-  },
-  "resetDevice": {
-    "message": "איפוס המכשיר"
-  },
-  "confirmResetDevice": {
-    "message": "לאפס את התוסף? הוא יירשם כמכשיר חדש בפעם הבאה שתשתמשו בו."
   },
   "signOutAccount": {
     "message": "יציאה מהחשבון"

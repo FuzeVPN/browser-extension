@@ -38,9 +38,6 @@
   "email": {
     "message": "மின்னஞ்சல் முகவரி"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "கடவுச்சொல்"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "கடவுச்சொல்லை மறந்துவிட்டீர்களா?"
-  },
-  "createAccount": {
-    "message": "கணக்கை உருவாக்கு"
   },
   "settings": {
     "message": "அமைப்புகள்"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "VPN சாதனம்"
   },
-  "profile_browser_proxy": {
-    "message": "உலாவி ப்ராக்ஸி"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "எதுவுமில்லை"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "சாதனத்தை நீக்கு"
   },
-  "deleteDeviceNamed": {
-    "message": "சாதனத்தை நீக்கு: $1"
-  },
   "confirmDeleteDevice": {
     "message": "“$1” சாதனத்தை அகற்றவா? அதன் VPN இணைப்புகள் நிறுத்தப்படும், அதன் சுயவிவரங்கள் அகற்றப்படும்."
-  },
-  "resetDevice": {
-    "message": "சாதனத்தை மீட்டமை"
-  },
-  "confirmResetDevice": {
-    "message": "இந்த நீட்டிப்பை மீட்டமைக்கவா? அடுத்த முறை பயன்படுத்தும்போது இது புதிய சாதனமாகப் பதிவுசெய்யப்படும்."
   },
   "signOutAccount": {
     "message": "கணக்கிலிருந்து வெளியேறு"

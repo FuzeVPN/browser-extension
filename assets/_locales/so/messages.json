@@ -38,9 +38,6 @@
   "email": {
     "message": "Ciwaanka iimaylka"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Furaha sirta ah"
   },
@@ -52,9 +49,6 @@
   },
   "forgotPassword": {
     "message": "Ma ilowday furaha sirta ah?"
-  },
-  "createAccount": {
-    "message": "Samee akoon"
   },
   "settings": {
     "message": "Dejinta"
@@ -170,15 +164,6 @@
   "deviceKindVpn": {
     "message": "Qalab VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy-ga biraawsarka"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "midna"
   },
@@ -188,17 +173,8 @@
   "deleteDevice": {
     "message": "Tirtir qalabka"
   },
-  "deleteDeviceNamed": {
-    "message": "Tirtir qalabka: $1"
-  },
   "confirmDeleteDevice": {
     "message": "Ka saar “$1”? Xidhiidhadiisa VPN way joogsan doonaan, profile-yadiisana waa la saari doonaa."
-  },
-  "resetDevice": {
-    "message": "Dib u deji qalabka"
-  },
-  "confirmResetDevice": {
-    "message": "Dib u deji kordhintan? Waxaa loo diiwaangelin doonaa qalab cusub marka xigta ee aad isticmaasho."
   },
   "signOutAccount": {
     "message": "Ka bax akoonka"
