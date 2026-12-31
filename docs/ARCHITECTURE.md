@@ -168,6 +168,7 @@ aux adaptateurs et aux tests. ESLint et les audits vérifient cette séparation.
 Ce dossier contient aussi le code sans appel natif que les deux adaptateurs partagent :
 `safety-rules.ts` construit et compare les règles réseau. Leurs identifiants et leurs
 priorités ne changent pas, car les règles installées survivent aux mises à jour.
+`proxy-endpoints.ts` garde l’historique des proxys utilisés et valide les exclusions.
 
 Vite résout `@platform/*` vers `chromium` ou `firefox`. Il ne détecte pas le navigateur
 pour choisir le code métier à l'exécution. Chrome et Edge utilisent le même adaptateur,

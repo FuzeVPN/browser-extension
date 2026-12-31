@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ProxySession } from "../../core/api/types";
-import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../core/shared/config";
 import {
-  boundedCall,
   boundedRead,
   helpfulRead,
   nativeRead,
   unlessSilent,
-  withReadDeadline,
 } from "../../core/shared/read-deadline";
-import {
-  MAX_SITE_EXCLUSIONS,
-  validateSiteExclusionPolicy,
-  type SiteExclusion,
-} from "../../core/shared/site-exclusions";
+import type { SiteExclusion } from "../../core/shared/site-exclusions";
+import { assertExclusions, ProxyEndpointHistory } from "../contracts/proxy-endpoints";
 
 export const PROXY_BYPASS_LIST = ["https://api.fuzevpn.com:443", "<-loopback>"] as const;
 // A TLS proxy on the loopback discard port cannot route a browser request directly
@@ -40,9 +34,7 @@ export async function protectedBrowserContexts(): Promise<boolean[]> {
 }
 
 export class PlatformProxyService implements ProxyService {
-  private readonly usedEndpoints = new Map<string, ProxyChallenger>();
-  private endpointStorage: Promise<void> = Promise.resolve();
-  private endpointRead?: Promise<void>;
+  private readonly history = new ProxyEndpointHistory(() => chrome.storage.session);
   private exclusions: SiteExclusion[] = [];
 
   configureExclusions(entries: SiteExclusion[]): void {
@@ -157,7 +149,7 @@ export class PlatformProxyService implements ProxyService {
     ).saved;
     // A request may receive its first 407 after this proxy is cleared. Keep only
     // its endpoint (never credentials) for canceling those late challenges.
-    await this.rememberEndpoint(session);
+    await this.history.remember(session);
     await chrome.proxy.settings.set({
       scope: "regular",
       value: proxyConfig(session, this.exclusions),
@@ -179,7 +171,7 @@ export class PlatformProxyService implements ProxyService {
       current.levelOfControl === "controlled_by_this_extension"
         ? (httpsEndpoint(current.value) ?? BLOCKING_PROXY_ENDPOINT)
         : BLOCKING_PROXY_ENDPOINT;
-    this.usedEndpoints.set(endpointKey(endpoint), endpoint);
+    this.history.add(endpoint);
     await chrome.proxy.settings.set({
       scope: "regular",
       value: proxyConfig(endpoint, this.exclusions),
@@ -224,7 +216,7 @@ export class PlatformProxyService implements ProxyService {
       // Failure to persist this cancel-only history must not prevent the change.
       return {
         saved: boundedRead(
-          this.rememberEndpoint({ host: endpoint.host, port: endpoint.port ?? 443 }),
+          this.history.remember({ host: endpoint.host, port: endpoint.port ?? 443 }),
         ).catch(() => undefined),
       };
     }
@@ -276,67 +268,9 @@ export class PlatformProxyService implements ProxyService {
     }
   }
 
-  async wasUsedProxyChallenge(challenger: ProxyChallenger): Promise<boolean> {
-    const key = endpointKey(challenger);
-    if (this.usedEndpoints.has(key)) return true;
-    // Lookups only merge into memory. They must never hold the write queue during removal.
-    this.endpointRead ??= this.loadEndpoints().finally(() => {
-      this.endpointRead = undefined;
-    });
-    await this.endpointRead;
-    return this.usedEndpoints.has(key);
+  wasUsedProxyChallenge(challenger: ProxyChallenger): Promise<boolean> {
+    return this.history.has(challenger);
   }
-
-  private async rememberEndpoint(endpoint: ProxyChallenger): Promise<void> {
-    const safe = { host: endpoint.host.toLowerCase(), port: endpoint.port };
-    this.usedEndpoints.set(endpointKey(safe), safe);
-    await this.withEndpointStorage(async () => {
-      await this.loadEndpoints();
-      // Session storage survives worker suspension and is cleared with Chrome.
-      // Bounded, or one write which does not answer would refuse every later connection.
-      await boundedCall(
-        chrome.storage.session.set({
-          [PROXY_ENDPOINTS_KEY]: [...this.usedEndpoints.values()],
-        }),
-      );
-    });
-  }
-
-  private async loadEndpoints(): Promise<void> {
-    const stored = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
-      wait(chrome.storage.session.get(PROXY_ENDPOINTS_KEY)),
-    );
-    const values: unknown = stored[PROXY_ENDPOINTS_KEY];
-    if (!Array.isArray(values)) return;
-    for (const value of values as unknown[]) {
-      if (!value || typeof value !== "object") continue;
-      const item = value as Record<string, unknown>;
-      if (
-        typeof item.host !== "string" ||
-        !item.host ||
-        item.host.length > 253 ||
-        typeof item.port !== "number" ||
-        !Number.isInteger(item.port) ||
-        item.port < 1 ||
-        item.port > 65535
-      )
-        continue;
-      const endpoint = { host: item.host.toLowerCase(), port: item.port };
-      this.usedEndpoints.set(endpointKey(endpoint), endpoint);
-    }
-  }
-
-  private async withEndpointStorage(operation: () => Promise<void>): Promise<void> {
-    const pending = this.endpointStorage.then(operation);
-    this.endpointStorage = pending.catch(() => undefined);
-    await pending;
-  }
-}
-
-const PROXY_ENDPOINTS_KEY = "fuzevpnProxyEndpoints";
-
-function endpointKey(endpoint: ProxyChallenger): string {
-  return JSON.stringify([endpoint.host.toLowerCase(), endpoint.port]);
 }
 
 function httpsEndpoint(value: chrome.proxy.ProxyConfig): ProxyChallenger | null {
@@ -394,28 +328,6 @@ function matches(
     !value.rules.proxyForFtp &&
     !value.rules.fallbackProxy
   );
-}
-
-function assertExclusions(entries: SiteExclusion[]): void {
-  // A transaction can intersect two 100-entry user policies into 198 routes.
-  // Reuse the user validator per bounded segment, then enforce global uniqueness.
-  if (
-    !Array.isArray(entries) ||
-    entries.length > MAX_SITE_EXCLUSIONS * 2 ||
-    !validateSiteExclusionPolicy({
-      revision: 0,
-      enabled: true,
-      entries: entries.slice(0, MAX_SITE_EXCLUSIONS),
-    }) ||
-    !validateSiteExclusionPolicy({
-      revision: 0,
-      enabled: true,
-      entries: entries.slice(MAX_SITE_EXCLUSIONS),
-    }) ||
-    new Set(entries.map((entry) => entry.domain)).size !== entries.length
-  ) {
-    throw new ProxyControlError("configuration_rejected");
-  }
 }
 
 function bypassList(entries: SiteExclusion[]): string[] {
