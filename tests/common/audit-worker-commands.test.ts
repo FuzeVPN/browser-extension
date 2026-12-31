@@ -439,6 +439,10 @@ describe("worker command responses and fallback publication", () => {
     );
     const recordOperation = worker.captureConnectionEvents?.();
     recordOperation?.({ event: "target", operation: 7, source: "requested" });
+    // The open pages are told of a new trace: they do not ask for it.
+    await vi.waitFor(() =>
+      expect(f.sendDiagnostics.mock.lastCall?.[0].state.connectionHistoryCount).toBe(2),
+    );
     const state = await sendDiagnostic("diagnostics_state");
     expect(state).toMatchObject({ ok: true, state: { connectionHistoryCount: 2 } });
     const { workerId, accountEpoch } = (
@@ -468,7 +472,7 @@ describe("worker command responses and fallback publication", () => {
     });
   });
 
-  it.each(["account", "logout"] as const)(
+  it.each(["account", "session", "logout"] as const)(
     "purges the connection journal on %s and ignores an old command completion",
     async (boundary) => {
       const f = await fixture({ diagnosticMaintenance: true });
@@ -484,7 +488,9 @@ describe("worker command responses and fallback publication", () => {
       if (boundary === "account") {
         f.snapshot.profile = { ...f.snapshot.profile!, userId: "other-account" };
         worker.accountChanged?.();
-      } else await f.send({ type: "logout" });
+        // Another session of the same account: nothing but this call tells of it.
+      } else if (boundary === "session") worker.accountChanged?.();
+      else await f.send({ type: "logout" });
       pending.resolve();
       await connecting;
       const response = await new Promise<unknown>((resolve) => {

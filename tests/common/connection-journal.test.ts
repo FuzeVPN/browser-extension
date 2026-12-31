@@ -40,6 +40,14 @@ describe("local connection journal", () => {
     expect(f.journal.count()).toBe(0);
   });
 
+  it("leaves out an event which a clock set back puts in the future", () => {
+    const f = fixture();
+    f.journal.record({ event: "catalog", count: 1, selectedPresent: false });
+    f.setNow(NOW - 1);
+    expect(f.journal.count()).toBe(0);
+    expect(f.journal.snapshot()).toEqual([]);
+  });
+
   it("records only fixed vocabulary, numbers and booleans", () => {
     const f = fixture();
     const known = {

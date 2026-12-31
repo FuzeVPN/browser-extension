@@ -701,6 +701,8 @@ describe("isolated diagnostic delivery", () => {
     { received_at: `2026-09-16T12:00:00.${"1".repeat(4_000)}Z` },
     { received_at: "2026-09-16T24:00:00Z" },
     { received_at: "2026-09-16T12:00:00+24:00" },
+    { received_at: "1999-12-31T23:59:59Z" },
+    { expires_at: "2101-01-01T00:00:00Z" },
     { expires_at: new Date(NOW - 1).toISOString() },
   ])("does not confirm malformed or mismatched success %j", async (patch) => {
     const f = fixture();

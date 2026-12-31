@@ -766,6 +766,7 @@
   "tests/common/idle-command-failure.test.ts",
   "tests/common/idle-route.test.ts",
   "tests/common/interrupted-stop.test.ts",
+  "tests/common/is-record.test.ts",
   "tests/common/kept-user-choices.test.ts",
   "tests/common/language.test.ts",
   "tests/common/late-confirmation.test.ts",

@@ -554,8 +554,8 @@ export class FakeSafety implements NetworkSafetyService {
   /** The rule of the kill switch, which blocks whenever the allowance is withdrawn. */
   private baseline = false;
   private withdrawAllowance(): void {
-    if (this.status.filterActive && (this.baseline || this.exclusionGuard !== null))
-      this.status.trafficBlocked = true;
+    if (this.status.filterActive)
+      this.status.trafficBlocked = this.baseline || this.exclusionGuard !== null;
   }
   async suspend(): Promise<void> {
     this.events.push("suspend");

@@ -51,6 +51,19 @@ function deferred() {
 }
 
 describe("durable site exclusion transactions", () => {
+  it("is interrupted, but has not failed, while a change only waits", async () => {
+    const controller = new SiteExclusionController(
+      new MemoryPolicies(),
+      new FakeProxy(),
+      new FakeSafety(),
+    );
+    await controller.initialize();
+    expect(controller.interrupted).toBe(false);
+    await controller.stage(0, true, [broad]);
+    expect(controller.interrupted).toBe(true);
+    expect(controller.failed).toBe(false);
+  });
+
   it("rejects unsupported Chrome regexes before creating a pending journal or changing protection", async () => {
     const storage = new MemoryPolicies();
     const proxy = new FakeProxy();

@@ -309,6 +309,21 @@ describe("request-bound proxy authentication ownership", () => {
     },
   );
 
+  it("keeps an invalid owned configuration unknown when its replacement is not reported yet", async () => {
+    const f = fixture();
+    const value: chrome.proxy.ProxyConfig = {
+      mode: "fixed_servers",
+      rules: { singleProxy: { scheme: "https", host: "proxy.example.com", port: 0 } },
+    };
+    f.state.regular = { levelOfControl: "controlled_by_this_extension", value };
+    f.state.private = f.state.regular;
+    f.start("invalid-owned-route");
+    await f.settle();
+    f.state.regular = f.foreign;
+    f.state.private = f.foreign;
+    await expect(f.challenge("invalid-owned-route")).resolves.toEqual({ cancel: true });
+  });
+
   it("does not classify a failed incognito read as an absent private scope", async () => {
     const f = fixture();
     f.state.regular = f.foreign;
