@@ -442,6 +442,15 @@ function timestamp(value: unknown): string {
   return `${normalized.toISOString().slice(0, 19)}${fraction ? `.${fraction}` : ""}Z`;
 }
 
+export function isDiagnosticTimestamp(value: unknown): value is string {
+  try {
+    timestamp(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const reportSchema: Schema<DiagnosticReport> = {
   schema_version: required(enumeration([1])),
   report_id: required((value) => {

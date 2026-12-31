@@ -2,6 +2,7 @@
 
 import {
   isDiagnosticId,
+  isDiagnosticTimestamp,
   parseDiagnosticReport,
   type DiagnosticReport,
 } from "../shared/diagnostic-report";
@@ -14,7 +15,6 @@ import type {
 import { canSendDiagnostics } from "../shared/data-consent";
 import { withReadDeadline } from "../shared/read-deadline";
 
-export const DIAGNOSTIC_DELIVERY_STORAGE_KEY = "fuzevpnDiagnosticDelivery";
 const ENDPOINT = "https://api.fuzevpn.com/v1/diagnostics";
 const HOUR = 60 * 60_000;
 const TTL = 24 * HOUR;
@@ -1368,8 +1368,8 @@ function decodeReceipt(value: unknown, id: string): DiagnosticReceipt | undefine
     value.client_report_id !== id ||
     value.status !== "received" ||
     typeof value.duplicate !== "boolean" ||
-    !date(value.received_at) ||
-    !date(value.expires_at) ||
+    !isDiagnosticTimestamp(value.received_at) ||
+    !isDiagnosticTimestamp(value.expires_at) ||
     Date.parse(value.expires_at) <= Date.parse(value.received_at)
   )
     return undefined;
@@ -1381,32 +1381,6 @@ function decodeReceipt(value: unknown, id: string): DiagnosticReceipt | undefine
     status: "received",
     duplicate: value.duplicate,
   };
-}
-
-function date(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > 35) return false;
-  const parts =
-    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(
-      value,
-    );
-  if (!parts) return false;
-  const year = Number(parts[1]);
-  const month = Number(parts[2]);
-  const day = Number(parts[3]);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return (
-    month >= 1 &&
-    month <= 12 &&
-    day >= 1 &&
-    day <= (days[month - 1] ?? 0) &&
-    Number(parts[4]) <= 23 &&
-    Number(parts[5]) <= 59 &&
-    Number(parts[6]) <= 59 &&
-    Number(parts[7] ?? 0) <= 23 &&
-    Number(parts[8] ?? 0) <= 59 &&
-    Number.isFinite(Date.parse(value))
-  );
 }
 
 function retryDeadline(header: string | null, now: number): number | undefined {

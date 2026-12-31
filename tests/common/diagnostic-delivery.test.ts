@@ -520,6 +520,18 @@ describe("isolated diagnostic delivery", () => {
     expect(f.fetcher).toHaveBeenCalledOnce();
   });
 
+  it("confirms a receipt dated with an offset and a fraction, and keeps the date as written", async () => {
+    const f = fixture();
+    const dated = { ...receipt(id(1)), received_at: "2026-09-16T14:00:00.123456789+02:00" };
+    f.fetcher.mockResolvedValue(new Response(JSON.stringify(dated), { status: 201 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    expect(f.delivery.list(OWNER)[0]).toMatchObject({ status: "received", receipt: dated });
+    const restarted = fixture(f.state.stored);
+    await restarted.delivery.initialize();
+    expect(restarted.delivery.list(OWNER)[0]?.receipt).toEqual(dated);
+  });
+
   it("retries with the same bytes and accepts only the correlated duplicate receipt", async () => {
     const f = fixture();
     await f.delivery.enqueue(report(), OWNER);
@@ -683,7 +695,9 @@ describe("isolated diagnostic delivery", () => {
     { status: "queued" },
     { duplicate: true },
     { received_at: "yesterday" },
+    { received_at: "2026-02-30T12:00:00Z" },
     { received_at: "2026-02-31T12:00:00Z" },
+    { received_at: "2026-09-16T12:00:00" },
     { received_at: `2026-09-16T12:00:00.${"1".repeat(4_000)}Z` },
     { received_at: "2026-09-16T24:00:00Z" },
     { received_at: "2026-09-16T12:00:00+24:00" },

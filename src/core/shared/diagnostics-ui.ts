@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import type { DiagnosticReport } from "./diagnostic-report";
+import { isDiagnosticId, type DiagnosticReport } from "./diagnostic-report";
 import type { Language } from "./language";
 
 export type DiagnosticDeliveryStatus =
@@ -149,13 +149,5 @@ export function isDiagnosticRequest(value: unknown): value is DiagnosticWorkerRe
     default:
       return false;
   }
-  return hasValidReportId(candidate);
-}
-
-function hasValidReportId(candidate: Record<string, unknown>): boolean {
-  return (
-    typeof candidate.reportId === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(candidate.reportId) &&
-    candidate.reportId !== "00000000-0000-0000-0000-000000000000"
-  );
+  return isDiagnosticId(candidate.reportId);
 }
