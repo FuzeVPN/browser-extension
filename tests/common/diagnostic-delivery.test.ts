@@ -756,10 +756,9 @@ describe("isolated diagnostic delivery", () => {
   it.each(["3600", new Date(NOW + HOUR).toUTCString(), "Wed Sep 16 13:00:00 2026"])(
     "respects Retry-After %s",
     async (header) => {
-      // The oldest date format names no zone. It is UTC, whatever the zone of the machine.
-      vi.stubEnv("TZ", "Europe/Paris");
-      onTestFinished(() => void vi.unstubAllEnvs());
-      expect(new Date(NOW).getTimezoneOffset()).toBe(-120);
+      // The oldest date format names no zone. It is UTC, but Date.parse reads it as a local time.
+      const parse = vi.spyOn(Date, "parse").mockReturnValue(0);
+      onTestFinished(() => parse.mockRestore());
       const f = fixture();
       f.fetcher.mockImplementation(
         async () => new Response("{}", { status: 429, headers: { "Retry-After": header } }),

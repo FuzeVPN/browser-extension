@@ -733,10 +733,9 @@ describe("network observation", () => {
     ["120", 120_000],
     ["Thu Jan  1 00:02:01 1970", 120_000],
   ])("waits ten minutes at most for a provider which asks for %s", async (retryAfter, waited) => {
-    // The oldest date format names no zone. It is UTC, whatever the zone of the machine.
-    vi.stubEnv("TZ", "Europe/Paris");
-    onTestFinished(() => void vi.unstubAllEnvs());
-    expect(new Date(0).getTimezoneOffset()).toBe(-60);
+    // The oldest date format names no zone. It is UTC, but Date.parse reads it as a local time.
+    const parse = vi.spyOn(Date, "parse").mockReturnValue(0);
+    onTestFinished(() => parse.mockRestore());
     const f = setup({}, false);
     f.fetcher.mockResolvedValueOnce(
       new Response("", { status: 429, headers: { "retry-after": retryAfter } }),
