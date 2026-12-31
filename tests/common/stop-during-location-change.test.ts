@@ -76,9 +76,6 @@ class RouteSafety extends FakeSafety {
   getRouteExclusions() {
     return [];
   }
-  hasExclusionGuard() {
-    return false;
-  }
 }
 
 /** `previous` is the worker whose stores this one finds. */

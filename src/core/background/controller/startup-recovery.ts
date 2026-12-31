@@ -127,7 +127,7 @@ export async function readStandingAllowance(this: Context, wait: WaitForRead): P
           false,
         ),
         this.dependencies.preferences?.matches(persisted.profile.userId) ?? true,
-        this.dependencies.securityStorage.readStopOrder?.() ?? null,
+        this.dependencies.securityStorage.readStopOrder(),
         // Restoration joins any policy read already in flight if this stage expires.
         this.exclusions.initialize(),
       ]),

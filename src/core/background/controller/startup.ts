@@ -229,8 +229,8 @@ function needsPreferenceVerification(context: Context): boolean {
 }
 
 function blockUnverifiedExclusions(context: Context, startup: StartupAttempt): Promise<void> {
-  context.dependencies.proxy.configureExclusions?.([]);
-  context.dependencies.safety.configureExclusions?.([]);
+  context.dependencies.proxy.configureExclusions([]);
+  context.dependencies.safety.configureExclusions([]);
   return context.blockSafety(true).catch(startup.noteGuardFailure);
 }
 
@@ -240,7 +240,7 @@ function needsExclusionRecovery(context: Context, unverified: boolean): boolean 
   const guardLeft =
     context.security.protectionRequested &&
     !unverified &&
-    context.dependencies.safety.hasExclusionGuard?.() === true;
+    context.dependencies.safety.hasExclusionGuard();
   return context.exclusions.pending || guardLeft;
 }
 

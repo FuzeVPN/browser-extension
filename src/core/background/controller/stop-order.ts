@@ -62,7 +62,7 @@ export async function stopOrderStored(this: Context): Promise<void> {
     if (order === this.storedStopOrder) return;
     this.stopOrderRead = true;
     this.storedStopOrder = undefined;
-    await twice(async () => this.dependencies.securityStorage.writeStopOrder?.(order));
+    await twice(() => this.dependencies.securityStorage.writeStopOrder(order));
     this.storedStopOrder = order;
   });
   this.stopOrderWrites = write.catch(() => undefined);
@@ -80,7 +80,7 @@ export function stopCarriedOut(this: Context): void {
  * neither a disconnection nor a connection takes its place.
  */
 export async function readStopOrder(this: Context): Promise<void> {
-  const stored = (await this.dependencies.securityStorage.readStopOrder?.()) ?? null;
+  const stored = await this.dependencies.securityStorage.readStopOrder();
   // The start-up and the first write both read it: this worker may have written since.
   if (this.stopOrderRead) return;
   this.stopOrderRead = true;

@@ -310,7 +310,7 @@ export class AppController {
       dependencies.proxy,
       dependencies.safety,
       async (allowed) => {
-        this.dependencies.proxy.configureExclusions?.(allowed);
+        this.dependencies.proxy.configureExclusions(allowed);
         await this.blockSafety(true);
       },
       () => this.prepareExclusionGuard(),

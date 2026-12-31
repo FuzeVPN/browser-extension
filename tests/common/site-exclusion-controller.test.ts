@@ -55,7 +55,7 @@ describe("durable site exclusion transactions", () => {
     const storage = new MemoryPolicies();
     const proxy = new FakeProxy();
     class RejectingSafety extends FakeSafety {
-      validateExclusions = vi.fn(async () => {
+      override validateExclusions = vi.fn(async () => {
         throw new Error("invalid_site_exclusions");
       });
     }

@@ -38,11 +38,11 @@ export interface SecurityStorage {
    * A temporary guard for unreadable stores or a disconnected exclusion transaction.
    * Its lifetime can outlast the policy journal and does not change the user's intent.
    */
-  readTemporaryGuard?(): Promise<boolean>;
-  writeTemporaryGuard?(armed: boolean): Promise<void>;
+  readTemporaryGuard(): Promise<boolean>;
+  writeTemporaryGuard(armed: boolean): Promise<void>;
   /** A stop which was asked for and has not ended: the next worker carries it out. */
-  readStopOrder?(): Promise<StopOrder | null>;
-  writeStopOrder?(order: StopOrder | null): Promise<void>;
+  readStopOrder(): Promise<StopOrder | null>;
+  writeStopOrder(order: StopOrder | null): Promise<void>;
 }
 
 export function securityFromLegacy(

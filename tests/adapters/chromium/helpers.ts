@@ -31,7 +31,7 @@ import {
   type SecurityState,
   type SecurityStatus,
 } from "../../../src/core/shared/security";
-import type { SecurityStorage } from "../../../src/core/storage/security-storage";
+import type { SecurityStorage, StopOrder } from "../../../src/core/storage/security-storage";
 import type { NetworkSafetyService } from "../../../src/platform/chromium/network-safety";
 import {
   EMPTY_PERSISTED_STATE,
@@ -535,6 +535,11 @@ export class FakeSafety implements NetworkSafetyService {
   ): Promise<void> {
     this.exclusionGuard = structuredClone(entries);
   }
+  hasExclusionGuard(): boolean {
+    return this.exclusionGuard !== null;
+  }
+  async assertExclusionControl(): Promise<void> {}
+  async validateExclusions(): Promise<void> {}
   exclusions: import("../../../src/core/shared/site-exclusions").SiteExclusion[] = [];
   configureExclusions(
     entries: import("../../../src/core/shared/site-exclusions").SiteExclusion[],
@@ -579,6 +584,20 @@ export class FakeSafety implements NetworkSafetyService {
 
 export class FakeSecurityStorage implements SecurityStorage {
   state: SecurityState | null = null;
+  temporaryGuard = false;
+  async readTemporaryGuard(): Promise<boolean> {
+    return this.temporaryGuard;
+  }
+  async writeTemporaryGuard(armed: boolean): Promise<void> {
+    this.temporaryGuard = armed;
+  }
+  stopOrder: StopOrder | null = null;
+  async readStopOrder(): Promise<StopOrder | null> {
+    return this.stopOrder;
+  }
+  async writeStopOrder(order: StopOrder | null): Promise<void> {
+    this.stopOrder = order;
+  }
   async read(
     legacyAutoConnect: boolean,
     selectedLocationId: string | null,

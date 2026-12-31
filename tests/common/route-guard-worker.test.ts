@@ -89,9 +89,6 @@ class RouteSafety extends FakeSafety {
   getRouteExclusions(): SiteExclusion[] {
     return this.routeExclusions.map((entry) => ({ ...entry }));
   }
-  hasExclusionGuard(): boolean {
-    return false;
-  }
 }
 
 /** Lets the worker finish what it started: see `settleWorker`. */

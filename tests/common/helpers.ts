@@ -552,6 +552,11 @@ export class FakeSafety implements NetworkSafetyService {
   ): Promise<void> {
     this.exclusionGuard = structuredClone(entries);
   }
+  hasExclusionGuard(): boolean {
+    return this.exclusionGuard !== null;
+  }
+  async assertExclusionControl(): Promise<void> {}
+  async validateExclusions(): Promise<void> {}
   exclusions: import("../../src/core/shared/site-exclusions").SiteExclusion[] = [];
   configureExclusions(
     entries: import("../../src/core/shared/site-exclusions").SiteExclusion[],

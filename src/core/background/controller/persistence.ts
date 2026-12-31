@@ -99,15 +99,14 @@ export async function writeTransient(this: Context, state: TransientState): Prom
 /** A failed read leaves the origin unknown. Retry before inferring user intent. */
 export async function temporaryGuardRecorded(this: Context): Promise<boolean> {
   if (this.temporaryGuardMarker !== null) return this.temporaryGuardMarker;
-  const read = this.dependencies.securityStorage.readTemporaryGuard?.();
-  const recorded = read ? await boundedRead(read) : false;
+  const recorded = await boundedRead(this.dependencies.securityStorage.readTemporaryGuard());
   this.temporaryGuardMarker ??= recorded;
   return this.temporaryGuardMarker;
 }
 
 export async function recordTemporaryGuard(this: Context): Promise<void> {
   if (this.temporaryGuardMarker === true) return;
-  const written = await this.dependencies.securityStorage.writeTemporaryGuard?.(true).then(
+  const written = await this.dependencies.securityStorage.writeTemporaryGuard(true).then(
     () => true,
     () => false,
   );
@@ -118,7 +117,7 @@ export async function recordTemporaryGuard(this: Context): Promise<void> {
 /** The guard was released, or protection now owns it: the record no longer applies. */
 export async function forgetTemporaryGuard(this: Context): Promise<void> {
   if (!(await this.temporaryGuardRecorded().catch(() => false))) return;
-  const cleared = await this.dependencies.securityStorage.writeTemporaryGuard?.(false).then(
+  const cleared = await this.dependencies.securityStorage.writeTemporaryGuard(false).then(
     () => true,
     () => false,
   );

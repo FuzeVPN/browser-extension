@@ -182,7 +182,7 @@ export async function inspectSafety(this: Context): Promise<void> {
   if (
     this.safetyStatus.blockingScope === "except_excluded" &&
     (this.exclusions.interrupted ||
-      !(await this.dependencies.proxy.isExclusionConfiguration?.().catch(() => false)))
+      !(await this.dependencies.proxy.isExclusionConfiguration().catch(() => false)))
   ) {
     this.safetyStatus.blockingScope = "unverified";
   }

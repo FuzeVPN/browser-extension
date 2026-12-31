@@ -469,7 +469,7 @@ export async function recoverUnreadStartupStorage(
   else {
     try {
       // A policy not yet read cannot permit exclusions in the recovery guard.
-      this.dependencies.safety.configureExclusions?.([]);
+      this.dependencies.safety.configureExclusions([]);
       await this.blockSafety(true);
     } catch {
       reported = "traffic_guard_failed";

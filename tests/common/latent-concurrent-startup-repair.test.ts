@@ -240,9 +240,6 @@ describe("an exclusion change made after a refused start-up, with no connection 
 describe("an exclusion change which fails after a refused start-up, with the VPN requested", () => {
   /** As on both platforms: nothing is allowed under the guard of a change. */
   class GuardedSafety extends FakeSafety {
-    hasExclusionGuard(): boolean {
-      return this.exclusionGuard !== null;
-    }
     override async allow(): Promise<void> {
       if (this.hasExclusionGuard()) throw new SafetyError("traffic_guard_failed");
       await super.allow();
