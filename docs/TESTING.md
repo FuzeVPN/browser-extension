@@ -20,6 +20,8 @@ The publication checks inspect the public files, Git history and release invento
 `npm run validate` runs Prettier, TypeScript, ESLint and Vitest, builds all three
 targets, audits the distributions and checks Firefox with Mozilla's `addons-linter`.
 TypeScript checks both platform aliases, including the shared worker with each adapter.
+A third pass checks `src` without the Node.js and Vitest types: production code cannot
+use their globals.
 Chrome and Edge must match byte for byte outside `manifest.json`.
 `--verify-only` independently reconstructs all targets in memory and compares them
 with `dist/` without launching a browser.

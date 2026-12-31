@@ -404,6 +404,7 @@
   "scripts/targets.d.mts",
   "scripts/targets.mjs",
   "scripts/tsconfig.chromium.json",
+  "scripts/tsconfig.src.json",
   "scripts/validate-browser.mjs",
   "scripts/validate-tests.mjs",
   "scripts/validation-common.mjs",
