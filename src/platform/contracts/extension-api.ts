@@ -56,7 +56,7 @@ export interface ExtensionApi {
   action: {
     setBadgeText(details: { text: string }): Promise<void>;
     setTitle(details: { title: string }): Promise<void>;
-    setIcon(details: { imageData: Record<number, ImageData> }): Promise<void>;
+    setIcon(details: { path: Record<number, string> }): Promise<void>;
   };
 }
 

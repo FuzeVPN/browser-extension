@@ -363,8 +363,6 @@ function renewAccountSession(): void {
   if (account) accountSessions.touch(account.token);
 }
 
-const actionIconCache = new Map<string, ImageData>();
-
 new ProxyAuthHandler({
   getSession: () => controller.getActiveSession(),
   isConfiguredProxyChallenge: (challenger) => proxy.isConfiguredProxyChallenge(challenger),
@@ -1261,7 +1259,7 @@ async function verifyObservationRoute(mode: "direct" | "vpn"): Promise<boolean> 
  * Skip duplicate writes, including pending ones. A late native write may have
  * replaced a more recent one, so reapply the current value when that happens.
  */
-function toolbarField(write: (value: string, current: () => boolean) => Promise<boolean>) {
+function toolbarField(write: (value: string) => Promise<void>) {
   let latest: string;
   let issued: { value: string } | undefined;
   const update = (value: string): void => {
@@ -1269,9 +1267,9 @@ function toolbarField(write: (value: string, current: () => boolean) => Promise<
     latest = value;
     const request = { value };
     issued = request;
-    void write(value, () => issued === request).then(
-      (applied) => {
-        if (!applied || value === latest) return;
+    void write(value).then(
+      () => {
+        if (value === latest) return;
         issued = undefined;
         update(latest);
       },
@@ -1284,10 +1282,14 @@ function toolbarField(write: (value: string, current: () => boolean) => Promise<
   return update;
 }
 
-const showIcon = toolbarField(updateActionIcon);
+const showIcon = toolbarField(async (name) => {
+  // A relative path would start from this script, which is not at the root of the package.
+  await extensionApi.action.setIcon({
+    path: { 16: `/icons/${name}-16.png`, 32: `/icons/${name}-32.png` },
+  });
+});
 const showTitle = toolbarField(async (title) => {
   await extensionApi.action.setTitle({ title });
-  return true;
 });
 
 // The status indicator is built into the local icon. Chrome's own badge
@@ -1316,40 +1318,6 @@ function updateAction(snapshot: AppSnapshot): void {
     !snapshot.protected &&
     snapshot.blockingScope === "none";
   showTitle(language.message(exposed ? "statusProtectionUnavailable" : visual.titleKey));
-}
-
-async function updateActionIcon(name: string, current: () => boolean): Promise<boolean> {
-  const imageData: Record<number, ImageData> = {};
-  for (const size of [16, 32]) {
-    const cacheKey = `${name}-${String(size)}`;
-    let icon = actionIconCache.get(cacheKey);
-    if (!icon) {
-      icon = await loadActionIcon(name, size);
-      actionIconCache.set(cacheKey, icon);
-      if (!current()) return false;
-    }
-    imageData[size] = icon;
-  }
-  await extensionApi.action.setIcon({ imageData });
-  return true;
-}
-
-async function loadActionIcon(name: string, size: number): Promise<ImageData> {
-  const response = await globalThis.fetch(
-    extensionApi.runtime.getURL(`icons/${name}-${String(size)}.png`),
-    { cache: "force-cache" },
-  );
-  if (!response.ok) throw new Error("action_icon_unavailable");
-  const bitmap = await createImageBitmap(await response.blob());
-  try {
-    const canvas = new OffscreenCanvas(size, size);
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("action_icon_context_unavailable");
-    context.drawImage(bitmap, 0, 0, size, size);
-    return context.getImageData(0, 0, size, size);
-  } finally {
-    bitmap.close();
-  }
 }
 
 function statusVisual(status: MachineState): {
