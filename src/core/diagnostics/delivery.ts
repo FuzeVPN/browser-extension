@@ -13,6 +13,7 @@ import type {
   DiagnosticUiError,
 } from "../shared/diagnostics-ui";
 import { canSendDiagnostics } from "../shared/data-consent";
+import { httpDate } from "../shared/http-date";
 import { withReadDeadline } from "../shared/read-deadline";
 
 const ENDPOINT = "https://api.fuzevpn.com/v1/diagnostics";
@@ -1386,19 +1387,10 @@ function decodeReceipt(value: unknown, id: string): DiagnosticReceipt | undefine
 function retryDeadline(header: string | null, now: number): number | undefined {
   const value = header?.trim();
   if (!value) return undefined;
-  let deadline: number;
-  if (/^\d+$/.test(value)) {
-    // Values beyond local retention can never be retried. Saturation also
-    // avoids ignoring an otherwise valid, very large server delay.
-    deadline = now + Math.min(Number(value) * 1000, TTL);
-  } else if (
-    /^(?:[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT|[A-Za-z]+, \d{2}-[A-Za-z]{3}-\d{2} \d{2}:\d{2}:\d{2} GMT|[A-Za-z]{3} [A-Za-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})$/.test(
-      value,
-    )
-  )
-    deadline = Date.parse(value);
-  else return undefined;
-  return Number.isSafeInteger(deadline) && Number.isFinite(new Date(deadline).getTime())
-    ? Math.max(now, deadline)
-    : undefined;
+  // Values beyond local retention can never be retried. Saturation also
+  // avoids ignoring an otherwise valid, very large server delay.
+  const deadline = /^\d+$/.test(value)
+    ? now + Math.min(Number(value) * 1000, TTL)
+    : httpDate(value, now);
+  return deadline === undefined ? undefined : Math.max(now, deadline);
 }

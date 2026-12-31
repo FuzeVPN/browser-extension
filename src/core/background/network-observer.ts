@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { httpDate } from "../shared/http-date";
 import {
   EMPTY_NETWORK_OBSERVATION,
   NETWORK_OBSERVATION_CACHE_MS as CACHE_MS,
@@ -479,7 +480,7 @@ export class NetworkObserver {
       const delay = retryAfter
         ? /^\d+$/.test(retryAfter)
           ? Number(retryAfter) * 1_000
-          : Date.parse(retryAfter) - this.now()
+          : (httpDate(retryAfter, this.now()) ?? NaN) - this.now()
         : CACHE_MS;
       this.cooldowns.defer(
         this.cooldownKey(mode, endpoint),

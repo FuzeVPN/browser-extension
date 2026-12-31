@@ -500,6 +500,7 @@
   "src/core/shared/data-consent.ts",
   "src/core/shared/diagnostic-report.ts",
   "src/core/shared/diagnostics-ui.ts",
+  "src/core/shared/http-date.ts",
   "src/core/shared/language.ts",
   "src/core/shared/legal-links.ts",
   "src/core/shared/location-preferences.ts",
