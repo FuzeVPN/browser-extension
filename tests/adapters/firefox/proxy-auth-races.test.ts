@@ -300,6 +300,25 @@ describe("late proxy authentication", () => {
     });
   });
 
+  it.each([
+    ["host", { host: "frankfurt-02.proxy.vpn1euro.com" }, false],
+    ["port", { port: 8443 }, false],
+    ["letter case", { host: "FRANKFURT-01.proxy.vpn1euro.com" }, true],
+  ] as const)(
+    "gives a session only to its own proxy when they differ by %s",
+    async (_, difference, answered) => {
+      const session = { ...proxySession(), ...difference };
+      const handler = new ProxyAuthHandler(dependencies({ getSession: async () => session }));
+
+      const response = await handler.handle(authDetails());
+      expect(response).toEqual(
+        answered
+          ? { authCredentials: { username: session.username, password: session.password } }
+          : { cancel: true },
+      );
+    },
+  );
+
   it.each(["disconnect", "expiration"] as const)(
     "revalidates credentials before Chrome receives the callback after %s",
     async (event) => {

@@ -3,6 +3,7 @@
 import { localExpiry, type ProxySession } from "../../core/api/types";
 import { PROXY_AUTH_RESTORE_TIMEOUT_MS, PROXY_EXPIRY_MARGIN_MS } from "../../core/shared/config";
 import { withReadDeadline, type WaitForRead } from "../../core/shared/read-deadline";
+import { sameEndpoint } from "../contracts/proxy";
 import { protectedBrowserContexts, type ProxyChallenger } from "./proxy-controller";
 
 const MAX_TRACKED_REQUESTS = 4_096;
@@ -169,7 +170,7 @@ export class ProxyAuthHandler {
       return { cancel: true };
     const session = await wait(this.dependencies.getSession());
     if (!session || !this.canSendCredentials(session)) return { cancel: true };
-    if (!challengerMatches(details.challenger, session)) return { cancel: true };
+    if (!sameEndpoint(details.challenger, session)) return { cancel: true };
     if (!(await wait(this.dependencies.isConfiguredProxyChallenge(details.challenger))))
       return { cancel: true };
     // The final ownership read is asynchronous: never emit credentials captured
@@ -469,17 +470,4 @@ function sameRoutes(verified: RequestRoutes, routes: RequestRoutes): boolean {
     if (!route || !kept || !sameEndpoint(route, kept)) return false;
   }
   return true;
-}
-
-function sameEndpoint(left: ProxyChallenger, right: ProxyChallenger): boolean {
-  return left.host.toLowerCase() === right.host.toLowerCase() && left.port === right.port;
-}
-
-export function challengerMatches(
-  challenger: chrome.webRequest.OnAuthRequiredDetails["challenger"],
-  session: ProxySession,
-): boolean {
-  return (
-    challenger.host.toLowerCase() === session.host.toLowerCase() && challenger.port === session.port
-  );
 }

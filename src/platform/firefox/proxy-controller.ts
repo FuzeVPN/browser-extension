@@ -25,6 +25,7 @@ export { ProxyControlError } from "../contracts/proxy";
 export type { ProxyControlLevel, ProxyChallenger, ProxyService } from "../contracts/proxy";
 import {
   ProxyControlError,
+  sameEndpoint,
   type ProxyControlLevel,
   type ProxyChallenger,
   type ProxyService,
@@ -431,8 +432,4 @@ function validEndpoint(value: unknown): value is ProxyChallenger {
 function matchesChallenger(value: browser.proxy.ProxyConfig, challenger: ProxyChallenger): boolean {
   const configuration = readProxyConfiguration(value);
   return !!configuration && sameEndpoint(configuration.endpoint, challenger);
-}
-
-function sameEndpoint(left: ProxyChallenger, right: ProxyChallenger): boolean {
-  return left.host.toLowerCase() === right.host.toLowerCase() && left.port === right.port;
 }

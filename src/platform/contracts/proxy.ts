@@ -47,3 +47,7 @@ export interface ProxyService {
   updateExistingExclusions?(previous: SiteExclusion[], next: SiteExclusion[]): Promise<void>;
   isExclusionConfiguration?(): Promise<boolean>;
 }
+
+export function sameEndpoint(left: ProxyChallenger, right: ProxyChallenger): boolean {
+  return left.host.toLowerCase() === right.host.toLowerCase() && left.port === right.port;
+}
