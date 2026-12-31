@@ -899,9 +899,6 @@ async function updateSecurityPreferences(): Promise<void> {
     const response = await request({ type: "update_security_preferences", ...wanted }, release);
     if (response.stale) return;
     renderSnapshot(response.snapshot);
-  } catch {
-    setText(elements.settingsError, message("error_unknown_error"));
-    elements.settingsError.classList.remove("hidden");
   } finally {
     release();
     renderSecurity(snapshot);
@@ -964,9 +961,6 @@ async function sendExclusionsUpdate(
     if (applied) completeExclusionIntent();
     renderSnapshot(response.snapshot);
     return applied;
-  } catch {
-    if (epoch === accountEpoch) exclusionRequestFailed = true;
-    return false;
   } finally {
     if (epoch === accountEpoch) {
       exclusionRequestPending = false;
@@ -1407,8 +1401,6 @@ async function refreshAccount(): Promise<void> {
     const response = await request({ type: "refresh_account" });
     if (epoch !== accountEpoch || accountRefreshPending !== pending || response.stale) return;
     renderSnapshot(response.snapshot);
-  } catch {
-    // The service worker publishes a localized state when the API request itself fails.
   } finally {
     if (epoch === accountEpoch && accountRefreshPending === pending) {
       accountRefreshPending = false;
@@ -1428,8 +1420,6 @@ async function refreshLocations(): Promise<void> {
     const response = await request({ type: "refresh_locations" });
     if (epoch !== accountEpoch || response.stale || response.superseded) return;
     locationsRefreshFailed = !response.ok;
-  } catch {
-    if (epoch === accountEpoch) locationsRefreshFailed = true;
   } finally {
     // A newer account or worker may already own a refresh of its own. A reply from the
     // replacement worker releases the marker itself, yet its stored result must be shown.
@@ -1641,9 +1631,6 @@ async function changeLanguage(): Promise<void> {
         : { preference, after: confirmedSnapshotSequence, key: "languageSaveError" };
     }
     renderSnapshot(response.snapshot);
-  } catch {
-    if (requestId !== languageRequest) return;
-    languageFailed = { preference, after: confirmation, key: "languageSaveUnconfirmed" };
   } finally {
     if (requestId === languageRequest) {
       languagePending = false;
@@ -2808,9 +2795,6 @@ function favoriteButton(id: string, label: string, selected: boolean): HTMLButto
         if (failure) locationFavoriteFailure = failure;
         renderSnapshot(response.snapshot);
       })
-      .catch(() => {
-        if (current()) locationFavoriteFailure = "transport";
-      })
       .finally(() => {
         favoriteChanges.delete(change);
         if (epoch === accountEpoch && snapshot) renderLocations(snapshot);
@@ -3381,7 +3365,8 @@ type PopupRequest = ReturnType<typeof beginPopupRequest>;
  * called when the reply is here, before it is rendered: there a caller releases what
  * it shows as pending, which that first render would otherwise still show. `resending`
  * is called when the command is sent again to a worker which replaced the first one:
- * there a caller takes back what the state of the new worker released.
+ * there a caller takes back what the state of the new worker released. A lost reply is
+ * returned with `transportFailed`, never rejected: callers need no catch of their own.
  */
 async function request(
   messageValue: ExtensionRequest,
