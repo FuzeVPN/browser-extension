@@ -7,7 +7,6 @@ import {
   isDiagnosticCode,
   isDiagnosticOperation,
   parseDiagnosticReport,
-  serializeDiagnosticReport,
   type DiagnosticReport,
   type DiagnosticEnvironment,
   type DiagnosticError,
@@ -271,7 +270,7 @@ export class DiagnosticService {
       const alreadySent = ({ owner, report }: Draft) => {
         if (!ready || owner === null) return false;
         const queued = this.delivery.getReport(report.report_id, owner);
-        return !!queued && serializeDiagnosticReport(queued) === serializeDiagnosticReport(report);
+        return !!queued && JSON.stringify(queued) === JSON.stringify(report);
       };
       if (!this.draftsLoaded) {
         const [primary, backup] = await boundedRead(
@@ -919,7 +918,6 @@ export class DiagnosticService {
       const report = await collectDiagnostic(this.dependencies, base, this.history.snapshot());
       assertCurrent();
       this.pruneDrafts();
-      serializeDiagnosticReport(report);
       this.draftStarts.set(report, started);
       if (!this.isFresh(report)) throw new DiagnosticDeliveryError("expired");
       const draft = { owner, report };

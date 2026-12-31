@@ -6,6 +6,7 @@ import {
   type DiagnosticAccount,
 } from "../../src/core/diagnostics/delivery";
 import {
+  DIAGNOSTIC_FULL_MAX_BYTES,
   serializeDiagnosticReport,
   type DiagnosticReport,
 } from "../../src/core/shared/diagnostic-report";
@@ -156,28 +157,23 @@ describe("isolated diagnostic delivery", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("reuses only immutable report labels across publications, never across replacements", async () => {
+  it("never shows a page's changes to a report, nor the labels of a replaced one", async () => {
     const f = fixture();
     await f.delivery.enqueue(fullReport(1), OWNER);
     await f.flush();
-    const reports = await import("../../src/core/shared/diagnostic-report");
-    const parse = vi.spyOn(reports, "parseDiagnosticReport");
-    try {
-      const first = f.delivery.list(OWNER)[0]!;
-      expect(first.type).toBe("full");
-      first.createdAt = "modified by a page";
-      parse.mockClear();
-      f.state.account = null;
-      expect(f.delivery.list(OWNER)).toMatchObject([
-        { createdAt: "2026-09-16T12:00:00Z", status: "session_required" },
-      ]);
-      expect(f.delivery.list("other")).toEqual([]);
-      expect(parse).not.toHaveBeenCalled();
-      expect(f.delivery.getReport(id(1), OWNER)?.report_type).toBe("full");
-      expect(parse).toHaveBeenCalledOnce();
-    } finally {
-      parse.mockRestore();
-    }
+    const first = f.delivery.list(OWNER)[0]!;
+    expect(first.type).toBe("full");
+    first.createdAt = "modified by a page";
+    f.delivery.getReport(id(1), OWNER)!.created_at = "modified by a page";
+    f.state.account = null;
+    expect(f.delivery.list(OWNER)).toMatchObject([
+      { createdAt: "2026-09-16T12:00:00Z", status: "session_required" },
+    ]);
+    expect(f.delivery.list("other")).toEqual([]);
+    expect(f.delivery.getReport(id(1), OWNER)).toMatchObject({
+      report_type: "full",
+      created_at: "2026-09-16T12:00:00Z",
+    });
 
     f.state.account = {
       ownerId: OWNER,
@@ -1356,6 +1352,56 @@ describe("isolated diagnostic delivery", () => {
       expect(restarted.delivery.list(OWNER)).toEqual([]);
       expect(restarted.delivery.getReport(id(1), OWNER)).toBeNull();
       expect(restarted.fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it("restores the bodies which it stored itself, with the same keys in many events", async () => {
+    const f = fixture();
+    await f.delivery.enqueue(fullReport(1), OWNER);
+    await f.delivery.enqueue(report(2), OWNER);
+    await f.flush();
+    const restarted = fixture(f.state.stored);
+    await restarted.delivery.initialize();
+    const created_at = "2026-09-16T12:00:00Z";
+    expect(restarted.delivery.getReport(id(1), OWNER)).toEqual({ ...fullReport(1), created_at });
+    expect(restarted.delivery.getReport(id(2), OWNER)).toEqual({ ...report(2), created_at });
+  });
+
+  it.each([
+    ["a duplicate key", '"schema_version":1', '"schema_version":1,"schema_version":1'],
+    ["an escaped duplicate", '"schema_version":1', '"schema_version":1,"schema_versio\\u006e":1'],
+    ["a nested duplicate key", '"notice_version":1', '"notice_version":1,"notice_version":1'],
+    ["an escaped character", '"platform":"chrome', '"platform":"\\u0063hrome'],
+    ["a space", '"schema_version":1', '"schema_version": 1'],
+    ["a trailing space", /$/, " "],
+    ["more spaces than a report may weigh", /$/, " ".repeat(DIAGNOSTIC_FULL_MAX_BYTES)],
+    ["another order", /^\{("schema_version":1),("report_id":"[^"]*")/, "{$2,$1"],
+    ["an unknown field", '"schema_version":1', '"schema_version":1,"token":"synthetic"'],
+    ["an optional field left empty", '"schema_version":1', '"schema_version":1,"app_build":null'],
+    ["cut JSON", /\}$/, ""],
+    ["more than one value", /$/, "{}"],
+    ["no report", /^.*$/, "null"],
+  ] as const)(
+    "refuses a stored body altered by %s, and keeps the queue as it was",
+    async (_name, pattern, altered) => {
+      const f = fixture();
+      await f.delivery.enqueue(fullReport(1), OWNER);
+      await f.delivery.enqueue(report(2), OWNER);
+      await f.flush();
+      const saved = persisted(f.state.stored);
+      for (const entry of [0, 1]) {
+        const stored = structuredClone(saved);
+        const body = stored.reports[entry]!.body.replace(pattern, altered);
+        expect(body).not.toBe(stored.reports[entry]!.body);
+        stored.reports[entry]!.body = body;
+        const restarted = fixture(stored);
+        await expect(restarted.delivery.initialize()).rejects.toMatchObject({
+          code: "storage_unavailable",
+        });
+        expect(restarted.delivery.list(OWNER)).toEqual([]);
+        expect(restarted.write).not.toHaveBeenCalled();
+        expect(restarted.state.stored).toEqual(stored);
+      }
     },
   );
 

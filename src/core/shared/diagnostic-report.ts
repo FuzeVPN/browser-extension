@@ -517,62 +517,27 @@ function validateJsonContainer(value: object, depth: number, ancestors: Set<obje
   ancestors.delete(value);
 }
 
-/** JSON.parse discards duplicate keys, so check the original tokens as well. */
-function rejectDuplicateKeys(text: string): void {
-  const tokens =
-    /"(?:[^"\\]|\\.)*"|[{}[\],:]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|\s+/gy;
-  const stack: { keys: Set<string> | null; expectingKey: boolean }[] = [];
-  let token: RegExpExecArray | null;
-  while ((token = tokens.exec(text)) !== null) {
-    const item = token[0];
-    const current = stack.at(-1);
-    if (item === "{" || item === "[") {
-      stack.push({ keys: item === "{" ? new Set() : null, expectingKey: item === "{" });
-      if (stack.length > 12) invalid();
-    } else if (item === "}" || item === "]") stack.pop();
-    else if (item === "," && current) current.expectingKey = current.keys !== null;
-    else if (item === ":" && current) current.expectingKey = false;
-    else if (item.startsWith('"') && current?.expectingKey && current.keys) {
-      const key: unknown = JSON.parse(item);
-      if (typeof key !== "string" || current.keys.has(key)) invalid();
-      current.keys.add(key);
-      current.expectingKey = false;
-    }
-  }
-}
-
-/** Closed Chrome subset: never sanitizes unknown fields into a sendable report. */
+/**
+ * Closed Chrome subset: never sanitizes unknown fields into a sendable report. A text is
+ * refused: JSON.parse hides its duplicate keys, so whoever reads one compares it with the
+ * serialized result.
+ */
 export function parseDiagnosticReport(value: unknown): DiagnosticReport {
   try {
-    let input: unknown = value;
-    let original: string;
-    if (typeof value === "string") {
-      if (new TextEncoder().encode(value).byteLength > DIAGNOSTIC_FULL_MAX_BYTES) invalid();
-      input = JSON.parse(value) as unknown;
-      rejectDuplicateKeys(value);
-      original = value;
-    } else {
-      validateJsonTree(input);
-      original = JSON.stringify(input);
-    }
-    validateJsonTree(input);
-    const report = object(input, reportSchema);
+    validateJsonTree(value);
+    const report = object(value, reportSchema);
     if (report.report_type === "simple") {
       if (!report.error || report.truncated || report.dropped_events !== 0) invalid();
       for (const key of ["snapshot", "checks", "events", "chrome"]) {
-        if (Object.hasOwn(input as object, key)) invalid();
+        if (Object.hasOwn(value as object, key)) invalid();
       }
     } else if (report.consent.mode !== "manual") invalid();
     if (report.dropped_events > 0 && !report.truncated) invalid();
     const limit =
       report.report_type === "simple" ? DIAGNOSTIC_SIMPLE_MAX_BYTES : DIAGNOSTIC_FULL_MAX_BYTES;
-    const encoder = new TextEncoder();
-    // ASCII-only emitted fields avoid a size mismatch with the server's canonical escaping.
-    if (
-      encoder.encode(original).byteLength > limit ||
-      encoder.encode(JSON.stringify(report)).byteLength > limit
-    )
-      invalid();
+    // ASCII-only fields avoid a size mismatch with the server's canonical escaping: each
+    // character is one byte. Bound what was received, and what is sent with its defaults.
+    if (JSON.stringify(value).length > limit || JSON.stringify(report).length > limit) invalid();
     return report;
   } catch {
     return invalid();

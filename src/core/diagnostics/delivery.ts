@@ -3,7 +3,6 @@
 import {
   isDiagnosticId,
   parseDiagnosticReport,
-  serializeDiagnosticReport,
   type DiagnosticReport,
 } from "../shared/diagnostic-report";
 import type {
@@ -130,12 +129,6 @@ export class DiagnosticDeliveryError extends Error {
  * Of a token the server refused, only a digest is: enough to recognize it later. */
 export class DiagnosticDelivery {
   private state: StoredDelivery = { version: 1, accounts: [], reports: [] };
-  // Only immutable display fields. Every committed change replaces entries with
-  // fresh objects, even if an identifier is later reused for another report.
-  private readonly reportLabels = new WeakMap<
-    Entry,
-    Pick<DiagnosticReportSummary, "type" | "createdAt">
-  >();
   private initialization: Promise<void> | null = null;
   private initialized = false;
   private changes: Promise<void> = Promise.resolve();
@@ -290,13 +283,13 @@ export class DiagnosticDelivery {
     assertContext: () => void = () => undefined,
   ): Promise<void> {
     assertContext();
-    let body: string;
+    let prepared: DiagnosticReport;
     try {
-      body = serializeDiagnosticReport(report);
+      prepared = parseDiagnosticReport(report);
     } catch {
       throw new DiagnosticDeliveryError("invalid_report");
     }
-    const prepared = parseDiagnosticReport(body);
+    const body = JSON.stringify(prepared);
     await this.initialize();
     assertContext();
     this.requireOwner(ownerId);
@@ -371,17 +364,13 @@ export class DiagnosticDelivery {
         this.cancelled.has(entryKey(entry))
       )
         return false;
-      try {
-        const report = parseDiagnosticReport(entry.body);
-        return (
-          report.report_type === "simple" &&
-          report.consent.mode === "automatic_opt_in" &&
-          report.error?.code === code &&
-          report.error.operation === operation
-        );
-      } catch {
-        return false;
-      }
+      const report = contents(entry);
+      return (
+        report.report_type === "simple" &&
+        report.consent.mode === "automatic_opt_in" &&
+        report.error?.code === code &&
+        report.error.operation === operation
+      );
     });
   }
 
@@ -389,12 +378,7 @@ export class DiagnosticDelivery {
     return this.state.reports
       .filter((entry) => entry.ownerId === ownerId && entry.expiresAt > this.options.now())
       .map((entry) => {
-        let label = this.reportLabels.get(entry);
-        if (!label) {
-          const report = parseDiagnosticReport(entry.body);
-          label = { type: report.report_type, createdAt: report.created_at };
-          this.reportLabels.set(entry, label);
-        }
+        const report = contents(entry);
         const status = this.cancelled.has(entryKey(entry))
           ? "cancelled"
           : entry.status === "pending" &&
@@ -403,7 +387,8 @@ export class DiagnosticDelivery {
             : entry.status;
         return {
           id: entry.id,
-          ...label,
+          type: report.report_type,
+          createdAt: report.created_at,
           status,
           attempts: entry.attempts,
           nextAttemptAt:
@@ -424,7 +409,7 @@ export class DiagnosticDelivery {
       (value) =>
         value.id === id && value.ownerId === ownerId && value.expiresAt > this.options.now(),
     );
-    return entry ? parseDiagnosticReport(entry.body) : null;
+    return entry ? contents(entry) : null;
   }
 
   async cancel(id: string, ownerId: string): Promise<void> {
@@ -1112,8 +1097,12 @@ function entryKey(entry: Entry): string {
 function isQueued(entry: Entry): boolean {
   return ["pending", "sending", "session_required"].includes(entry.status);
 }
+/** A body is validated when it is queued or restored, and never changes afterwards. */
+function contents(entry: Entry): DiagnosticReport {
+  return JSON.parse(entry.body) as DiagnosticReport;
+}
 function isAutomatic(entry: Entry): boolean {
-  return parseDiagnosticReport(entry.body).consent.mode === "automatic_opt_in";
+  return contents(entry).consent.mode === "automatic_opt_in";
 }
 function sameAccount(left: DiagnosticAccount | null, right: DiagnosticAccount | null): boolean {
   return left === null || right === null
@@ -1221,8 +1210,9 @@ function appendStoredReport(item: unknown, reports: Entry[]): void {
     reports.some((other) => other.ownerId === item.ownerId && other.id === item.id)
   )
     throw new Error("invalid_delivery_storage");
-  const report = parseDiagnosticReport(item.body);
-  if (report.report_id !== item.id || serializeDiagnosticReport(report) !== item.body)
+  const report = parseDiagnosticReport(JSON.parse(item.body));
+  // Only the exact text which is stored here: no duplicate key, other order or spacing.
+  if (report.report_id !== item.id || JSON.stringify(report) !== item.body)
     throw new Error("invalid_delivery_storage");
   const receipt = item.status === "received" ? decodeReceipt(item.receipt, item.id) : undefined;
   if (item.status === "received" && !receipt) throw new Error("invalid_delivery_storage");
