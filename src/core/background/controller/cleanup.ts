@@ -17,7 +17,6 @@ type RevocationContext = Scope<
   | "pendingSessions"
   | "persisted"
   | "proxyCreations"
-  | "raiseHistoricalCleanup"
   | "rememberRemoteSession"
   | "remoteSessions"
   | "retiredSessions"
@@ -30,22 +29,18 @@ type RevocationContext = Scope<
   "api" | "now"
 >;
 
-export async function recordCleanupUncertainty(this: RevocationContext): Promise<void> {
-  this.raiseHistoricalCleanup();
-  this.security = { ...this.security, proxyCleanupUncertain: true };
-  await this.writeSecurity();
-}
-
 /**
  * A session nobody can name may exist from now on. The server issues sessions which
  * last less than PROXY_CREATION_UNCERTAINTY_MS, sending included: past that time it
  * has expired, and the marker has nothing left to report.
  */
-export function raiseHistoricalCleanup(this: RevocationContext): void {
+export async function recordCleanupUncertainty(this: RevocationContext): Promise<void> {
   this.historicalCleanupUntil = Math.max(
     this.historicalCleanupUntil ?? 0,
     this.dependencies.now() + PROXY_CREATION_UNCERTAINTY_MS,
   );
+  this.security = { ...this.security, proxyCleanupUncertain: true };
+  await this.writeSecurity();
 }
 
 export async function safeRevoke(

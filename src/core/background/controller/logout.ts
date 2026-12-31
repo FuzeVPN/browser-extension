@@ -42,7 +42,7 @@ type Context = Scope<
   | "proxyCreations"
   | "publish"
   | "publishLogoutOutcome"
-  | "raiseHistoricalCleanup"
+  | "recordCleanupUncertainty"
   | "recoverLogoutSessions"
   | "releaseLogoutAccount"
   | "releaseProtection"
@@ -161,11 +161,9 @@ export async function releaseLogoutAccount(
   let releaseError: unknown = null;
   let cleanupDurable = !unreadStartupCleanup;
   if (unreadStartupCleanup) {
-    this.raiseHistoricalCleanup();
-    this.security = { ...this.security, proxyCleanupUncertain: true };
     try {
       // Record unresolved remote cleanup before releasing local credentials.
-      await this.writeSecurity();
+      await this.recordCleanupUncertainty();
       cleanupDurable = true;
       // The durable marker replaces an unreadable ledger that would block later startups.
       await this.cleanup.resetInvalid().catch(() => undefined);

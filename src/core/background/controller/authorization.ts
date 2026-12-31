@@ -29,6 +29,7 @@ type Context = Scope<
   | "assertNoStartupStop"
   | "authorizedSessionId"
   | "blockSafety"
+  | "clearStartupProxyFailures"
   | "commitActiveSelection"
   | "creationMarkerOwner"
   | "creationVerifiable"
@@ -55,8 +56,6 @@ type Context = Scope<
   | "scheduleCreationCheck"
   | "security"
   | "startupGuardFailure"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
   | "startupStorageRecovery"
   | "stopOrder"
   | "storedSecurity"
@@ -117,8 +116,7 @@ export async function releaseProtection(
   await this.inspectSafety();
   this.startupStorageRecovery = "none";
   this.startupGuardFailure = null;
-  this.startupProxyFailures.splice(0, this.startupProxyFailures.length);
-  this.startupProxyFailureOverflow = false;
+  this.clearStartupProxyFailures();
   const refused = (await erasing).find(
     (result) => result.status === "rejected" && !isSilence(result.reason),
   );
@@ -209,8 +207,7 @@ export function forgetReleasedProtection(this: Context): void {
   this.retiredSessions = [];
   this.startupStorageRecovery = "none";
   this.startupGuardFailure = null;
-  this.startupProxyFailures.splice(0, this.startupProxyFailures.length);
-  this.startupProxyFailureOverflow = false;
+  this.clearStartupProxyFailures();
 }
 
 /** Only called under stateMutation, after transient credentials have been installed. */
