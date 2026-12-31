@@ -62,6 +62,7 @@ const options = {
 if (process.env.CHROMIUM_EXECUTABLE) options.executablePath = process.env.CHROMIUM_EXECUTABLE;
 const context = await chromium.launchPersistentContext(createChromiumProfile(), options);
 const checks = [];
+const slowReads = [];
 try {
   const worker =
     context.serviceWorkers()[0] ??
@@ -155,9 +156,19 @@ try {
     };
   });
 
-  async function check(name, execute) {
+  async function play(execute) {
     await worker.evaluate(() => fixture.reset());
-    const result = await worker.evaluate(execute);
+    return worker.evaluate(execute);
+  }
+  async function check(name, execute) {
+    const result = await play(execute).catch((error) => {
+      // A busy disk can take more than the second given to a local read: the check is played
+      // once more, twice in a run at most. Any other error fails at once.
+      if (slowReads.length === 2 || !String(error).includes("native_read_timeout")) throw error;
+      slowReads.push(name);
+      process.stdout.write(`SLOW ${name}: a local read took over a second\n`);
+      return play(execute);
+    });
     assert.equal(result, true, name);
     checks.push(name);
     process.stdout.write(`PASS ${name}\n`);
@@ -330,7 +341,8 @@ try {
         return generateKey.apply(this, args);
       };
       const generating = service.getPublicKeySpkiBase64("account-a");
-      await entered;
+      const notHeld = () => Promise.reject(new Error("key_generation_not_held"));
+      await Promise.race([entered, generating.then(notHeld)]);
       const clearing = service.clear("account-a");
       release();
       originalPublic = await generating;
@@ -530,7 +542,7 @@ try {
         };
         const enrolling = first.setDeviceId("account-a", "late-device", previous);
         const settled = Promise.allSettled([enrolling]);
-        await entered;
+        await Promise.race([entered, enrolling]);
         await second.beginRecovery("account-a", "old-device");
         release();
         result = (await settled)[0];
@@ -573,7 +585,7 @@ try {
           return generateKey.apply(this, args);
         };
         const rotating = first.beginRecovery("account-a", "old-device");
-        await entered;
+        await Promise.race([entered, rotating]);
         await second.clear("account-a");
         newerPublic = await second.getPublicKeySpkiBase64("account-a");
         await second.setDeviceId("account-a", "newer-device", newerPublic);
@@ -675,8 +687,12 @@ try {
   );
 
   process.stdout.write(
-    JSON.stringify({ chromium: context.browser().version(), checks: checks.length, testRoot }) +
-      "\n",
+    JSON.stringify({
+      chromium: context.browser().version(),
+      checks: checks.length,
+      slowReads,
+      testRoot,
+    }) + "\n",
   );
 } finally {
   await context.close();

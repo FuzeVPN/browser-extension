@@ -150,6 +150,10 @@ except the existing ad blocking read when opening Settings. A catalogue which ex
 report records the windows, the repeated checks and the slow catalogues. The alarm must
 clear after an explicit retry.
 
+In `device-identity`, a check in which a local read took more than one second is made
+again, twice in a run at most. Before calling a run clean, read `slowReads` in its
+`report.json`: it names these checks.
+
 ### Scheduled native suites
 
 `native.yml` runs on GitHub Actions on demand and every Monday. The Windows job runs
