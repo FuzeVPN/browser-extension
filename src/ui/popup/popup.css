@@ -604,14 +604,6 @@ button:disabled,
   font-size: 12px;
 }
 
-.link-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 15px;
-  font-size: 12px;
-}
-
 a {
   color: var(--ink);
   text-underline-offset: 3px;
@@ -847,10 +839,6 @@ a {
 .subscription-copy .small-text {
   max-width: 45%;
   font-size: 10px;
-}
-
-.subscription-heading {
-  gap: 4px;
 }
 
 .subscription-heading .refresh-subscription-button {
@@ -1422,7 +1410,6 @@ p.error-banner,
   align-items: center;
   justify-content: space-between;
   gap: 15px;
-  margin-bottom: 22px;
 }
 
 .danger-button {
@@ -1436,7 +1423,6 @@ p.error-banner,
 
 .location-dialog {
   width: 336px;
-  max-height: 500px;
   padding: 20px;
   color: var(--ink);
 }
@@ -1494,9 +1480,7 @@ p.error-banner,
 
 .location-search {
   width: 100%;
-  min-height: 42px;
   padding: 0 12px;
-  margin: 12px 0 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--ink);
@@ -1832,10 +1816,6 @@ p.error-banner,
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);
   background: var(--signal-soft);
-}
-
-div.location-option {
-  cursor: default;
 }
 
 .option-title {
