@@ -37,37 +37,15 @@ export const EMPTY_SITE_EXCLUSIONS: SiteExclusionsState = {
 
 const reservedDestinations = ["api.fuzevpn.com", "api.ipify.org", "api64.ipify.org"];
 const localSuffixes = ["localhost", "local", "internal", "lan", "home", "home.arpa", "onion"];
-interface PublicSuffixes {
-  exact: Set<string>;
-  wildcard: Set<string>;
-  exceptions: Set<string>;
-  roots: Set<string>;
-}
-let publicSuffixes: PublicSuffixes | null = null;
 
-/**
- * The public suffix rules, indexed. They are over ten thousand, and only the validation
- * of a site reads them: the index is built at the first one, not each time the worker
- * starts or the popup opens.
- */
-function suffixes(): PublicSuffixes {
-  if (publicSuffixes) return publicSuffixes;
-  const built: PublicSuffixes = {
-    exact: new Set(),
-    wildcard: new Set(),
-    exceptions: new Set(),
-    roots: new Set(),
-  };
-  for (const rule of publicSuffixRules) {
-    const domain = rule.replace(/^(?:!|\*\.)/, "");
-    const root = domain.split(".").at(-1);
-    if (root) built.roots.add(root);
-    if (rule.startsWith("!")) built.exceptions.add(domain);
-    else if (rule.startsWith("*.")) built.wildcard.add(domain);
-    else built.exact.add(domain);
-  }
-  publicSuffixes = built;
-  return built;
+// The public suffix rules are over ten thousand: loading this module indexes nothing, and
+// each index is built at its first use. A saved site needs only the last label of the rules.
+let topLevels: Set<string> | null = null;
+let suffixRules: Set<string> | null = null;
+
+function isTopLevel(label: string): boolean {
+  topLevels ??= new Set(publicSuffixRules.map((rule) => rule.slice(rule.lastIndexOf(".") + 1)));
+  return topLevels.has(label);
 }
 
 export class SiteExclusionValidationError extends Error {
@@ -115,7 +93,7 @@ export function normalizeSavedExclusion(input: string, includeSubdomains: boolea
   }
   if (
     labels.length < 2 ||
-    !suffixes().roots.has(labels.at(-1) ?? "") ||
+    !isTopLevel(labels.at(-1) ?? "") ||
     localSuffixes.some((suffix) => domain === suffix || domain.endsWith(`.${suffix}`))
   ) {
     throw new SiteExclusionValidationError("local");
@@ -168,13 +146,13 @@ export function isRefusedDestination(value: unknown): boolean {
 
 /** Longest matching PSL rule, with exception rules taking precedence. */
 function publicSuffixLength(labels: string[]): number {
-  const { exact, wildcard, exceptions } = suffixes();
+  suffixRules ??= new Set(publicSuffixRules);
   let length = 1;
   for (let index = 0; index < labels.length; index += 1) {
     const suffix = labels.slice(index).join(".");
-    if (exceptions.has(suffix)) return labels.length - index - 1;
-    if (exact.has(suffix)) length = Math.max(length, labels.length - index);
-    if (index > 0 && wildcard.has(suffix)) {
+    if (suffixRules.has(`!${suffix}`)) return labels.length - index - 1;
+    if (suffixRules.has(suffix)) length = Math.max(length, labels.length - index);
+    if (index > 0 && suffixRules.has(`*.${suffix}`)) {
       length = Math.max(length, labels.length - index + 1);
     }
   }

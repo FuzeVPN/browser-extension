@@ -1115,9 +1115,11 @@ ancienne. Le bouton de la barre d'outils, lui, ne reçoit son icône et son titr
 lorsqu'ils changent.
 
 La liste des suffixes publics est indexée à la première validation d'un site, et non à
-chaque démarrage. Sa source non modifiée reste livrée avec l'extension, avec sa licence :
-c'est la forme source des règles dérivées embarquées (MPL-2.0). Les drapeaux sont ceux de
-`flag-icons`, copiés sans modification.
+chaque démarrage. Un site enregistré ne demande que le dernier label de chaque règle ; les
+règles entières ne sont indexées que pour un site nouveau. La source non modifiée de la
+liste reste livrée avec l'extension, avec sa licence : c'est la forme source des règles
+dérivées embarquées (MPL-2.0). Les drapeaux sont ceux de `flag-icons`, copiés sans
+modification.
 
 ## Contrats du serveur
 
