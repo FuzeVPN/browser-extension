@@ -254,4 +254,33 @@ describe("Firefox proxy TLS errors received while restoring a background", () =>
       expect(h.api.revoked).not.toContain(successor.id);
     },
   );
+
+  it("forgets with the stop an error kept for a start-up still refused", async () => {
+    const h = restoringHarness();
+    const initializing = h.controller.initialize();
+    await h.reading.promise;
+    h.proxy.level = "controlled_by_other_extensions";
+    h.fail();
+    h.releaseRead.resolve();
+    await Promise.all([initializing, ...h.handling]);
+    // Kept for the start-up which repairs that refusal, unless a stop comes first. The
+    // next connection starts up again and forgets it too: only the list shows this stop did.
+    const pending = h.controller as unknown as { startupProxyFailures: readonly unknown[] };
+    expect(pending.startupProxyFailures).toHaveLength(1);
+
+    expect(await h.controller.disconnect()).toEqual({ ok: true });
+    expect(pending.startupProxyFailures).toEqual([]);
+
+    h.proxy.level = "controllable_by_this_extension";
+    const successor = proxySession("successor-at-the-same-endpoint");
+    expect(successor).toMatchObject({ host: h.session.host, port: h.session.port });
+    h.api.sessions = [successor];
+    expect(await h.controller.connect("frankfurt-01")).toEqual({ ok: true });
+    expect(await h.controller.getActiveSession()).toEqual(successor);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "connected",
+      protected: true,
+      error: null,
+    });
+  });
 });
