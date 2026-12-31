@@ -570,7 +570,8 @@ that pressing the same key again cannot disconnect.
 Replay these Chromium suites after changing the popup or assistance page.
 
 - `popup-regressions` samples the signed-in popup frame by frame. The sign-in
-  view must never flash. Location and device lists are built when their dialogs open.
+  view must never flash. Location, device and excluded-site lists are built when their
+  dialogs open.
 - `popup-audit-fixes` checks keyboard focus, slow and missing replies, and DOM
   writes. Unchanged state must leave the page alone, including open dialogs. It also
   asks for less motion, as a system without animations does, and requires the same settled

@@ -819,6 +819,7 @@
   "tests/common/popup-dom.ts",
   "tests/common/popup-exclusion-refusal.test.ts",
   "tests/common/popup-exclusion-retry.test.ts",
+  "tests/common/popup-exclusions.test.ts",
   "tests/common/popup-fit.test.ts",
   "tests/common/popup-forced-colors.test.ts",
   "tests/common/popup-keyboard-focus.test.ts",

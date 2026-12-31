@@ -1003,8 +1003,8 @@ redémarrage du worker. Elle ne contient pas les résultats des mesures.
 
 Le popup interroge le worker toutes les quelques secondes. À chaque réponse, il réévalue
 l'affichage. Les fonctions de `src/ui/popup/dom.ts` évitent de réécrire un texte identique.
-Le popup ne construit les lignes des listes de lieux et d'appareils que lorsque la liste
-correspondante est ouverte. Certaines mises à jour, comme l'écriture de l'attribut
+Le popup ne construit les lignes des listes de lieux, d'appareils et de sites exclus que
+lorsque la liste correspondante est ouverte. Certaines mises à jour, comme l'écriture de l'attribut
 `aria-busy` des boutons d'actualisation, peuvent avoir lieu même si sa valeur reste identique.
 
 Un contrôle désactivé pendant sa propre action perd le focus clavier, que le navigateur

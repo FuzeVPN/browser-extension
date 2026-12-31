@@ -580,6 +580,8 @@ function bindExclusionEvents(): void {
     elements.settingsPanel.close();
     returnToSettingsAfterExclusions = true;
     elements.exclusionsDialog.showModal();
+    // The list is built now that it is shown; this is the only way the dialog opens.
+    renderSiteExclusions(snapshot);
     elements.exclusionInput.focus();
   });
   elements.closeExclusionsButton.addEventListener("click", () => elements.exclusionsDialog.close());
@@ -1127,8 +1129,10 @@ function renderSiteExclusions(next: PopupSnapshot): void {
   renderExclusionSummary();
   setDisabled(elements.exclusionInput, busy);
   setDisabled(elements.exclusionSubdomains, busy);
-  const listKey = JSON.stringify([locale, saved.entries, busy]);
   renderExclusionPreview();
+  // As for the locations: a closed dialog keeps its rows until the next opening.
+  if (!elements.exclusionsDialog.open) return;
+  const listKey = JSON.stringify([locale, saved.entries, busy]);
   if (listKey === renderedExclusions) return;
   const rows = saved.entries.map((entry) => {
     const row = document.createElement("article");
