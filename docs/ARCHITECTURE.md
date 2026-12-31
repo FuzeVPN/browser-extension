@@ -1002,14 +1002,15 @@ redémarrage du worker. Elle ne contient pas les résultats des mesures.
 ## Interface du popup
 
 `src/ui/popup/popup.ts` garde le démarrage, l'échange avec le worker, l'ordre des états, la
-vue principale et les réglages. Un volet qui a ses propres variables a son propre fichier :
-`locations.ts` pour les lieux, `exclusions.ts` pour les sites exclus. `context.ts` porte ce
+vue principale et les réglages, dont la vérification de l'e-mail et le bloqueur de publicité.
+Trois volets ont leur propre fichier, avec leurs variables : `locations.ts` pour les lieux,
+`devices.ts` pour les appareils, `exclusions.ts` pour les sites exclus. `context.ts` porte ce
 que tous lisent (état affiché, compte, langue, commande abandonnée) et qui ne change que par
-ses fonctions. `elements.ts` lit une fois les éléments de la page ; `list-rows.ts` remplace les
-lignes d'une liste sans perdre le focus clavier. Un volet n'importe ni `popup.ts` ni un autre volet : il envoie ses commandes
-et fait afficher leur réponse par `request` et `renderSnapshot` de `context.ts`, que `popup.ts`
-fournit au démarrage. Quand le compte change, `popup.ts` appelle la fonction de chaque volet
-qui oublie ce qui tenait à l'ancien.
+ses fonctions. `elements.ts` lit une fois les éléments de la page ; `list-rows.ts` remplace
+les lignes d'une liste sans perdre le focus clavier. Un volet n'importe ni `popup.ts` ni un
+autre volet : il envoie ses commandes et fait afficher leur réponse par `request` et
+`renderSnapshot` de `context.ts`, que `popup.ts` fournit au démarrage. Quand le compte change,
+`popup.ts` appelle la fonction de chaque volet qui oublie ce qui tenait à l'ancien.
 
 Le popup interroge le worker toutes les quelques secondes. À chaque réponse, il réévalue
 l'affichage. Les fonctions de `src/ui/popup/dom.ts` évitent de réécrire un texte identique.

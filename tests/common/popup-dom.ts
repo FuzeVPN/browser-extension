@@ -44,6 +44,7 @@ export const popupEventFunctions = [
   "bindRecoveryEvents",
   "bindExclusionEvents",
   "bindAccountEvents",
+  "bindDeviceEvents",
 ];
 
 /**
