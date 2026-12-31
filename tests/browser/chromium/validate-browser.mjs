@@ -129,7 +129,12 @@ if (args.includes("--preflight")) {
     } catch (error) {
       reportError = String(error.message || error);
     }
-    await formatJsonTree(suiteDirectory);
+    try {
+      await formatJsonTree(suiteDirectory);
+    } catch (error) {
+      // A suite cut off leaves truncated files: its failure is recorded all the same.
+      reportError ??= String(error.message || error);
+    }
     if (reportPath) await writeJson(reportPath, report);
     const after = inputPin(captureInputs());
     const stable =
