@@ -10,66 +10,8 @@ import {
   isSilence,
   isLocalFault,
 } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import type { ConnectionRecorder } from "./contracts";
-
-type Context = Scope<
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "authorizeSession"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "captureConnectionObserver"
-  | "commandRevision"
-  | "connectInitialized"
-  | "connectionAttempt"
-  | "credentialsAllowed"
-  | "enterFailure"
-  | "exclusions"
-  | "followRequestedLocation"
-  | "guardRetainedSession"
-  | "guardWithoutSession"
-  | "hasValidApiSession"
-  | "initialization"
-  | "initialize"
-  | "initializeAfterChange"
-  | "inspectSafety"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "isRetainedSession"
-  | "lapseCreationUncertainty"
-  | "leaveSecurityPreferences"
-  | "liftPermissionSuspension"
-  | "locationChange"
-  | "locationChangeOf"
-  | "operationId"
-  | "outcomePending"
-  | "overtakenAfterOutcomes"
-  | "permissionRevision"
-  | "persisted"
-  | "preferencesRevision"
-  | "proxyControlRevision"
-  | "publish"
-  | "reauthorizeRetainedSession"
-  | "reconnectionDue"
-  | "requiresBlockingGuard"
-  | "resumeAfterHold"
-  | "scheduleCreationDeadline"
-  | "scheduleRetainedSession"
-  | "security"
-  | "startOperation"
-  | "startRecovery"
-  | "startupGuardFailure"
-  | "startupGuardRefused"
-  | "startupRecoveryResult"
-  | "startupSecondaryStorageLoaded"
-  | "updateSecurityPreferences"
-  | "withStateMutation"
-  | "writeSecurity"
-  | "writeSecurityPreferences",
-  "proxy" | "safety"
->;
 
 interface PreferenceChange {
   killSwitchEnabled: boolean;

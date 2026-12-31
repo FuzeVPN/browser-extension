@@ -5,21 +5,8 @@ import type { PersistedState } from "../../storage/storage";
 import { boundedRead, diskRead, withReadDeadline } from "../../shared/read-deadline";
 import { browserDeviceName, detectBrowserEnvironment } from "../../shared/browser-environment";
 import { assertNotAborted, LocalError } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import type { AppErrorCode } from "../../shared/state";
-
-type Context = Scope<
-  | "clearDeletedDevice"
-  | "deviceDatabaseOpened"
-  | "deviceListRevision"
-  | "deviceSlotAvailable"
-  | "findBrowserDevice"
-  | "persisted"
-  | "publish"
-  | "snapshot"
-  | "withStateMutation",
-  "api" | "identity" | "storage"
->;
 
 /**
  * Awaited before the first use of the device in a worker, never under the state lock. A

@@ -20,52 +20,7 @@ import {
   persistently,
   twice,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountRefusalPending"
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "assertNoStartupStop"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "clearStartupProxyFailures"
-  | "commitActiveSelection"
-  | "creationMarkerOwner"
-  | "creationVerifiable"
-  | "deviceQuotaError"
-  | "exclusions"
-  | "followSessionClock"
-  | "forgetTemporaryGuard"
-  | "inspectSafety"
-  | "isProxyExpired"
-  | "isTrafficAllowed"
-  | "persisted"
-  | "preferencesReady"
-  | "prepareAuthorizationRecord"
-  | "proxyControlRevision"
-  | "releasedSecurity"
-  | "requireToken"
-  | "requireUserId"
-  | "retiredSessions"
-  | "retriesSuspended"
-  | "retryAllowedAt"
-  | "retryClock"
-  | "retrySuspendingTokens"
-  | "safetyStatus"
-  | "scheduleCreationCheck"
-  | "security"
-  | "startupGuardFailure"
-  | "startupStorageRecovery"
-  | "stopOrder"
-  | "storedSecurity"
-  | "storedSecurityKey"
-  | "temporaryGuardRecorded"
-  | "unrecordedFailure"
-  | "withdrawUnwrittenExclusions"
-  | "writeSecurity",
-  "alarms" | "identity" | "now" | "proxy" | "safety" | "storage"
->;
+import type { Context } from "./context";
 
 /**
  * Caller holds stateMutation. Explicit release restores Chrome's underlying settings.
@@ -331,31 +286,9 @@ export async function prepareAuthorizationRecord(
   return confirmed;
 }
 
-type RetainedSessionContext = Scope<
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "authorizeSession"
-  | "authorizedSessionId"
-  | "canUseCredentials"
-  | "credentialsAllowed"
-  | "exclusions"
-  | "inspectSafety"
-  | "isProxyExpired"
-  | "locationChangeOf"
-  | "refreshResumeAt"
-  | "retiredSessions"
-  | "scheduleRetainedSession"
-  | "scheduleSession"
-  | "security"
-  | "sessionRenewals"
-  | "writeTransient",
-  "now" | "storage"
->;
-
 /** Caller holds stateMutation: authorizes the active session again with its renewal. */
 export async function reauthorizeRetainedSession(
-  this: RetainedSessionContext,
+  this: Context,
   session: ProxySession,
   id: number,
 ): Promise<void> {
@@ -369,7 +302,7 @@ export async function reauthorizeRetainedSession(
 
 /** Caller holds stateMutation; retaining credentials also retains their renewal budget. */
 export async function scheduleRetainedSession(
-  this: RetainedSessionContext,
+  this: Context,
   session: ProxySession,
   expectedId: number,
   deferUntil = 0,

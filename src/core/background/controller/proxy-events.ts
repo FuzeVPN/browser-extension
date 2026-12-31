@@ -11,55 +11,8 @@ import {
   isProxyCertificateError,
   isOverOnceClockIsRight,
 } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import { type ProxyControlLevel, ProxyControlError } from "../proxy-controller";
-
-type Context = Scope<
-  | "activeSession"
-  | "announcedLevel"
-  | "assertCurrent"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "canUseCredentials"
-  | "enterFailure"
-  | "expireSession"
-  | "failActiveSession"
-  | "followSessionClock"
-  | "hasProxyRefusal"
-  | "initialize"
-  | "initializeAfterChange"
-  | "isCurrent"
-  | "isHistoricalProxyError"
-  | "isProxyExpired"
-  | "isSessionCurrentForProxyAuth"
-  | "isTrafficAllowed"
-  | "locationChange"
-  | "locationChangeOf"
-  | "operationId"
-  | "permissionRevision"
-  | "persisted"
-  | "preferencesReady"
-  | "proxyControlRevision"
-  | "publish"
-  | "ready"
-  | "reauthorizeRetainedSession"
-  | "reconnectAfterExpiry"
-  | "reverifyGuardRoute"
-  | "safeRevoke"
-  | "security"
-  | "sessionProxyRefusals"
-  | "snapshot"
-  | "startRecovery"
-  | "startupConnectionSettled"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupProxyErrorCode"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
-  | "startupSecondaryStorageLoaded"
-  | "withStateMutation",
-  "identity" | "now" | "preferences" | "proxy" | "safety" | "storage"
->;
 
 function isTlsFailure(error: string): boolean {
   return error === "proxy_tls_error" || isProxyCertificateError(error);
@@ -185,32 +138,7 @@ export async function handleProxyAuthenticationFailure(
   void this.safeRevoke(session.id, token);
 }
 
-type PrivacyContext = Scope<
-  | "assertCurrent"
-  | "clearestFailure"
-  | "credentialsAllowed"
-  | "enterFailure"
-  | "exclusions"
-  | "initializeAfterChange"
-  | "inspectSafety"
-  | "isCurrent"
-  | "operationId"
-  | "privacyFailure"
-  | "publish"
-  | "requiresWebRtc"
-  | "resumeAfterHold"
-  | "safetyStatus"
-  | "security"
-  | "snapshot"
-  | "standingFailure"
-  | "startupGuardFailure"
-  | "startupSecondaryStorageLoaded"
-  | "stillHeld"
-  | "withStateMutation",
-  "safety"
->;
-
-export async function handlePrivacyChange(this: PrivacyContext): Promise<void> {
+export async function handlePrivacyChange(this: Context): Promise<void> {
   await this.initializeAfterChange();
   if (!this.startupSecondaryStorageLoaded) return;
   if (this.startupGuardFailure) return;

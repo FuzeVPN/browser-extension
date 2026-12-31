@@ -3,28 +3,7 @@
 import type { StopOrder } from "../../storage/security-storage";
 import { boundedRead } from "../../shared/read-deadline";
 import { fromStorage, twice } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "commandRevision"
-  | "failureRecords"
-  | "latestStop"
-  | "localStops"
-  | "logoutInProgress"
-  | "outcomePending"
-  | "persisted"
-  | "readStopOrder"
-  | "setStopOrder"
-  | "startupInProgress"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "stopOrder"
-  | "stopOrderRead"
-  | "stopOrderStored"
-  | "stopOrderWrites"
-  | "storedStopOrder",
-  "securityStorage"
->;
+import type { Context } from "./context";
 
 /** Recorded at once, and never waited for: what stops the VPN goes on meanwhile. */
 export function orderStop(this: Context, order: StopOrder): void {

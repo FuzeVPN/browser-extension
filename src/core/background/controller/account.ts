@@ -10,36 +10,7 @@ import {
   failedCommand,
   supersededCommand,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "accountGeneration"
-  | "adBlockingLevelRank"
-  | "adBlockingRequest"
-  | "adBlockingRequests"
-  | "adBlockingUserId"
-  | "assertCurrent"
-  | "captureConnectionObserver"
-  | "captureConnectionTrace"
-  | "connectionErrorToKeep"
-  | "deviceQuotaError"
-  | "handleOperationError"
-  | "hydrateAccount"
-  | "initialize"
-  | "isCurrent"
-  | "loadLocations"
-  | "monotonicNow"
-  | "operationId"
-  | "pendingProfile"
-  | "persisted"
-  | "publish"
-  | "requireToken"
-  | "requireUserId"
-  | "snapshot"
-  | "startupSecondaryStorageLoaded",
-  "api"
->;
+import type { Context } from "./context";
 
 export async function resendVerification(this: Context): Promise<CommandResult> {
   const generation = this.accountGeneration;

@@ -7,65 +7,7 @@ import { hurryNativeReads } from "../../shared/read-deadline";
 import type { CommandResult } from "../../shared/messages";
 import type { RemoteResult } from "./contracts";
 import { beforeDeadline, LocalError, mapError, failedCommand, supersededCommand } from "./support";
-import type { Scope, Controller as AppController } from "./context";
-
-type Context = Scope<
-  | "abandonedApiRevocations"
-  | "accountAbort"
-  | "accountGeneration"
-  | "activeRemoteCleanups"
-  | "activeSession"
-  | "assertCurrent"
-  | "beginRemoteLogout"
-  | "cancelAccountRefreshes"
-  | "cleanup"
-  | "cleanupRequestedTokens"
-  | "cleanupUncertain"
-  | "clearLocalLogout"
-  | "creationSequence"
-  | "credentialsAllowed"
-  | "emit"
-  | "enterFailure"
-  | "finishRemoteLogout"
-  | "forgetCompletedToken"
-  | "historicalCleanupUntil"
-  | "inspectSafety"
-  | "isApiTokenInUse"
-  | "isCurrent"
-  | "lapseHistoricalCleanup"
-  | "logoutCleanupUnknown"
-  | "logoutLocalCleanupPending"
-  | "logoutSequence"
-  | "logoutUnmigratedAccount"
-  | "persisted"
-  | "prepareCleanupBeforeStop"
-  | "proxyCreations"
-  | "publish"
-  | "publishLogoutOutcome"
-  | "recordCleanupUncertainty"
-  | "recoverLogoutSessions"
-  | "releaseLogoutAccount"
-  | "releaseProtection"
-  | "rememberRemoteSession"
-  | "remoteSessions"
-  | "retiredSessions"
-  | "retryLocalLogoutCleanup"
-  | "revokeApiSession"
-  | "revokeLogoutApiSessions"
-  | "revokeRemoteSession"
-  | "safetyStatus"
-  | "security"
-  | "snapshot"
-  | "startOperation"
-  | "startupSecondaryStorageLoaded"
-  | "stopCarriedOut"
-  | "uncertainCreationTokens"
-  | "unconfirmedApiTokens"
-  | "unpublishedAuthentications"
-  | "withStateMutation"
-  | "writeSecurity",
-  "api" | "now" | "remoteCleanupTimeoutMs" | "storage"
->;
+import type { Context } from "./context";
 
 export async function logoutInitialized(
   this: Context,
@@ -154,7 +96,7 @@ export async function releaseLogoutAccount(
   this: Context,
   id: number,
   logoutOutcome: LogoutOutcome,
-  logoutAccount: AppController["logoutUnmigratedAccount"],
+  logoutAccount: Context["logoutUnmigratedAccount"],
   unreadStartupCleanup: boolean,
 ): Promise<{ releaseError: unknown; preserveUnknown: boolean }> {
   this.assertCurrent(id);
@@ -188,7 +130,7 @@ export async function releaseLogoutAccount(
 
 export async function finishRemoteLogout(
   this: Context,
-  remote: ReturnType<AppController["beginRemoteLogout"]>,
+  remote: ReturnType<Context["beginRemoteLogout"]>,
   logoutSequence: number,
   accountSignal: AbortSignal,
   releaseError: unknown,
@@ -256,7 +198,7 @@ export async function finishRemoteLogout(
 /** Re-evaluate after API revocation because late creations may have settled meanwhile. */
 export function logoutCleanupUnknown(
   this: Context,
-  remote: ReturnType<AppController["beginRemoteLogout"]>,
+  remote: ReturnType<Context["beginRemoteLogout"]>,
 ): boolean {
   return (
     remote.unreadStartupCleanup ||

@@ -12,57 +12,7 @@ import {
   supersededCommand,
   schedulingFailure,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "accountRefusalPending"
-  | "activeSession"
-  | "authorizedSessionId"
-  | "canUseCredentials"
-  | "captureConnectionObserver"
-  | "clearCapacityBlock"
-  | "clearInvalidAccount"
-  | "commandRevision"
-  | "connectInitialized"
-  | "connectionIntentRevision"
-  | "deferToServerDelay"
-  | "exclusions"
-  | "expiryRelief"
-  | "failureSuspendedRetries"
-  | "hasValidApiSession"
-  | "hastenAccount"
-  | "initialize"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "localStops"
-  | "operationId"
-  | "publish"
-  | "readRefusedAccount"
-  | "rearmRotationRetry"
-  | "reconnectionDue"
-  | "refreshProxySession"
-  | "resumeSiteExclusions"
-  | "retryAfterStartup"
-  | "retryAllowedAt"
-  | "retryConnection"
-  | "retryPendingRotation"
-  | "retrySiteExclusions"
-  | "retryWithoutConnection"
-  | "security"
-  | "settingHeld"
-  | "snapshot"
-  | "startupGuardFailure"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "statusOperation"
-  | "takeExpiryReconnection"
-  | "unrecordedFailure"
-  | "withStateMutation"
-  | "withdrawStop"
-  | "writeSecurity",
-  "alarms" | "now"
->;
+import type { Context } from "./context";
 
 export async function retryConnection(
   this: Context,

@@ -3,34 +3,7 @@
 import { hurryNativeReads } from "../../shared/read-deadline";
 import type { CommandResult } from "../../shared/messages";
 import { LocalError, failedCommand, supersededCommand } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountGeneration"
-  | "beginDiagnosticAccountChange"
-  | "commandRevision"
-  | "connectionIntentRevision"
-  | "credentialsAllowed"
-  | "currentStop"
-  | "disconnectInitialized"
-  | "endDiagnosticAccountChange"
-  | "initialize"
-  | "localStops"
-  | "locationChangeOf"
-  | "logoutGeneration"
-  | "logoutInProgress"
-  | "logoutInitialized"
-  | "operationId"
-  | "orderStop"
-  | "performLogout"
-  | "runStop"
-  | "selectionRevision"
-  | "setStopOrder"
-  | "startupRotationWait"
-  | "startupStopRequests"
-  | "startupStorageLoaded"
-  | "stopOrder"
->;
+import type { Context } from "./context";
 
 export async function disconnect(this: Context): Promise<CommandResult> {
   this.connectionIntentRevision += 1;

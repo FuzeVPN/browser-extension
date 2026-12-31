@@ -24,57 +24,7 @@ import {
   isUndatedProofRefusal,
   persistently,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "allowExplicitDeviceRecovery"
-  | "assertCurrent"
-  | "assertServerReachable"
-  | "assertSessionLocation"
-  | "authorizeSession"
-  | "authorizedSessionId"
-  | "clearCapacityBlock"
-  | "commitCreationMarker"
-  | "createSignedProxySession"
-  | "credentialsAllowed"
-  | "deviceSessionRevision"
-  | "discardSupersededSession"
-  | "enterFailure"
-  | "expireSession"
-  | "expiryReconnection"
-  | "followSessionClock"
-  | "forgetCompletedToken"
-  | "handleOperationError"
-  | "hasProxyRefusal"
-  | "hastenAccount"
-  | "installRenewal"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "operationId"
-  | "pendingSessions"
-  | "persisted"
-  | "publish"
-  | "reconnectDueAt"
-  | "refreshResumeAt"
-  | "renewal"
-  | "retainAfterRenewalFailure"
-  | "retiredSessions"
-  | "safeRevoke"
-  | "scheduleSession"
-  | "security"
-  | "serverDelayRemaining"
-  | "serverRetryDeadline"
-  | "sessionActivatedAt"
-  | "sessionRenewals"
-  | "settleAbandonedCreation"
-  | "settleFailedCreation"
-  | "snapshot"
-  | "startOperation"
-  | "withStateMutation"
-  | "writeTransient",
-  "alarms" | "now" | "proxy" | "storage"
->;
+import type { Context } from "./context";
 
 /** Capture the session and its owner before any asynchronous check. */
 function renewalSource(context: Context) {

@@ -10,38 +10,7 @@ import {
   STABLE_CONNECTION_MS,
 } from "../../shared/config";
 import { persistently } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "activeSession"
-  | "cleanup"
-  | "endUnansweredCreation"
-  | "hasValidApiSession"
-  | "isCurrent"
-  | "isKnownSession"
-  | "lapseCreationUncertainty"
-  | "operationId"
-  | "ownsBusyStatus"
-  | "persisted"
-  | "proxyCreations"
-  | "publish"
-  | "remoteSessions"
-  | "retiredSessions"
-  | "retryAllowedAt"
-  | "retryDelay"
-  | "revokeRemoteSession"
-  | "scheduleCreationAlarm"
-  | "security"
-  | "serverDelayRemaining"
-  | "serverRetryDeadline"
-  | "snapshot"
-  | "verifyUnansweredCreation"
-  | "withStateMutation"
-  | "writeSecurity"
-  | "writeTransient",
-  "api" | "identity" | "now"
->;
+import type { Context } from "./context";
 
 /**
  * Has the server tell what became of a creation which got no answer, in place of waiting

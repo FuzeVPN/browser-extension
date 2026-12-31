@@ -25,10 +25,9 @@ Cette façade expose les commandes et les lectures publiques du contrôleur. Le 
 | Arrêt et révocation                 | `stop-commands`, `stop-order`, `disconnect`, `logout`, `cleanup`                                                                      |
 | État, commandes et diagnostics      | `operations`, `persistence`, `snapshot`, `diagnostics`                                                                                |
 
-Chaque domaine exporte des fonctions qui reçoivent le contrôleur comme `this`.
-Le type `Scope` de `context.ts` limite les champs, les opérations et les services
-accessibles. Il disparaît à la compilation. Un domaine peut ainsi être testé avec
-ses seules dépendances, comme dans [les tests de composition](../tests/common/controller-composition.test.ts).
+Chaque domaine exporte des fonctions qui reçoivent le contrôleur comme `this`, du type
+`Context` de `context.ts`. Un domaine peut être testé avec ses seules dépendances,
+comme dans [les tests de composition](../tests/common/controller-composition.test.ts).
 Les domaines partagent les types de `contracts.ts` et les fonctions sans état
 de `support.ts`. À l’exécution, ils ne s’importent pas les uns les autres.
 
@@ -43,9 +42,11 @@ Un appel entre domaines passe par le même récepteur, sans promesse intermédia
 
 Le [test des dépendances](../tests/common/module-dependencies.test.ts) vérifie que
 les imports de tout `src`, types inclus, restent acycliques pour chaque résolution
-de `@platform`. Il contrôle aussi les méthodes demandées par les domaines dans
-leur `Scope` et les accès directs sur `this`. Il compte une dépendance par paire
-orientée de fichiers distincts, même si plusieurs méthodes sont demandées.
+de `@platform`. Il relève aussi chaque accès d’un domaine au contrôleur, qui n’est
+reçu que sous le nom `this`, `context` ou `controller` : un alias ou une
+déstructuration simple est refusé, car il cacherait une dépendance. Il ne reconnaît pas
+toutes les formes détournées et ne compte ni les champs ni les services utilisés. Il compte une dépendance par
+paire orientée de fichiers distincts, même si plusieurs méthodes sont demandées.
 Le plafond est de 15 cibles par fichier et de 381 dépendances directes pour
 les 49 domaines et `state.ts`. Les appels récursifs pendant la restauration
 restent dans `initialization`.
@@ -53,8 +54,7 @@ restent dans `initialization`.
 La réautorisation d’une session conservée et la programmation de son renouvellement
 se trouvent dans `authorization`. Les changements de confidentialité arrivent
 dans `proxy-events`. Le module `cleanup` regroupe les révocations et la reprise
-des nettoyages différés. Les deux groupes conservent des portées distinctes pour
-limiter l’accès aux services de stockage et à l’API.
+des nettoyages différés.
 
 Une échéance de reconnexion peut déclencher une nouvelle commande. Le domaine
 `operations` enregistre l’alarme persistante et demande à `scheduleResume` un
@@ -62,8 +62,7 @@ minuteur court si le worker est encore actif. Dans `state.ts`, le rappel relit
 l’échéance, le droit de réessayer et l’activité de cette instance avant d’appeler
 `retryConnection`. Il ne conserve aucune référence à une commande antérieure.
 
-Pour ajouter une opération interne, limiter son contexte aux collaborateurs
-nécessaires et exporter la fonction dans son domaine. Une nouvelle commande
+Pour ajouter une opération interne, exporter la fonction dans son domaine. Une nouvelle commande
 destinée au worker doit aussi figurer dans `PublicApi`. Les utilitaires locaux
 restent privés au module pour ne pas devenir des méthodes du contrôleur.
 

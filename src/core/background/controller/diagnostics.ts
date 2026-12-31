@@ -2,23 +2,7 @@
 
 import type { AppSnapshot } from "../../shared/state";
 import type { SecurityStatus } from "../../shared/security";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "diagnosticAccountChanging"
-  | "diagnosticAccountGeneration"
-  | "getSnapshot"
-  | "hasValidApiSession"
-  | "isProxyExpired"
-  | "notifyDiagnosticAccountChanged"
-  | "persisted"
-  | "safetyStatus"
-  | "security"
-  | "snapshot"
-  | "startupStorageLoaded",
-  "accountSessions" | "onDiagnosticAccountChanged" | "proxy"
->;
+import type { Context } from "./context";
 
 /** Loaded account context only: no restoration, refresh or storage migration. */
 export function getDiagnosticAccount(this: Context): {

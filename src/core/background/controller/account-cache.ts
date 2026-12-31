@@ -3,9 +3,7 @@
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../shared/config";
 import { withReadDeadline } from "../../shared/read-deadline";
 import type { AccountCache } from "../../storage/account-cache-storage";
-import type { Scope } from "./context";
-
-type Context = Scope<"accountRefreshedAt" | "persisted" | "receivedCatalog", "accountCache">;
+import type { Context } from "./context";
 
 /** What an earlier worker kept for the account in storage; never throws. */
 export async function restoreAccountCache(this: Context): Promise<AccountCache | null> {

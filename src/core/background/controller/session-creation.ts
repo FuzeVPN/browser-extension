@@ -23,52 +23,7 @@ import {
   significantLag,
   isRepairedByNextAttempt,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "activeSession"
-  | "assertCreationDue"
-  | "assertCurrent"
-  | "assertSelectionOwner"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "clearCreationMarker"
-  | "clearTransientCredentials"
-  | "correctClock"
-  | "createSignedProxySessionAttempt"
-  | "creationDelay"
-  | "creationSequence"
-  | "credentialsAllowed"
-  | "deviceListRevision"
-  | "deviceSessionRevision"
-  | "ensureBrowserDevice"
-  | "followServerClock"
-  | "forgetCompletedToken"
-  | "handleCapacityRejection"
-  | "isSelectionSuperseded"
-  | "locationMetadata"
-  | "monotonicNow"
-  | "operationId"
-  | "persistCreationIntent"
-  | "persisted"
-  | "proxyCreations"
-  | "publish"
-  | "publishDeviceList"
-  | "recordUnknownCreation"
-  | "requireToken"
-  | "requireUserId"
-  | "requiresBlockingGuard"
-  | "rotateRejectedIdentity"
-  | "security"
-  | "sessionLocations"
-  | "settleAbandonedCreation"
-  | "snapshot"
-  | "trackCreatedSession"
-  | "withStateMutation"
-  | "writeSecurity",
-  "alarms" | "api" | "identity" | "now" | "proxy"
->;
+import type { Context } from "./context";
 
 // The successful POST can itself fill the server and remove it from a concurrent GET.
 function creationLocation(
@@ -224,12 +179,7 @@ export async function createSignedProxySession(
   throw new DeviceRecoveryExhaustedError();
 }
 
-type DeviceRecoveryContext = Scope<
-  "deviceDatabaseOpened" | "isCurrent" | "operationId" | "persisted" | "withStateMutation",
-  "identity"
->;
-
-export async function allowExplicitDeviceRecovery(this: DeviceRecoveryContext): Promise<boolean> {
+export async function allowExplicitDeviceRecovery(this: Context): Promise<boolean> {
   const userId = this.persisted.profile?.userId;
   if (!userId) return true;
   const id = this.operationId;

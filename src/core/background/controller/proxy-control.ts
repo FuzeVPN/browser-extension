@@ -5,45 +5,7 @@ import type { AppErrorCode } from "../../shared/state";
 import { isLocalCause, MAX_LIMITED_RETRIES, withSuspensionCause } from "../../shared/security";
 import { SafetyError } from "../network-safety";
 import { mapError, isProxyControlError, isPermissionError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "deviceQuotaError"
-  | "failureSuspendedRetries"
-  | "hasValidApiSession"
-  | "holdAgain"
-  | "inspectSafety"
-  | "isCurrent"
-  | "lapseCreationUncertainty"
-  | "localStops"
-  | "missingControl"
-  | "operationId"
-  | "ownsBusyStatus"
-  | "publish"
-  | "requiresBlockingGuard"
-  | "requiresWebRtc"
-  | "resumeAfterHold"
-  | "resumeReconnection"
-  | "retryDelay"
-  | "reverifySuspendedControl"
-  | "safetyStatus"
-  | "scheduleCreationDeadline"
-  | "security"
-  | "settingHeld"
-  | "snapshot"
-  | "startupGuardFailure"
-  | "startupStopRequests"
-  | "statusOperation"
-  | "stillHeld"
-  | "stopOrder"
-  | "storedStopOrder"
-  | "takeoverDisplacedError"
-  | "waitForSetting"
-  | "withStateMutation"
-  | "writeSecurity",
-  "alarms" | "now" | "proxy"
->;
+import type { Context } from "./context";
 
 function rememberDisplacedError(
   controller: Context,

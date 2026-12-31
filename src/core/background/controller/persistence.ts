@@ -5,30 +5,7 @@ import type { TransientState } from "../../storage/storage";
 import type { SecurityState } from "../../shared/security";
 import { boundedRead } from "../../shared/read-deadline";
 import { fromStorage, isSilence, securityKey } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "creationCleanupUntil"
-  | "forgetTemporaryGuard"
-  | "historicalCleanupUntil"
-  | "localDelay"
-  | "locationMetadata"
-  | "persistSecurity"
-  | "proxyCreations"
-  | "retiredSessions"
-  | "retryClock"
-  | "security"
-  | "sessionLocations"
-  | "sessionRenewals"
-  | "snapshot"
-  | "storedSecurity"
-  | "storedSecurityKey"
-  | "temporaryGuardMarker"
-  | "temporaryGuardRecorded"
-  | "writeSecurity"
-  | "writeTransient",
-  "now" | "securityStorage" | "storage"
->;
+import type { Context } from "./context";
 
 /**
  * The security state as stored: the cleanup marker goes with the time it ends at, and

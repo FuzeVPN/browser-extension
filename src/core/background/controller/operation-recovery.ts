@@ -4,43 +4,7 @@ import { ApiError } from "../../api/client";
 import type { ProxySession } from "../../api/types";
 import type { AppErrorCode } from "../../shared/state";
 import { LocalError, isUnauthorized, mapError, isProxyControlError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoRetainedRefusal"
-  | "blockSafety"
-  | "clearInvalidAccount"
-  | "connectionRetryPending"
-  | "displacedConnectionError"
-  | "enterFailure"
-  | "inspectSafety"
-  | "isCurrent"
-  | "isRetainedSession"
-  | "operationId"
-  | "ownsBusyStatus"
-  | "persisted"
-  | "publish"
-  | "releaseIdleRoute"
-  | "resumeReconnection"
-  | "retriesSuspended"
-  | "routeIsIdle"
-  | "safetyStatus"
-  | "security"
-  | "snapshot"
-  | "startupGuardFailure"
-  | "withStateMutation"
-  | "writeSecurity"
->;
-
-type SupersededSessionContext = Scope<
-  | "activeSession"
-  | "clearTransientCredentials"
-  | "isRetainedAuthorizedSession"
-  | "safeRevoke"
-  | "withStateMutation"
->;
+import type { Context } from "./context";
 
 /**
  * Revokes the session of an attempt superseded while installing it, unless it is the
@@ -48,7 +12,7 @@ type SupersededSessionContext = Scope<
  * worker may then authorize it: it is forgotten at once, and its stored copy next.
  */
 export async function discardSupersededSession(
-  this: SupersededSessionContext,
+  this: Context,
   session: ProxySession,
   token: string | undefined,
 ): Promise<void> {

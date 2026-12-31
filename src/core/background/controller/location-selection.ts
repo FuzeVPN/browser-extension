@@ -3,50 +3,11 @@
 import { boundedRead } from "../../shared/read-deadline";
 import type { CommandResult } from "../../shared/messages";
 import { assertNotAborted, LocalError, failedCommand, supersededCommand } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "activeSession"
-  | "authorizedSessionId"
-  | "captureConnectionObserver"
-  | "captureConnectionTrace"
-  | "changeActiveLocation"
-  | "changeLocation"
-  | "clearTransientCredentials"
-  | "commandRevision"
-  | "commitLocationSelection"
-  | "connectInitialized"
-  | "connectionIntentRevision"
-  | "exclusions"
-  | "exclusionsApplying"
-  | "initialize"
-  | "isProxyExpired"
-  | "isRetainedSession"
-  | "locationChange"
-  | "operationId"
-  | "persistLocationTarget"
-  | "persisted"
-  | "publish"
-  | "resumeSiteExclusions"
-  | "safeRevoke"
-  | "security"
-  | "selectionRevision"
-  | "snapshot"
-  | "startupGuardFailure"
-  | "startupGuardRefused"
-  | "startupSecondaryStorageLoaded"
-  | "stopOrder"
-  | "withStateMutation"
-  | "withdrawStop",
-  "preferences" | "storage"
->;
+import type { Context } from "./context";
 
 // Capture the intent before withdrawing the previous stop. A later command
 // can supersede this request while storage or exclusions are being restored.
-function beginRouteRequest(
-  controller: Pick<Context, "connectionIntentRevision" | "commandRevision" | "withdrawStop">,
-): number {
+function beginRouteRequest(controller: Context): number {
   const intent = ++controller.connectionIntentRevision;
   controller.commandRevision += 1;
   controller.withdrawStop();

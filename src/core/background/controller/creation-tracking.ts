@@ -15,32 +15,7 @@ import {
   isServerFailure,
   assertOnline,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "assertCreationDue"
-  | "assertServiceNotDown"
-  | "cleanupUncertain"
-  | "creationCleanupUntil"
-  | "creationMarkerOwner"
-  | "creationMarkerPrevious"
-  | "creationRetryAt"
-  | "creationVerifiable"
-  | "failureSuspendedRetries"
-  | "historicalCleanupUntil"
-  | "persisted"
-  | "proxyCreations"
-  | "reconnectDueAt"
-  | "retryAllowedAt"
-  | "retrySuspendingTokens"
-  | "scheduleCreationAlarm"
-  | "scheduleCreationCheck"
-  | "security"
-  | "serverDelayRemaining"
-  | "withStateMutation"
-  | "writeSecurity",
-  "alarms" | "api" | "now"
->;
+import type { Context } from "./context";
 
 export function persistCreationIntent(
   this: Context,

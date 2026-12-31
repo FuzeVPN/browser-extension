@@ -4,41 +4,7 @@ import { ApiError } from "../../api/client";
 import type { ProxySession } from "../../api/types";
 import { LocalError, mapError, isProxyControlError } from "./support";
 import type { ConnectionRecorder } from "./contracts";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "assertSelectionOwner"
-  | "authorizeSession"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "commitActiveSelection"
-  | "guardMatchesPreferences"
-  | "inspectSafety"
-  | "isProxyExpired"
-  | "isSelectionSuperseded"
-  | "loadLocations"
-  | "locationMetadata"
-  | "locationsRequest"
-  | "locationsRevision"
-  | "operationId"
-  | "persisted"
-  | "publish"
-  | "retiredSessions"
-  | "scheduleRetainedSession"
-  | "scheduleSession"
-  | "security"
-  | "selectionRevision"
-  | "serverDelayRemaining"
-  | "serverRetryDeadline"
-  | "snapshot"
-  | "withStateMutation"
-  | "writeSecurity"
-  | "writeTransient",
-  "alarms" | "storage"
->;
+import type { Context } from "./context";
 
 export async function selectRetainedLocation(
   this: Context,

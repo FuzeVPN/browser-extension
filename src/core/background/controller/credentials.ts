@@ -4,25 +4,7 @@ import { NetworkError } from "../../api/client";
 import { localExpiry, type AuthSession, type ProxySession } from "../../api/types";
 import { PROXY_EXPIRY_MARGIN_MS } from "../../shared/config";
 import { LocalError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "accountRefusalPending"
-  | "apiSessionExpiry"
-  | "credentialsAllowed"
-  | "forgetAccountCache"
-  | "isProxyExpired"
-  | "locationsRequest"
-  | "locationsRevision"
-  | "pendingProfile"
-  | "persisted"
-  | "preferencesReady"
-  | "reconcileExpiredRotation"
-  | "retryPendingRotation"
-  | "startupStopRequests",
-  "accountSessions" | "api" | "now" | "preferences"
->;
+import type { Context } from "./context";
 
 export function assertSessionLocation(
   this: Context,

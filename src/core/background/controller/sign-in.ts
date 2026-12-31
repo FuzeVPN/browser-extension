@@ -15,62 +15,7 @@ import {
   failedCommand,
   supersededCommand,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "abandonApiSession"
-  | "abandonReplacedCredential"
-  | "accountGeneration"
-  | "activeSession"
-  | "assertCurrent"
-  | "authenticateAccount"
-  | "beginDiagnosticAccountChange"
-  | "blockSafety"
-  | "cancelAccountRefreshes"
-  | "commandRevision"
-  | "connectInitialized"
-  | "connectionIntentRevision"
-  | "deviceIdForDisplay"
-  | "deviceListRevision"
-  | "deviceQuotaError"
-  | "deviceSlotAvailable"
-  | "disconnectInitialized"
-  | "emit"
-  | "endDiagnosticAccountChange"
-  | "handleOperationError"
-  | "hydrateAccount"
-  | "initialize"
-  | "inspectSafety"
-  | "isCurrent"
-  | "logoutLocalCleanupPending"
-  | "logoutSequence"
-  | "logoutUnmigratedAccount"
-  | "operationId"
-  | "orderStop"
-  | "persisted"
-  | "publish"
-  | "requestProtectionAgain"
-  | "requireUserId"
-  | "restoreReplacedAccount"
-  | "retryLocalLogoutCleanup"
-  | "runStop"
-  | "safetyStatus"
-  | "security"
-  | "setStopOrder"
-  | "settingHeld"
-  | "snapshot"
-  | "startOperation"
-  | "startupSecondaryStorageLoaded"
-  | "stopOrder"
-  | "stopOrderStored"
-  | "unpublishedAuthentications"
-  | "unrecordedFailure"
-  | "webLoginAttempt"
-  | "webLoginCancel"
-  | "withStateMutation"
-  | "writeSecurity",
-  "api" | "now" | "storage" | "webAuth"
->;
+import type { Context } from "./context";
 
 export function login(this: Context, email: string, password: string): Promise<CommandResult> {
   return this.authenticateAccount((signal) =>

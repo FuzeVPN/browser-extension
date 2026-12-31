@@ -4,32 +4,7 @@ import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../shared/config";
 import { MAX_LIMITED_RETRIES } from "../../shared/security";
 import { withReadDeadline, type WaitForRead } from "../../shared/read-deadline";
 import { persistently } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "apiSessionExpiry"
-  | "exclusions"
-  | "isProxyExpired"
-  | "readStandingAllowance"
-  | "restorationRetryAt"
-  | "retryDelay"
-  | "security"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
-  | "startupStopRequests"
-  | "startupStorageLoaded"
-  | "startupStorageRecovery"
-  | "stopOrder"
-  | "writeRetryRecord",
-  | "alarms"
-  | "now"
-  | "preferences"
-  | "proxy"
-  | "safety"
-  | "securityStorage"
-  | "startupPreflightTimeoutMs"
-  | "storage"
->;
+import type { Context } from "./context";
 
 /** Whether it has answered, or does within a second when no stop waits for it. */
 export async function answersNow(this: Context, late: Promise<void>): Promise<boolean> {

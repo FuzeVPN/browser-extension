@@ -50,8 +50,9 @@ npm run validate:tests -- tests/common/controller-composition.test.ts tests/comm
 The composition tests check prototype methods, independent workers, shared
 startup promises, competing writes and short reconnect timers. The dependency
 tests follow imports across `src` for both platform aliases, including types.
-They also check the methods requested by controller domains through `Scope`
-and direct accesses on `this`. A cycle failure prints the path back to the
+They also read every access of a controller domain to the controller, received only as
+`this`, `context` or `controller`: a plain alias or destructuring is refused, because it
+would hide a dependency. A cycle failure prints the path back to the
 first repeated module. Each controller file may depend on at most 15 other
 files in the controller. The total limit is 381 directed file pairs, including
 `state.ts`. Multiple calls from one file to another count once. Deferred

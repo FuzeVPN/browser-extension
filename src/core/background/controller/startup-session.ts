@@ -14,65 +14,7 @@ import type {
   StartupRefresh,
 } from "./contracts";
 import { beforeDeadline, LocalError, isEmptyAccount, asError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountRefusalPending"
-  | "activateStoredSession"
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoStartupStop"
-  | "authorizeSession"
-  | "blockSafety"
-  | "clearInvalidAccount"
-  | "clearStartupProxyFailures"
-  | "clearTransientCredentials"
-  | "connectInitialized"
-  | "credentialsAllowed"
-  | "emit"
-  | "enterFailure"
-  | "finishWithoutSession"
-  | "forfeitAllowance"
-  | "forgetReleasedProtection"
-  | "hasProxyRefusal"
-  | "hasValidApiSession"
-  | "historicalCleanupUntil"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "lapseCreationUncertainty"
-  | "liftPermissionSuspension"
-  | "monotonicNow"
-  | "nothingInPlace"
-  | "persisted"
-  | "planStartupConnection"
-  | "publish"
-  | "reconcileExpiredRotation"
-  | "reconnectDueAt"
-  | "refreshResumeAt"
-  | "refuseForGuard"
-  | "releaseProtection"
-  | "requireToken"
-  | "restorationRetryAt"
-  | "resumeAfterHold"
-  | "retrySuspendingTokens"
-  | "scheduleCreationDeadline"
-  | "security"
-  | "snapshot"
-  | "startupConnection"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
-  | "startupRotationWait"
-  | "startupStopRequests"
-  | "suspendedFailure"
-  | "uncertainCreationTokens"
-  | "undatedSession"
-  | "waitForSetting"
-  | "withStateMutation"
-  | "wouldDisplaceProxy"
-  | "writeSecurity"
-  | "writeTransient",
-  "alarms" | "now" | "proxy"
->;
+import type { Context } from "./context";
 
 /** Only a resolved rotation can allow restoration to continue. */
 export async function recoverStartupRotation(

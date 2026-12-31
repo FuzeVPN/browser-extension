@@ -3,35 +3,10 @@
 import type { StopOrder } from "../../storage/security-storage";
 import type { CommandResult } from "../../shared/messages";
 import { asError } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import type { ProxySession } from "../../api/types";
 import type { TransientState } from "../../storage/storage";
 import type { StartupAttempt, StartupRefresh } from "./contracts";
-
-type Context = Scope<
-  | "beginDiagnosticAccountChange"
-  | "currentStop"
-  | "finishSignedOutStartup"
-  | "forfeitAllowance"
-  | "hasValidApiSession"
-  | "isProxyExpired"
-  | "latestStop"
-  | "logoutInitialized"
-  | "operationId"
-  | "persisted"
-  | "recoverStartupRotation"
-  | "refuseForGuard"
-  | "releaseProtection"
-  | "requiresBlockingGuard"
-  | "restoreStartupRoute"
-  | "retiredSessionIds"
-  | "runStop"
-  | "safeRevokeMany"
-  | "startupStopRequests"
-  | "stopCarriedOut"
-  | "withStateMutation",
-  "accountSessions" | "proxy"
->;
 
 /** The VPN result stays available while only the remote logout is pending. */
 export function currentStop(this: Context): Promise<CommandResult> | undefined {

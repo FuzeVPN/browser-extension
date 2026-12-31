@@ -13,55 +13,7 @@ import {
   isProxyControlError,
   isPermissionError,
 } from "./support";
-import type { Scope, Controller as AppController } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "allowExplicitDeviceRecovery"
-  | "assertCanConnect"
-  | "assertCurrent"
-  | "authorizeSession"
-  | "clearCapacityBlock"
-  | "commitCreatedSession"
-  | "connectionTarget"
-  | "createSignedProxySession"
-  | "deviceSessionRevision"
-  | "discardSupersededSession"
-  | "enterFailure"
-  | "failLocationChange"
-  | "failureRecords"
-  | "forgetCompletedToken"
-  | "handleOperationError"
-  | "hasProxyRefusal"
-  | "hastenAccount"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "isRetainedAuthorizedSession"
-  | "locationChange"
-  | "locationChangeOf"
-  | "pendingSessions"
-  | "persisted"
-  | "publish"
-  | "refreshEntitlement"
-  | "resolveLocationMode"
-  | "restorePreviousSession"
-  | "resumeSelection"
-  | "retiredSessions"
-  | "safeRevoke"
-  | "safeRevokeMany"
-  | "scheduleRetainedSession"
-  | "selectRetainedLocation"
-  | "selectionRevision"
-  | "sessionRenewals"
-  | "settleAbandonedCreation"
-  | "settleFailedCreation"
-  | "snapshot"
-  | "startOperation"
-  | "traceConnectionFailure"
-  | "withStateMutation"
-  | "writeTransient",
-  "proxy"
->;
+import type { Context } from "./context";
 
 /** Capture the choice, account and operation before publishing or awaiting a reply. */
 function beginLocationChange(
@@ -191,7 +143,7 @@ function preserveRequestedLocation(
 
 export async function failLocationChange(
   this: Context,
-  operation: ReturnType<AppController["startOperation"]>,
+  operation: ReturnType<Context["startOperation"]>,
   error: unknown,
   previous: ProxySession,
   replacement: ProxySession | null,

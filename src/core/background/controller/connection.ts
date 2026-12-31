@@ -14,59 +14,7 @@ import {
   failedCommand,
   supersededCommand,
 } from "./support";
-import type { Scope, Controller as AppController } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "allowExplicitDeviceRecovery"
-  | "assertCanConnect"
-  | "assertCurrent"
-  | "assertSelectionOwner"
-  | "assertSessionLocation"
-  | "authorizeSession"
-  | "commitCreatedSession"
-  | "commitCreationMarker"
-  | "connectionAttempt"
-  | "connectionTarget"
-  | "createSignedProxySession"
-  | "credentialsAllowed"
-  | "deferToServerDelay"
-  | "discardSupersededSession"
-  | "enterFailure"
-  | "failConnectionAttempt"
-  | "forgetCompletedToken"
-  | "handleOperationError"
-  | "hastenAccount"
-  | "hydrateAccount"
-  | "isCurrent"
-  | "pendingSessions"
-  | "persisted"
-  | "prepareConnectionProtection"
-  | "publish"
-  | "reconnectDueAt"
-  | "refusalCleanup"
-  | "resolveLocationMode"
-  | "resumeSelection"
-  | "retiredSessionIds"
-  | "retiredSessions"
-  | "retryAllowedAt"
-  | "routeIsIdle"
-  | "safeRevoke"
-  | "scheduleSession"
-  | "security"
-  | "selectionRevision"
-  | "sessionActivatedAt"
-  | "settleAbandonedCreation"
-  | "settleFailedCreation"
-  | "snapshot"
-  | "startOperation"
-  | "stopOrderStored"
-  | "storedStopOrder"
-  | "traceConnectionFailure"
-  | "withStateMutation"
-  | "writeTransient",
-  "now" | "proxy" | "resolveAutomaticLocation" | "storage"
->;
+import type { Context } from "./context";
 
 export function resolveLocationMode(this: Context, requestedMode?: boolean) {
   const catalog = this.snapshot.locations;
@@ -75,11 +23,7 @@ export function resolveLocationMode(this: Context, requestedMode?: boolean) {
     : this.dependencies.resolveAutomaticLocation?.(catalog, requestedMode);
 }
 
-function planConnection(
-  context: Pick<Context, "persisted" | "security" | "reconnectDueAt">,
-  requestedLocationId: string | null,
-  manual: boolean,
-) {
+function planConnection(context: Context, requestedLocationId: string | null, manual: boolean) {
   const token = context.persisted.auth?.accessToken;
   if (!manual && context.security.capacityBlockedLocationId) return null;
   const scheduled = manual ? context.reconnectDueAt() : null;
@@ -91,10 +35,7 @@ function planConnection(
   return { token, scheduled, again };
 }
 
-function deferRateLimitedConnection(
-  context: Pick<Context, "withStateMutation" | "assertCurrent" | "deferToServerDelay" | "publish">,
-  operation: { id: number },
-): Promise<void> {
+function deferRateLimitedConnection(context: Context, operation: { id: number }): Promise<void> {
   return context.withStateMutation(async () => {
     context.assertCurrent(operation.id);
     await context.deferToServerDelay();
@@ -103,7 +44,7 @@ function deferRateLimitedConnection(
 }
 
 function releaseConnectionReservations(
-  context: Pick<Context, "pendingSessions" | "forgetCompletedToken" | "refusalCleanup">,
+  context: Context,
   created: ProxySession | null,
   token: string | undefined,
 ) {
@@ -199,7 +140,7 @@ export async function runConnection(
 
 export async function failConnectionAttempt(
   this: Context,
-  operation: ReturnType<AppController["startOperation"]>,
+  operation: ReturnType<Context["startOperation"]>,
   error: unknown,
   created: ProxySession | null,
   token: string | undefined,
@@ -224,7 +165,7 @@ export async function failConnectionAttempt(
 
 /** Only a new connection can fall back to a previously saved target. */
 function chooseTarget(
-  context: Pick<Context, "security" | "persisted">,
+  context: Context,
   requested: string | null,
   automatic: string | null | undefined,
   intent: "manual" | "retry" | "change",

@@ -5,37 +5,7 @@ import { withSuspensionCause } from "../../shared/security";
 import { boundedRead } from "../../shared/read-deadline";
 import type { ConnectionRecorder } from "./contracts";
 import { LocalError, SelectionSupersededError, failedCommand, persistently } from "./support";
-import type { Scope, Controller as AppController } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "assertCurrent"
-  | "captureConnectionObserver"
-  | "captureConnectionTrace"
-  | "connectionAttempt"
-  | "connectionUnderway"
-  | "hasValidApiSession"
-  | "isSelectionSuperseded"
-  | "locationChange"
-  | "locationChangeOf"
-  | "operationAbort"
-  | "operationId"
-  | "reconnectionDue"
-  | "requiresBlockingGuard"
-  | "resumeTimer"
-  | "retriesSuspended"
-  | "retryAllowedAt"
-  | "routeMayStand"
-  | "security"
-  | "selectionRevision"
-  | "startOperation"
-  | "startupConnection"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupSecondaryStorageLoaded"
-  | "writeSecurity",
-  "alarms" | "now" | "proxy" | "scheduleResume"
->;
+import type { Context } from "./context";
 
 export function startOperation(
   this: Context,
@@ -63,13 +33,13 @@ export function startRecovery(
   this: Context,
   observer?: ConnectionRecorder,
   change = this.locationChangeOf(this.operationId),
-): ReturnType<AppController["startOperation"]> {
+): ReturnType<Context["startOperation"]> {
   const operation = this.startOperation(observer);
   if (change) this.locationChange = { ...change, operation: operation.id, previous: null };
   return operation;
 }
 
-export function locationChangeOf(this: Context, id: number): AppController["locationChange"] {
+export function locationChangeOf(this: Context, id: number): Context["locationChange"] {
   return this.locationChange?.operation === id ? this.locationChange : null;
 }
 
@@ -178,16 +148,8 @@ export async function releaseIdleRoute(this: Context): Promise<void> {
   }
 }
 
-type MutationContext = Scope<
-  | "releaseIdleRoute"
-  | "routeIsIdle"
-  | "startupGuardFailure"
-  | "startupStorageLoaded"
-  | "stateMutation"
->;
-
 export async function withStateMutation<T>(
-  this: MutationContext,
+  this: Context,
   mutation: () => T | Promise<T>,
 ): Promise<T> {
   if (!this.startupStorageLoaded) throw new LocalError("storage_unavailable");
@@ -205,20 +167,13 @@ export async function withStateMutation<T>(
   }
 }
 
-type StartupRepairContext = Scope<
-  "initialization" | "startupGuardFailure" | "startupRecoveryCommands" | "withStateMutation"
->;
-
 /**
  * A mutation which arms or releases a guard of its own after a start-up which was refused,
  * or which could not read its stores. The events of its writes would try that start-up again
  * in the middle of it, which would take that guard for the one of a requested connection:
  * they wait for its end.
  */
-export function beforeStartupRepair<T>(
-  this: StartupRepairContext,
-  mutation: () => Promise<T>,
-): Promise<T> {
+export function beforeStartupRepair<T>(this: Context, mutation: () => Promise<T>): Promise<T> {
   const change = this.withStateMutation(mutation);
   if (this.startupGuardFailure !== null || !this.initialization) {
     const ended = change.then(() => ({ ok: true }), failedCommand);
@@ -228,21 +183,8 @@ export function beforeStartupRepair<T>(
   return change;
 }
 
-type ProtectionContext = Scope<
-  | "assertCurrent"
-  | "assertSelectionOwner"
-  | "blockSafety"
-  | "creationMarkerOwner"
-  | "inspectSafety"
-  | "proxyCreations"
-  | "security"
-  | "settingHeld"
-  | "withStateMutation"
-  | "writeSecurity"
->;
-
 export function prepareConnectionProtection(
-  this: ProtectionContext,
+  this: Context,
   id: number,
   selectionRevision: number,
   requestedLocationId: string | null,

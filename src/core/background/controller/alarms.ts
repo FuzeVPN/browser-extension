@@ -9,57 +9,9 @@ import {
 } from "../../shared/config";
 import type { ConnectionRecorder } from "./contracts";
 import { persistently, fromStorage } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import { boundedRead } from "../../shared/read-deadline";
 import { renewalDate } from "../session-refresh";
-
-type Context = Scope<
-  | "actOnAlarm"
-  | "actOnReconnectAlarm"
-  | "activeSession"
-  | "assertCurrent"
-  | "captureConnectionObserver"
-  | "creationVerifiable"
-  | "exclusions"
-  | "expireSession"
-  | "expiryRelief"
-  | "finishSiteExclusions"
-  | "followClock"
-  | "followSessionClock"
-  | "hasValidApiSession"
-  | "initialize"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "lapseCreationUncertainty"
-  | "operationId"
-  | "persistSecurity"
-  | "publish"
-  | "reconnectAfterExpiry"
-  | "reconnectDueAt"
-  | "reconnectionAlarms"
-  | "reconnectionRelief"
-  | "refreshProxySession"
-  | "refreshResumeAt"
-  | "renewalDueAt"
-  | "renewalRelief"
-  | "replaceExpiredSession"
-  | "rescheduleSession"
-  | "resumeSiteExclusions"
-  | "retryConnection"
-  | "retryFromAlarm"
-  | "scheduleRetainedSession"
-  | "security"
-  | "sessionActivatedAt"
-  | "sessionRenewals"
-  | "settleUnansweredCreation"
-  | "snapshot"
-  | "startupGuardFailure"
-  | "startupSecondaryStorageLoaded"
-  | "statusOperation"
-  | "withStateMutation"
-  | "writeTransient",
-  "alarms" | "now" | "storage"
->;
 
 export async function handleAlarm(
   this: Context,

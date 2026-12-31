@@ -11,42 +11,7 @@ import {
   isLocalFault,
   persistently,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "applySiteExclusions"
-  | "assertExclusionControl"
-  | "assertExclusionOwner"
-  | "authorizeSession"
-  | "beforeStartupRepair"
-  | "blockSafety"
-  | "connectionIntentRevision"
-  | "credentialsAllowed"
-  | "enterFailure"
-  | "exclusions"
-  | "exclusionsApplying"
-  | "finishSiteExclusions"
-  | "initialize"
-  | "inspectSafety"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "operationId"
-  | "persisted"
-  | "preferencesReady"
-  | "publish"
-  | "reconnectDueAt"
-  | "releaseExclusionGuard"
-  | "retainExclusionGuard"
-  | "scheduleRestoration"
-  | "security"
-  | "snapshot"
-  | "startupGuardFailure"
-  | "startupSecondaryStorageLoaded"
-  | "withStateMutation"
-  | "withdrawUnrequestedExclusions",
-  "preferences"
->;
+import type { Context } from "./context";
 
 export function assertExclusionOwner(this: Context, expectedUserId?: string | null): void {
   if (this.dependencies.preferences && this.persisted.auth && !this.persisted.profile)

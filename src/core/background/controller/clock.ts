@@ -4,40 +4,17 @@ import { ApiError } from "../../api/client";
 import { setClockLag, type ProxySession, localExpiry } from "../../api/types";
 import { CLOCK_TOLERANCE_MS, MAX_REFRESH_ATTEMPTS } from "../../shared/config";
 import type { LocalDelay } from "./contracts";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import type { TransientState } from "../../storage/storage";
 import { persistently } from "./support";
 import type { AlarmService } from "../session-refresh";
 
-type Context = Scope<
-  | "activeSession"
-  | "creationDelay"
-  | "localDeadline"
-  | "localDelay"
-  | "localDelays"
-  | "localRetryDeadline"
-  | "localStops"
-  | "monotonicNow"
-  | "reconnectDueAt"
-  | "retriesSuspended"
-  | "retryAllowedAt"
-  | "retryClock"
-  | "security"
-  | "serverClockOf"
-  | "sessionClocks"
-  | "startupStopRequests",
-  "alarms" | "monotonicNow" | "now"
->;
-
-export function monotonicNow(this: Scope<never, "monotonicNow">): number {
+export function monotonicNow(this: Context): number {
   return this.dependencies.monotonicNow?.() ?? performance.now();
 }
 
 /** Never start a server delay over after a storage or catalog operation. */
-export function serverDelayRemaining(
-  this: Scope<"creationDelay" | "monotonicNow">,
-  error: unknown,
-): number {
+export function serverDelayRemaining(this: Context, error: unknown): number {
   if (!(error instanceof ApiError) || !error.retryAfterSeconds) return 0;
   const deadline = this.creationDelay.get(error);
   return deadline === undefined

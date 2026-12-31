@@ -2,47 +2,11 @@
 
 import type { ConnectionRecorder } from "./contracts";
 import { LocalError, failedCommand, supersededCommand } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import type { CommandResult } from "../../shared/messages";
 
-type Context = Scope<
-  | "captureConnectionObserver"
-  | "deviceDeletions"
-  | "disconnectInitialized"
-  | "isCurrent"
-  | "logoutInProgress"
-  | "operationId"
-  | "ownsBusyStatus"
-  | "persisted"
-  | "preferencesReady"
-  | "publish"
-  | "runConnection"
-  | "runStop"
-  | "security"
-  | "selectionRevision"
-  | "snapshot"
-  | "startOperation"
-  | "startupStopRequests"
-  | "stopOrder"
-  | "waitForSetting"
-  | "withStateMutation"
-  | "wouldDisplaceProxy"
->;
-
 function interceptConnection(
-  context: Pick<
-    Context,
-    | "stopOrder"
-    | "startupStopRequests"
-    | "logoutInProgress"
-    | "runStop"
-    | "disconnectInitialized"
-    | "persisted"
-    | "ownsBusyStatus"
-    | "startOperation"
-    | "publish"
-    | "preferencesReady"
-  >,
+  context: Context,
   manual: boolean,
   observer: ConnectionRecorder,
 ): CommandResult | Promise<CommandResult> | undefined {

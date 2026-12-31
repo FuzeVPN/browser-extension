@@ -17,46 +17,7 @@ import {
   withCatalogue,
   isPermissionError,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "accountGeneration"
-  | "accountRefreshedAt"
-  | "accountRevision"
-  | "accountUnread"
-  | "activeSession"
-  | "blockSafety"
-  | "captureConnectionObserver"
-  | "captureConnectionTrace"
-  | "clearInvalidAccount"
-  | "committedAccountRevision"
-  | "deviceListRevision"
-  | "deviceSlotAvailable"
-  | "exclusions"
-  | "forgetServerDelay"
-  | "hydrateAccount"
-  | "hydrateAccountBestEffort"
-  | "loadLocations"
-  | "locationsRequest"
-  | "locationsRevision"
-  | "monotonicNow"
-  | "noteProfileFailure"
-  | "operationId"
-  | "pendingProfile"
-  | "persisted"
-  | "preparePreferences"
-  | "publish"
-  | "receivedCatalog"
-  | "requireToken"
-  | "restoreCleanupForAccount"
-  | "security"
-  | "snapshot"
-  | "storeAccountCache"
-  | "withStateMutation"
-  | "writeSecurity",
-  "accountCache" | "api" | "now" | "preferences" | "storage"
->;
+import type { Context } from "./context";
 
 export async function hydrateAccount(
   this: Context,

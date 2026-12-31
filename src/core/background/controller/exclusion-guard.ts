@@ -6,21 +6,7 @@ import { SafetyError } from "../network-safety";
 import { boundedRead, withReadDeadline } from "../../shared/read-deadline";
 import type { SiteExclusion } from "../../shared/site-exclusions";
 import { LocalError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "assertExclusionControl"
-  | "exclusions"
-  | "forgetTemporaryGuard"
-  | "recordTemporaryGuard"
-  | "releaseExclusionGuard"
-  | "security"
-  | "startupGuardFailure"
-  | "temporaryGuardMarker"
-  | "temporaryGuardRecorded"
-  | "withdrawUnrequestedExclusions",
-  "preferences" | "proxy" | "safety"
->;
+import type { Context } from "./context";
 
 /** Called during restoration or under the mutation lock, before exposing a profile.
  * Never re-enter initialize() or authorize a session from a preference reset. */

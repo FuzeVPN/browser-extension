@@ -13,31 +13,8 @@ import {
   asError,
   isPermissionError,
 } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import { withSuspensionCause } from "../../shared/security";
-
-type Context = Scope<
-  | "activeSession"
-  | "authorizedSessionId"
-  | "clearestFailure"
-  | "credentialsAllowed"
-  | "exclusions"
-  | "failureSuspendedRetries"
-  | "isTrafficAllowed"
-  | "preferencesReady"
-  | "requiresBlockingGuard"
-  | "requiresTemporaryWebRtcProtection"
-  | "requiresWebRtc"
-  | "retriesSuspended"
-  | "routeMayStand"
-  | "safetyStatus"
-  | "security"
-  | "sessionActivatedAt"
-  | "settingHeld"
-  | "startupGuardFailure"
-  | "startupSecondaryStorageLoaded",
-  "proxy" | "safety"
->;
 
 export function isTrafficAllowed(this: Context): boolean {
   return (

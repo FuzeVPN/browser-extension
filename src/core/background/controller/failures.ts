@@ -24,54 +24,7 @@ import {
   schedulingFailure,
   isPermissionError,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "activeSession"
-  | "applyFailureRetry"
-  | "assertCurrent"
-  | "blockSafety"
-  | "clearTransientCredentials"
-  | "commitLocationSelection"
-  | "creationRetryAfter"
-  | "creationVerifiable"
-  | "credentialsAllowed"
-  | "deviceListRevision"
-  | "deviceQuotaError"
-  | "deviceSlotAvailable"
-  | "failureHold"
-  | "failureRecords"
-  | "failureRetryPlan"
-  | "failureSuspendedRetries"
-  | "followClock"
-  | "followRequestedLocation"
-  | "hasValidApiSession"
-  | "inspectSafety"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "localStops"
-  | "locationChangeOf"
-  | "missingControl"
-  | "persistLocationTarget"
-  | "persisted"
-  | "publish"
-  | "reconnectDueAt"
-  | "requiresBlockingGuard"
-  | "retryClock"
-  | "retryDelay"
-  | "reverifyGuardRoute"
-  | "safeRevoke"
-  | "security"
-  | "serverDelayRemaining"
-  | "serverRetryDeadline"
-  | "settingHeld"
-  | "startOperation"
-  | "unrecordedFailure"
-  | "withStateMutation"
-  | "writeRetryRecord",
-  "alarms" | "now" | "preferences" | "proxy"
->;
+import type { Context } from "./context";
 
 export async function enterFailure(
   this: Context,

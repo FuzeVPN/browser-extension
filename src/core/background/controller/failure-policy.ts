@@ -2,12 +2,7 @@
 
 import { RETRY_SPREAD } from "../../shared/config";
 import type { AppErrorCode } from "../../shared/state";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  "activeSession" | "security" | "settingHeld" | "spread" | "standingFailure" | "unrecordedFailure",
-  "random"
->;
+import type { Context } from "./context";
 
 /** The latest definitive refusal explains a suspension better than an older unanswered creation. */
 export function suspendedFailure(this: Context): AppErrorCode | null {

@@ -15,55 +15,7 @@ import {
   securityKey,
   isLocalFault,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountRefreshedAt"
-  | "activeSession"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "cleanup"
-  | "credentialsAllowed"
-  | "deviceDatabaseOpened"
-  | "deviceIdForDisplay"
-  | "exclusions"
-  | "forfeitAllowance"
-  | "inspectSafety"
-  | "isTrafficAllowed"
-  | "persisted"
-  | "prepareExclusionGuard"
-  | "preparePreferences"
-  | "publish"
-  | "readStopOrder"
-  | "receivedCatalog"
-  | "recordCleanupUncertainty"
-  | "refuseForGuard"
-  | "releaseExclusionGuard"
-  | "restorationRetryAt"
-  | "restoreAccountCache"
-  | "restoreCleanupForAccount"
-  | "restoreHistoricalCleanup"
-  | "restoreStartupIntent"
-  | "restoring"
-  | "retiredSessions"
-  | "safetyStatus"
-  | "scheduleRestoration"
-  | "security"
-  | "sessionRenewals"
-  | "snapshot"
-  | "startOperation"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "startupStorageLoaded"
-  | "startupStorageRecovery"
-  | "storedSecurityKey"
-  | "temporaryGuardRecorded"
-  | "withStateMutation"
-  | "writeSecurity",
-  "alarms" | "identity" | "now" | "preferences" | "proxy" | "safety" | "securityStorage" | "storage"
->;
+import type { Context } from "./context";
 
 export function beginStartup(this: Context, observer?: ConnectionRecorder): StartupAttempt {
   const startup: StartupAttempt = {

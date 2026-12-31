@@ -5,44 +5,7 @@ import { EMPTY_PERSISTED_STATE } from "../../storage/storage";
 import { withSuspensionCause } from "../../shared/security";
 import { SafetyError } from "../network-safety";
 import { StorageRefusedError, mapError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "accountRefusalPending"
-  | "accountRemovalCause"
-  | "activeSession"
-  | "assertCurrent"
-  | "beforeStartupRepair"
-  | "beginDiagnosticAccountChange"
-  | "blockSafety"
-  | "cancelAccountRefreshes"
-  | "clearInvalidAccount"
-  | "credentialsAllowed"
-  | "emit"
-  | "forgetInvalidAccount"
-  | "forgetServerDelay"
-  | "initialization"
-  | "inspectSafety"
-  | "localStops"
-  | "logoutInProgress"
-  | "persisted"
-  | "refusalCleanup"
-  | "releaseProtection"
-  | "requiresBlockingGuard"
-  | "retiredSessions"
-  | "security"
-  | "snapshot"
-  | "startOperation"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "stopCarriedOut"
-  | "withStateMutation"
-  | "writeSecurity",
-  "alarms" | "proxy" | "storage"
->;
+import type { Context } from "./context";
 
 export function forgetInvalidAccount(this: Context, error: AppErrorCode | null): void {
   this.cancelAccountRefreshes();
