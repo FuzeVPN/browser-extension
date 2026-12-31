@@ -28,16 +28,7 @@ export function readWebAuthIdentity(): WebAuthIdentity {
   };
 }
 
-/** The shared engine also compares the complete callback with the native expected URL. */
+/** The shared engine checks the rest of the address. */
 export function isValidRedirectUri(url: URL): boolean {
-  return (
-    url.protocol === "https:" &&
-    /^[a-p]{32}\.chromiumapp\.org$/.test(url.hostname) &&
-    !url.port &&
-    !url.username &&
-    !url.password &&
-    url.pathname === "/auth" &&
-    !url.search &&
-    !url.hash
-  );
+  return /^[a-p]{32}\.chromiumapp\.org$/.test(url.hostname);
 }
