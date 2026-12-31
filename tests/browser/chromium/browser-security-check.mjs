@@ -288,6 +288,7 @@ async function verifySafetyModule() {
     "platform/contracts/extension-api",
     "platform/contracts/network-safety",
     "platform/contracts/proxy",
+    "platform/contracts/safety-rules",
     "core/shared/config",
     "core/shared/read-deadline",
     "core/shared/site-exclusions",

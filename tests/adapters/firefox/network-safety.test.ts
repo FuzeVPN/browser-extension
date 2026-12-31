@@ -229,6 +229,55 @@ describe("persistent Firefox traffic guard", () => {
     expect(fake.session).toEqual([]);
   });
 
+  // Installed rules survive an update of the extension: a number which changes would leave
+  // behind a rule which no later version removes, or change which of two rules wins.
+  it("keeps the identifiers and priorities of the rules which earlier versions installed", async () => {
+    const range = (first: number) => Array.from({ length: 200 }, (_, index) => first + index);
+    expect(SAFETY_RULE_IDS).toEqual({
+      baseline: 2000,
+      sessionAllow: 2001,
+      apiBlock: 2002,
+      apiAllow: 2003,
+      localNames: 2010,
+      localIpv4: 2011,
+      localIpv6: 2012,
+      mappedIpv4: 2013,
+      privateIpv4: 2014,
+      sharedIpv4: 2015,
+    });
+    expect(SAFETY_EXCLUSION_RULE_IDS).toEqual(range(2100));
+    expect(SAFETY_EXCLUSION_GUARD_ID).toBe(2400);
+    expect(SAFETY_EXCLUSION_GUARD_ALLOW_IDS).toEqual(range(2401));
+
+    const priorities = (rules: Rule[]) =>
+      Object.fromEntries(rules.map(({ id, priority }) => [id, priority]));
+    const entries = ["example.com", "example.net"].map((domain) => ({
+      domain,
+      includeSubdomains: true,
+    }));
+    safety.configureExclusions(entries);
+    await safety.block(true);
+    await safety.allow();
+    expect(priorities(fake.session)).toEqual({ 2001: 20 });
+    await safety.setExclusionGuard(entries);
+    expect(priorities(fake.dynamic)).toEqual({
+      2000: 10,
+      2002: 30,
+      2003: 40,
+      2010: 30,
+      2011: 30,
+      2012: 30,
+      2013: 30,
+      2014: 30,
+      2015: 30,
+      2100: 15,
+      2101: 15,
+      2400: 17,
+      2401: 18,
+      2402: 18,
+    });
+  });
+
   it("checks Firefox regex compilation without mutating any installed rule", async () => {
     const isRegexSupported = vi.fn(
       async (query: Parameters<typeof browser.declarativeNetRequest.isRegexSupported>[0]) => ({

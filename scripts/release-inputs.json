@@ -535,6 +535,7 @@
   "src/platform/contracts/proxy-auth.ts",
   "src/platform/contracts/proxy.ts",
   "src/platform/contracts/route-guard.ts",
+  "src/platform/contracts/safety-rules.ts",
   "src/platform/contracts/web-auth.ts",
   "src/platform/firefox/bridge.ts",
   "src/platform/firefox/data-consent.ts",

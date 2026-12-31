@@ -48,6 +48,17 @@ export abstract class RouteExclusionPolicy {
   hasExclusionGuard(): boolean {
     return this.exclusionGuard !== null;
   }
+
+  protected verifiedScope(
+    baseline: object | undefined,
+    sessionAllowance: object | undefined,
+    exclusions: readonly object[],
+  ): NonNullable<SecurityStatus["blockingScope"]> {
+    if (this.exclusionGuard !== null)
+      return this.exclusionGuard.length > 0 ? "except_excluded" : "all";
+    if (baseline && !sessionAllowance) return exclusions.length > 0 ? "except_excluded" : "all";
+    return "none";
+  }
 }
 
 export interface NetworkSafetyService {
