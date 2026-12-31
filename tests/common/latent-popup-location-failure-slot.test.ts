@@ -424,6 +424,17 @@ describe("the failure shown in the location dialog", () => {
     expect(shownFailure()).toBe(REFUSAL);
   });
 
+  it("leaves with the next choice of a location, before its reply", async () => {
+    const { subject, openDialog, answer, shownFailure } = setup();
+    await openDialog();
+    subject.selectLocation(BERLIN.id);
+    await answer("change_location", { ok: false, commandError: "proxy_unavailable" }, REFUSED);
+    expect(shownFailure()).toBe(REFUSAL);
+
+    subject.selectLocation(BERLIN.id);
+    expect(shownFailure()).toBeNull();
+  });
+
   it("is not erased by starring a location while the change is still refused", async () => {
     const { subject, openDialog, answer, shownFailure } = setup();
     await openDialog();

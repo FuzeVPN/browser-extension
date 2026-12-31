@@ -504,52 +504,6 @@ function bindLocationEvents(): void {
   });
 }
 
-function selectAutomaticLocation(): void {
-  if (!snapshot?.profile || isBusy(snapshot.status) || automaticSelectionPending) return;
-  let epoch = accountEpoch;
-  const opening = locationDialogEpoch;
-  const pending = {};
-  let selection = locationSelectionRequest;
-  const sending = () => {
-    epoch = accountEpoch;
-    automaticSelectionPending = pending;
-    locationSelectionPending = false;
-    selection = ++locationSelectionRequest;
-    locationPreferenceFailure = null;
-    locationFavoriteFailure = null;
-    if (snapshot) renderLocations(snapshot);
-  };
-  sending();
-  void request({ type: "select_automatic_location" }, undefined, sending)
-    .then((response) => {
-      if (
-        epoch !== accountEpoch ||
-        opening !== locationDialogEpoch ||
-        selection !== locationSelectionRequest ||
-        response.superseded
-      )
-        return;
-      locationPreferenceFailure = locationCommandFailure(response);
-      if (response.ok || response.effectConfirmed) elements.locationDialog.close();
-      renderSnapshot(response.snapshot);
-    })
-    .catch(() => {
-      if (
-        epoch !== accountEpoch ||
-        opening !== locationDialogEpoch ||
-        selection !== locationSelectionRequest
-      )
-        return;
-      locationPreferenceFailure = "transport";
-    })
-    .finally(() => {
-      // A newer account or worker may already own a selection of its own.
-      if (automaticSelectionPending !== pending) return;
-      automaticSelectionPending = false;
-      if (snapshot) renderLocations(snapshot);
-    });
-}
-
 function bindAdBlockingEvents(): void {
   elements.settingsButton.addEventListener("click", (event) => {
     // The panel opens with its close button under the pointer: the second click of a
@@ -2570,19 +2524,40 @@ function selectLocation(locationId: string): void {
     elements.locationDialog.close();
     return;
   }
-  const type = current.protected ? "change_location" : "select_location";
-  let epoch = accountEpoch;
+  sendLocationChoice({
+    type: current.protected ? "change_location" : "select_location",
+    locationId,
+  });
+}
+
+function selectAutomaticLocation(): void {
+  if (!snapshot?.profile || isBusy(snapshot.status) || automaticSelectionPending) return;
+  sendLocationChoice({ type: "select_automatic_location" });
+}
+
+/** Sends a choice of location: only the last one tells its outcome, in the dialog it came from. */
+function sendLocationChoice(
+  command: Extract<
+    ExtensionRequest,
+    { type: "select_automatic_location" | "select_location" | "change_location" }
+  >,
+): void {
+  const automatic = command.type === "select_automatic_location";
   const opening = locationDialogEpoch;
+  const pending = {};
+  let epoch = accountEpoch;
   let selection = locationSelectionRequest;
   const sending = () => {
     epoch = accountEpoch;
     selection = ++locationSelectionRequest;
-    locationSelectionPending = true;
+    if (automatic) automaticSelectionPending = pending;
+    locationSelectionPending = !automatic;
     locationPreferenceFailure = null;
     locationFavoriteFailure = null;
+    if (snapshot) renderLocations(snapshot);
   };
   sending();
-  void request({ type, locationId }, undefined, sending)
+  void request(command, undefined, sending)
     .then((response) => {
       if (
         epoch !== accountEpoch ||
@@ -2595,19 +2570,13 @@ function selectLocation(locationId: string): void {
       if (response.ok || response.effectConfirmed) elements.locationDialog.close();
       renderSnapshot(response.snapshot);
     })
-    .catch(() => {
-      if (
-        epoch !== accountEpoch ||
-        opening !== locationDialogEpoch ||
-        selection !== locationSelectionRequest
-      )
-        return;
-      locationPreferenceFailure = "transport";
-      if (snapshot) renderLocations(snapshot);
-    })
     .finally(() => {
-      if (epoch !== accountEpoch || selection !== locationSelectionRequest) return;
-      locationSelectionPending = false;
+      if (epoch === accountEpoch && selection === locationSelectionRequest)
+        locationSelectionPending = false;
+      // A newer account or worker may already own a selection of its own.
+      if (automaticSelectionPending !== pending) return;
+      automaticSelectionPending = false;
+      if (snapshot) renderLocations(snapshot);
     });
 }
 
