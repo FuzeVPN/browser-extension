@@ -31,6 +31,18 @@
   font-synthesis: none;
 }
 
+/*
+ * The page may be painted before popup.ts names its theme. On a dark system that first
+ * image already has the colors of the dark theme, instead of flashing the light one.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --ink: #ede8de;
+    --paper: #0b1115;
+  }
+}
+
 * {
   box-sizing: border-box;
 }

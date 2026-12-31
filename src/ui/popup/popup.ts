@@ -110,7 +110,8 @@ const LEVEL_NAMES: Readonly<Record<AdBlockingLevel, string>> = {
   hard: "adBlockerHard",
 };
 
-// Apply the saved theme before the popup renders anything.
+// Apply the saved theme before the popup renders its state. The browser may paint the page
+// before this deferred script runs: popup.css follows the system until then.
 const systemDarkTheme = matchMedia("(prefers-color-scheme: dark)");
 let themePreference = readThemePreference();
 document.documentElement.dataset.theme = resolveTheme(themePreference, systemDarkTheme.matches);

@@ -12,8 +12,8 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 }
 
 /**
- * The theme is a purely visual popup choice. It is read synchronously so the first
- * frame already uses it; an unreadable or invalid value follows the system.
+ * The theme is a purely visual popup choice. It is read synchronously so the first state
+ * the popup renders already uses it; an unreadable or invalid value follows the system.
  */
 export function readThemePreference(
   storage: ThemeStorage | null = popupStorage(),
