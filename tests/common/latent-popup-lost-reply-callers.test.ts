@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { popupDeletionFunctions, popupDom, popupRequestFunctions } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import type { Device, Location } from "../../src/core/api/types";
 import {
   requiresAccountContext,
@@ -49,9 +47,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
+const real = [
   ...popupRequestFunctions,
   "selectLocation",
   "locationCommandFailure",
@@ -61,15 +57,7 @@ const functionNames = new Set([
   "updateSiteExclusions",
   "sendExclusionsUpdate",
   "completeExclusionIntent",
-]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-const executable = ts.transpileModule(declarations.join("\n"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
+];
 
 const PARIS: Location = {
   id: "fr",
@@ -202,7 +190,7 @@ function setup() {
       ++context.renderSequence;
     },
   };
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   return {
     subject: context as unknown as Subject,
     pending,

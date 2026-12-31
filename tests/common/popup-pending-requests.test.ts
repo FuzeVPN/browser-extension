@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { popupDom, popupRequestFunctions } from "./popup-dom";
+import { popupStatements, runPopup } from "./popup-source";
 import ts from "typescript";
 import type { ExtensionRequest, ExtensionResponse } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
@@ -39,50 +38,25 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
+const real = [
   ...popupRequestFunctions,
   "refreshAccount",
   "refreshDevices",
   "deviceFailure",
   "refreshLocations",
+  "selectAutomaticLocation",
   "retryConnection",
   "updateSecurityPreferences",
   "locationCommandFailure",
-]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-
-// The automatic location action only exists as a click handler inside bindLocationEvents.
-let automaticSelection: string | undefined;
-const visit = (node: ts.Node): void => {
-  if (
-    ts.isCallExpression(node) &&
-    node.expression.getText(ast) === "elements.automaticLocationButton.addEventListener" &&
-    node.arguments[0]?.getText(ast) === '"click"'
-  )
-    automaticSelection = node.arguments[1]?.getText(ast);
-  ts.forEachChild(node, visit);
-};
-visit(ast);
-if (!automaticSelection) throw new Error("missing_popup_handler");
-
-const executable = ts.transpileModule(
-  [...declarations, `var selectAutomaticLocation = ${automaticSelection};`].join("\n"),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-).outputText;
+];
 
 // Module-level popup state, with its declared type.
-const moduleVariables = ast.statements
+const moduleVariables = popupStatements
   .filter(ts.isVariableStatement)
   .flatMap((statement) => [...statement.declarationList.declarations])
   .map((declaration) => ({
-    name: declaration.name.getText(ast),
-    type: declaration.type?.getText(ast) ?? null,
+    name: declaration.name.getText(),
+    type: declaration.type?.getText() ?? null,
   }));
 const markers = moduleVariables
   .filter(({ type }) => type === "PendingRequest")
@@ -184,7 +158,7 @@ function setup(initial = state()) {
   for (const marker of [...markers, ...requests.map(({ marker }) => marker)])
     context[marker] = false;
   // Execute the production functions, with only messaging and DOM rendering replaced.
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   return { subject: context as Subject, pending, devicesDialog };
 }
 

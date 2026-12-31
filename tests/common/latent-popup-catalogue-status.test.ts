@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { popupDom, popupRequestFunctions, popupEventFunctions } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import { NetworkError } from "../../src/core/api/client";
 import type { CommandResult, ExtensionRequest } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
@@ -61,9 +59,7 @@ class FakeElement {
   }
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
+const real = [
   ...popupEventFunctions,
   "locationFilters",
   "refreshLocations",
@@ -73,15 +69,7 @@ const functionNames = new Set([
   "emptyLocationKey",
   "errorMessage",
   ...popupRequestFunctions,
-]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-const executable = ts.transpileModule(declarations.join("\n"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
+];
 
 // A failed catalogue request keeps the previous rows and reports its own status.
 const FAILED: Partial<AppSnapshot> = { locationsStatus: "error", locationsError: "network_error" };
@@ -185,7 +173,7 @@ function setup(catalogue: Partial<AppSnapshot> = {}) {
     replaceListChildren: vi.fn(),
   };
   // Execute the production functions, with only messaging and row rendering replaced.
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   const subject = context as unknown as Subject;
   subject.bindEvents();
   subject.renderLocations(subject.snapshot);

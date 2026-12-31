@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { popupDom, popupRequestFunctions } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import type { ExtensionRequest, ExtensionResponse } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
 import { networkRouteKey } from "../../src/core/shared/network";
@@ -35,16 +33,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => popupRequestFunctions.includes(node.name?.text ?? ""))
-  .map((node) => node.getText(ast))
-  .join("\n");
-const executable = ts.transpileModule(declarations, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
+const real = popupRequestFunctions;
 
 function state(revision = 1, patch: Partial<AppSnapshot> = {}): AppSnapshot {
   return {
@@ -101,7 +90,7 @@ function setup(initial = state()) {
     },
   };
   // Run the actual request/ordering functions without popup startup or a browser.
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   return { subject: context as unknown as Harness, pending };
 }
 

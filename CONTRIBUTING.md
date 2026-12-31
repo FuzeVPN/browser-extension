@@ -46,6 +46,8 @@ access. The last command checks the three distributions built by `validate`.
 The unfiltered `validate:tests` run included in `validate` records the inputs and checks each named
 scenario in the [stability register](scripts/stability.json) for exactly one
 passing result. Keep the existing scenario names when adding regression tests.
+Put a new test in the file of the module it covers, and name it after the behavior
+it protects, not after the audit which found the defect.
 When changing a contract, update its assertions and explain the change in the
 pull request. Follow the [release checks](docs/TESTING.md#release-blockers)
 before qualifying a candidate.

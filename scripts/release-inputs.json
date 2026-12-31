@@ -827,6 +827,8 @@
   "tests/common/popup-recovery-actions.test.ts",
   "tests/common/popup-remembered-address.test.ts",
   "tests/common/popup-snapshot.test.ts",
+  "tests/common/popup-source.test.ts",
+  "tests/common/popup-source.ts",
   "tests/common/popup-stop-feedback.test.ts",
   "tests/common/popup-theme.test.ts",
   "tests/common/popup-unread-settings.test.ts",

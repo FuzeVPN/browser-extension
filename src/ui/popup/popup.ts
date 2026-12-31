@@ -491,51 +491,7 @@ function bindLocationEvents(): void {
       if (snapshot) renderLocations(snapshot);
     });
   }
-  elements.automaticLocationButton.addEventListener("click", () => {
-    if (!snapshot?.profile || isBusy(snapshot.status) || automaticSelectionPending) return;
-    let epoch = accountEpoch;
-    const opening = locationDialogEpoch;
-    const pending = {};
-    let selection = locationSelectionRequest;
-    const sending = () => {
-      epoch = accountEpoch;
-      automaticSelectionPending = pending;
-      locationSelectionPending = false;
-      selection = ++locationSelectionRequest;
-      locationPreferenceFailure = null;
-      locationFavoriteFailure = null;
-      if (snapshot) renderLocations(snapshot);
-    };
-    sending();
-    void request({ type: "select_automatic_location" }, undefined, sending)
-      .then((response) => {
-        if (
-          epoch !== accountEpoch ||
-          opening !== locationDialogEpoch ||
-          selection !== locationSelectionRequest ||
-          response.superseded
-        )
-          return;
-        locationPreferenceFailure = locationCommandFailure(response);
-        if (response.ok || response.effectConfirmed) elements.locationDialog.close();
-        renderSnapshot(response.snapshot);
-      })
-      .catch(() => {
-        if (
-          epoch !== accountEpoch ||
-          opening !== locationDialogEpoch ||
-          selection !== locationSelectionRequest
-        )
-          return;
-        locationPreferenceFailure = "transport";
-      })
-      .finally(() => {
-        // A newer account or worker may already own a selection of its own.
-        if (automaticSelectionPending !== pending) return;
-        automaticSelectionPending = false;
-        if (snapshot) renderLocations(snapshot);
-      });
-  });
+  elements.automaticLocationButton.addEventListener("click", selectAutomaticLocation);
   elements.closeLocationButton.addEventListener("click", () => elements.locationDialog.close());
   elements.locationDialog.addEventListener("close", () => {
     // The browser gives the focus back to the button which opened the dialog, unless a
@@ -546,6 +502,52 @@ function bindLocationEvents(): void {
     if (elements.locationDialog.contains(left)) left?.blur();
     offerFocus(standingControl());
   });
+}
+
+function selectAutomaticLocation(): void {
+  if (!snapshot?.profile || isBusy(snapshot.status) || automaticSelectionPending) return;
+  let epoch = accountEpoch;
+  const opening = locationDialogEpoch;
+  const pending = {};
+  let selection = locationSelectionRequest;
+  const sending = () => {
+    epoch = accountEpoch;
+    automaticSelectionPending = pending;
+    locationSelectionPending = false;
+    selection = ++locationSelectionRequest;
+    locationPreferenceFailure = null;
+    locationFavoriteFailure = null;
+    if (snapshot) renderLocations(snapshot);
+  };
+  sending();
+  void request({ type: "select_automatic_location" }, undefined, sending)
+    .then((response) => {
+      if (
+        epoch !== accountEpoch ||
+        opening !== locationDialogEpoch ||
+        selection !== locationSelectionRequest ||
+        response.superseded
+      )
+        return;
+      locationPreferenceFailure = locationCommandFailure(response);
+      if (response.ok || response.effectConfirmed) elements.locationDialog.close();
+      renderSnapshot(response.snapshot);
+    })
+    .catch(() => {
+      if (
+        epoch !== accountEpoch ||
+        opening !== locationDialogEpoch ||
+        selection !== locationSelectionRequest
+      )
+        return;
+      locationPreferenceFailure = "transport";
+    })
+    .finally(() => {
+      // A newer account or worker may already own a selection of its own.
+      if (automaticSelectionPending !== pending) return;
+      automaticSelectionPending = false;
+      if (snapshot) renderLocations(snapshot);
+    });
 }
 
 function bindAdBlockingEvents(): void {

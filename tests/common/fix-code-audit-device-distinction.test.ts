@@ -2,9 +2,8 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { runInNewContext } from "node:vm";
 import { popupDeletionFunctions, popupDom } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import type { Device } from "../../src/core/api/types";
 import { LANGUAGE_NAMES, localeDirectory, type Language } from "../../src/core/shared/language";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
@@ -169,25 +168,14 @@ class TextElement {
   addEventListener(_type: string, _listener: () => void) {}
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) =>
-    [
-      "renderDevices",
-      "displayDeviceName",
-      "deviceElement",
-      "isolatedText",
-      "isBusy",
-      ...popupDeletionFunctions,
-    ].includes(node.name?.text ?? ""),
-  )
-  .map((node) => node.getText(ast))
-  .join("\n");
-const executable = ts.transpileModule(declarations, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
+const real = [
+  "renderDevices",
+  "displayDeviceName",
+  "deviceElement",
+  "isolatedText",
+  "isBusy",
+  ...popupDeletionFunctions,
+];
 
 async function popup(language: Language, devices: Device[], status: AppSnapshot["status"]) {
   const message = await translator.forLanguage(language);
@@ -241,7 +229,7 @@ async function popup(language: Language, devices: Device[], status: AppSnapshot[
       for (const row of children) row.setConnected(true);
     },
   };
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   const subject = context as typeof context & {
     renderDevices(next: AppSnapshot): void;
     deleteDevice(deviceId: string, deletionKey: string, remove: TextElement): Promise<void>;
