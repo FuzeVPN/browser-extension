@@ -10,7 +10,6 @@ import type { Scope } from "./context";
 type Context = Scope<
   | "creationCleanupUntil"
   | "forgetTemporaryGuard"
-  | "historicalCleanupUncertain"
   | "historicalCleanupUntil"
   | "localDelay"
   | "locationMetadata"
@@ -50,7 +49,7 @@ export function storedSecurity(this: Context, state: SecurityState = this.securi
   delete stored.proxyCleanupUncertainUntil;
   if (!stored.proxyCleanupUncertain) return stored;
   const until = Math.max(
-    this.historicalCleanupUncertain ? (this.historicalCleanupUntil ?? 0) : 0,
+    this.historicalCleanupUntil ?? 0,
     this.proxyCreations.size > 0 ? this.creationCleanupUntil : 0,
   );
   if (until > 0) stored.proxyCleanupUncertainUntil = until;

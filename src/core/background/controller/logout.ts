@@ -28,7 +28,6 @@ type Context = Scope<
   | "enterFailure"
   | "finishRemoteLogout"
   | "forgetCompletedToken"
-  | "historicalCleanupUncertain"
   | "historicalCleanupUntil"
   | "inspectSafety"
   | "isApiTokenInUse"
@@ -144,7 +143,7 @@ export function beginRemoteLogout(
       this.rememberRemoteSession(token, { id: session.sessionId, expiresAt: session.expiresAt }, 0);
     // A creation marker which a refusal keeps standing after its session has expired
     // has nothing left to report: the historical marker ended with that session.
-    if (this.historicalCleanupUncertain || unreadStartupCleanup)
+    if (this.historicalCleanupUntil !== null || unreadStartupCleanup)
       this.uncertainCreationTokens.add(token);
   }
   return { token, unreadStartupCleanup, abandonedTokens, creationCutoff, creations };
@@ -206,7 +205,7 @@ export async function finishRemoteLogout(
     timeoutMs,
   );
   let proxySessions: RemoteResult =
-    settled.completed && !this.historicalCleanupUncertain && !this.logoutCleanupUnknown(remote)
+    settled.completed && this.historicalCleanupUntil === null && !this.logoutCleanupUnknown(remote)
       ? "confirmed"
       : "unconfirmed";
   if (token) {
@@ -238,9 +237,8 @@ export async function finishRemoteLogout(
       if (!current()) return;
       // Known failed revocations remain in the ledger. Only missing IDs or
       // unresolved creations require the separate durable unknown marker.
-      this.historicalCleanupUncertain ||= this.logoutCleanupUnknown(remote);
-      // Whatever raised it was dated then: only a marker left without a date gets one.
-      if (this.historicalCleanupUncertain)
+      // Whatever raised that marker dated it then: only one which was not set gets a time.
+      if (this.logoutCleanupUnknown(remote))
         this.historicalCleanupUntil ??= this.dependencies.now() + PROXY_CREATION_UNCERTAINTY_MS;
       this.security = { ...this.security, proxyCleanupUncertain: this.cleanupUncertain() };
       await this.writeSecurity();

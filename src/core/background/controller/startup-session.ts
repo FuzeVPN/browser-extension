@@ -36,7 +36,7 @@ type Context = Scope<
   | "forgetReleasedProtection"
   | "hasProxyRefusal"
   | "hasValidApiSession"
-  | "historicalCleanupUncertain"
+  | "historicalCleanupUntil"
   | "isCurrent"
   | "isProxyExpired"
   | "lapseCreationUncertainty"
@@ -156,7 +156,7 @@ function trackUncertainStartupCreation(context: Context): void {
   // The session it may have left is cleanup to report, and that has a time of its
   // own: the historical marker, raised with every unanswered creation, ends once
   // that session has expired. It alone says what a logout must report.
-  if (context.historicalCleanupUncertain)
+  if (context.historicalCleanupUntil !== null)
     context.uncertainCreationTokens.add(context.requireToken());
 }
 

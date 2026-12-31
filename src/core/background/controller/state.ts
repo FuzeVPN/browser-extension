@@ -193,10 +193,9 @@ export class AppController {
   readonly retrySuspendingTokens = new Set<string>();
   readonly cleanupRequestedTokens = new Set<string>();
   readonly activeRemoteCleanups = new Map<string, number>();
-  historicalCleanupUncertain = false;
   /**
-   * When every session which that marker may stand for has expired: none is left to
-   * revoke from then on. Null while the marker is not set.
+   * Sessions nobody can name may exist until then: past that time every one of them has
+   * expired, and none is left to revoke. Null when no such session may exist.
    */
   historicalCleanupUntil: number | null = null;
   /** The same time for the creation sent last, which counts while one is in flight. */

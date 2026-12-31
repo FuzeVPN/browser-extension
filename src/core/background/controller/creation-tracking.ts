@@ -27,7 +27,7 @@ type Context = Scope<
   | "creationRetryAt"
   | "creationVerifiable"
   | "failureSuspendedRetries"
-  | "historicalCleanupUncertain"
+  | "historicalCleanupUntil"
   | "persisted"
   | "proxyCreations"
   | "reconnectDueAt"
@@ -199,7 +199,7 @@ export async function scheduleCreationCheck(this: Context): Promise<void> {
  * write resolving its refusal: pendingSessions adds no unknown.
  */
 export function cleanupUncertain(this: Context): boolean {
-  return this.historicalCleanupUncertain || this.proxyCreations.size > 0;
+  return this.historicalCleanupUntil !== null || this.proxyCreations.size > 0;
 }
 
 /**
