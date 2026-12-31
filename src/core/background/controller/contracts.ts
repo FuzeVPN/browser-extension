@@ -49,7 +49,6 @@ export interface ControllerDependencies {
   /** Elapsed time in this worker, independent of changes to the system clock. */
   monotonicNow?(): number;
   onStateChanged(snapshot: AppSnapshot): void;
-  onConnectionEvent?(event: ConnectionTrace): void;
   /** Capture the journal generation before asynchronous work starts. */
   captureConnectionEvents?(): (event: ConnectionTrace) => void;
   /** Optional observer; diagnostic failures must never affect account/VPN operations. */

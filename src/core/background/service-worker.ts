@@ -53,7 +53,6 @@ import {
   DIAGNOSTIC_HISTORY_ALARM,
 } from "../diagnostics/service";
 import { isDiagnosticRequest } from "../shared/diagnostics-ui";
-import type { DiagnosticReadModel } from "../diagnostics/collector";
 import { readDiagnosticProbe } from "../diagnostics/probe";
 import { canSendDiagnostics } from "../shared/data-consent";
 
@@ -110,11 +109,10 @@ const safety = new PlatformNetworkSafetyService();
 const siteExclusionStorage = new ExtensionSiteExclusionStorage();
 const connectionJournal = new ConnectionJournal({
   now: Date.now,
-  onChanged: () => diagnosticObserver.current?.connectionHistoryChanged(),
+  onChanged: () => diagnostics.connectionHistoryChanged(),
 });
 let lastConnectionState = "";
 let connectionHistoryOwnerEstablished = false;
-const diagnosticObserver: { current: DiagnosticService | null } = { current: null };
 let signalDiagnosticReady: () => void = () => undefined;
 const diagnosticReady = new Promise<void>((resolve) => {
   signalDiagnosticReady = resolve;
@@ -169,7 +167,6 @@ const controller = new AppController({
   // A connection made after a restoration is a real attempt: its outcome is recorded
   // as its own event, whatever started the worker.
   onStartupConnection: (ended) => runBackgroundEvent("startup_connection", () => ended),
-  onConnectionEvent: recordConnectionEvent,
   captureConnectionEvents: () => connectionJournal.capture(),
   onDiagnosticAccountChanged: () => {
     // A replacement session can have the same owner, including A → B → A.
@@ -179,8 +176,7 @@ const controller = new AppController({
     // replaced nothing: its failure belongs to the history which it found.
     const replaced =
       !connectionHistoryOwnerEstablished || controller.getSnapshot().profile !== null;
-    if (diagnosticObserver.current) diagnosticObserver.current.syncAccount(replaced);
-    else connectionJournal.clear();
+    diagnostics.syncAccount(replaced);
   },
   resolveAutomaticLocation: async (catalog, requestedMode) => {
     await locations.initialize();
@@ -326,9 +322,6 @@ function exclusionReset(
   };
 }
 
-const diagnosticController: Partial<
-  Pick<AppController, "getDiagnosticAccount" | "getDiagnosticReadState" | "verifyDiagnosticProxy">
-> = controller;
 const diagnostics = new DiagnosticService({
   whenReady: () => diagnosticReady,
   connectionHistory: {
@@ -339,14 +332,14 @@ const diagnostics = new DiagnosticService({
         ? connectionJournal.count()
         : 0,
   },
-  read: diagnosticReadState,
-  getAccount: () => diagnosticController.getDiagnosticAccount?.() ?? null,
+  read: () => controller.getDiagnosticReadState(),
+  getAccount: () => controller.getDiagnosticAccount(),
   fetch: accountSessions.fetcher(globalThis.fetch.bind(globalThis)),
   canSendDiagnostics,
   inspectSafety: () => safety.inspect(),
   inspectWebRtc,
   getProxyControl: () => proxy.getControlLevel(),
-  verifyProxy: () => diagnosticController.verifyDiagnosticProxy?.() ?? Promise.resolve(null),
+  verifyProxy: () => controller.verifyDiagnosticProxy(),
   probe: () =>
     readDiagnosticProbe({
       getSnapshot: () => controller.getSnapshot(),
@@ -362,12 +355,11 @@ const diagnostics = new DiagnosticService({
       .catch(() => undefined);
   },
 });
-diagnosticObserver.current = diagnostics;
 void diagnostics.initialize().catch(() => undefined);
 
 /** The popup is in the foreground: the access token its account needs next is renewed. */
 function renewAccountSession(): void {
-  const account = diagnosticController.getDiagnosticAccount?.();
+  const account = controller.getDiagnosticAccount();
   if (account) accountSessions.touch(account.token);
 }
 
@@ -533,7 +525,7 @@ function establishConnectionHistoryOwner(): boolean {
   if (!connectionHistoryOwnerEstablished) {
     // A restored history has no owner. Start a known account/guest boundary before
     // publishing or exporting one, including after an unread-storage recovery.
-    diagnosticObserver.current?.establishAccount();
+    diagnostics.establishAccount();
     connectionHistoryOwnerEstablished = true;
     lastConnectionState = "";
   }
@@ -603,15 +595,14 @@ function runBackgroundEvent(event: string, operation: () => Promise<unknown>): v
   };
   const readSignature = () => {
     try {
-      const model = diagnosticController.getDiagnosticReadState?.();
-      const snapshot = model?.snapshot ?? controller.getSnapshot();
+      const { snapshot, reconnectAttempts } = controller.getDiagnosticReadState();
       return {
         error: snapshot.error,
         value: JSON.stringify([
           snapshot.error,
           snapshot.status,
           snapshot.nextRetryAt,
-          model?.reconnectAttempts ?? null,
+          reconnectAttempts,
         ]),
       };
     } catch {
@@ -1096,8 +1087,8 @@ function publishSnapshot(snapshot: AppSnapshot): void {
   }
   recordConnectionState(snapshot);
   try {
-    diagnosticObserver.current?.syncAccount();
-    diagnosticObserver.current?.observeRecovery();
+    diagnostics.syncAccount();
+    diagnostics.observeRecovery();
   } catch {
     /* Diagnostics cannot interrupt state publication. */
   }
@@ -1223,23 +1214,6 @@ function queuePublication(): void {
   });
 }
 
-function diagnosticReadState(): DiagnosticReadModel {
-  if (diagnosticController.getDiagnosticReadState)
-    return diagnosticController.getDiagnosticReadState();
-  return {
-    snapshot: structuredClone(EMPTY_SNAPSHOT),
-    safety: {
-      trafficBlocked: false,
-      webRtcProtected: false,
-      filterActive: false,
-      blockingScope: "unverified",
-    },
-    reconnectAttempts: 0,
-    proxyCreationUncertain: false,
-    proxyCleanupUncertain: false,
-  };
-}
-
 async function verifyDiagnosticRoute(mode: "direct" | "vpn"): Promise<boolean> {
   const snapshot = controller.getSnapshot();
   if (snapshot.siteExclusions.pending || snapshot.siteExclusions.error || snapshot.trafficBlocked)
@@ -1253,7 +1227,7 @@ async function verifyDiagnosticRoute(mode: "direct" | "vpn"): Promise<boolean> {
   }
   if (!snapshot.protected || !status.filterActive) return false;
   return (
-    (await diagnosticController.verifyDiagnosticProxy?.()) === true &&
+    (await controller.verifyDiagnosticProxy()) === true &&
     (!snapshot.securityPreferences.webRtcProtectionEnabled || status.webRtcProtected)
   );
 }

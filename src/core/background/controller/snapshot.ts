@@ -48,7 +48,7 @@ type Context = Scope<
   | "verificationCooldownId"
   | "webLoginAttempt"
   | "webLoginCancel",
-  "captureConnectionEvents" | "now" | "onConnectionEvent" | "onStateChanged" | "preferences"
+  "captureConnectionEvents" | "now" | "onStateChanged" | "preferences"
 >;
 
 function projectSession(context: Context, snapshot: AppSnapshot): void {
@@ -203,9 +203,7 @@ export function isSignedOut(this: Context): boolean {
 export function captureConnectionObserver(this: Context): ConnectionRecorder {
   let record: ConnectionRecorder | undefined;
   try {
-    record =
-      this.dependencies.captureConnectionEvents?.() ??
-      ((event) => this.dependencies.onConnectionEvent?.(event));
+    record = this.dependencies.captureConnectionEvents?.();
   } catch {
     /* Local observation cannot affect connection behavior. */
   }

@@ -173,17 +173,15 @@ async function fixture(
     getSnapshot,
     getActiveSession,
     isSessionCurrentForProxyAuth,
-    ...(options.diagnosticRecorder
-      ? {
-          getDiagnosticReadState: () => ({
-            snapshot: structuredClone(snapshot),
-            reconnectAttempts: retries.attempts,
-            safety: {},
-            proxyCreationUncertain: false,
-            proxyCleanupUncertain: false,
-          }),
-        }
-      : {}),
+    getDiagnosticAccount: () => null,
+    getDiagnosticReadState: () => ({
+      snapshot: structuredClone(snapshot),
+      reconnectAttempts: retries.attempts,
+      safety: {},
+      proxyCreationUncertain: false,
+      proxyCleanupUncertain: false,
+    }),
+    verifyDiagnosticProxy: async () => null,
     ...Object.fromEntries(
       [
         "handleAlarm",
