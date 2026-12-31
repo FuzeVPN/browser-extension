@@ -159,11 +159,9 @@ export class DiagnosticDelivery {
   private permissionRevision = 0;
   private readonly cancelled = new Set<string>();
   private readonly withdrawals = new Map<string, symbol>();
-  private readonly observedAccounts = new Map<string, DiagnosticAccount>();
   private readonly rejectedTokens = new Map<string, Set<string>>();
   /** Tokens already compared with the stored digests and found to be none of them. */
   private readonly comparedTokens = new Set<string>();
-  private readonly resumeAccounts = new Set<string>();
   private readonly waitingAccounts = new Set<string>();
   private readonly fetcher: DiagnosticFetch;
 
@@ -218,18 +216,8 @@ export class DiagnosticDelivery {
     this.account = next;
     this.generation++;
     this.active?.abort.abort();
-    if (next) {
-      const previous = this.observedAccounts.get(next.ownerId);
-      this.observedAccounts.set(next.ownerId, { ...next });
-      if (this.rejectedTokens.get(next.ownerId)?.has(next.token)) {
-        this.waitingAccounts.add(next.ownerId);
-        this.resumeAccounts.delete(next.ownerId);
-      } else if (
-        previous &&
-        (previous.token !== next.token || previous.generation !== next.generation)
-      )
-        this.resumeAccounts.add(next.ownerId);
-    }
+    if (next && this.rejectedTokens.get(next.ownerId)?.has(next.token))
+      this.waitingAccounts.add(next.ownerId);
     this.notify();
     this.kick();
   }
@@ -580,62 +568,57 @@ export class DiagnosticDelivery {
   }
 
   /**
-   * What an earlier worker stored of a refusal, for the account this one finds. The
-   * refused token is recognized by its digest and stays refused. Any other token is
+   * Whether the account waits and its token is worth an attempt. A token which an earlier
+   * worker saw refused is recognized by its digest and stays refused. Any other token is
    * worth one attempt: the refusal was not its own. So is the current one when the
    * state dates from a version which kept no digest, since nothing says which token
    * was refused; a refusal of that attempt is then stored with its digest.
    */
-  private async recallRejection(account: DiagnosticAccount): Promise<void> {
+  private async mayResume(account: DiagnosticAccount): Promise<boolean> {
     const owner = account.ownerId;
-    if (this.rejectedTokens.get(owner)?.has(account.token)) return;
+    if (this.rejectedTokens.get(owner)?.has(account.token)) return false;
     const known = this.state.accounts.find((value) => value.ownerId === owner)?.rejected;
     const compared = key(owner, account.token);
     if (known?.length && !this.comparedTokens.has(compared)) {
       const digest = await rejectionDigest(account).catch(() => null);
-      if (!sameAccount(account, this.account)) return;
+      if (!sameAccount(account, this.account)) return false;
       // Without a digest nothing is known: the account waits, as it did.
-      if (digest === null) return;
+      if (digest === null) return false;
       if (known.includes(digest)) {
         const rejected = this.rejectedTokens.get(owner) ?? new Set<string>();
         rejected.add(account.token);
         this.rejectedTokens.set(owner, rejected);
         this.waitingAccounts.add(owner);
-        this.resumeAccounts.delete(owner);
-        return;
+        return false;
       }
       this.comparedTokens.add(compared);
     }
-    if (this.waitingAccounts.has(owner)) this.resumeAccounts.add(owner);
+    return this.waitingAccounts.has(owner);
   }
 
   private async resumeWaiting(): Promise<void> {
     const account = this.account;
-    const owner = account?.ownerId;
-    if (account) await this.recallRejection(account);
-    if (owner && this.rejectedTokens.get(owner)?.has(account.token)) {
+    if (!account) return;
+    const owner = account.ownerId;
+    const resume = await this.mayResume(account);
+    if (this.rejectedTokens.get(owner)?.has(account.token)) {
       await this.change((next) => {
         settings(next, owner).sessionRequired = true;
       });
       return;
     }
-    if (!owner || !this.resumeAccounts.delete(owner)) return;
-    try {
-      await this.change((next) => {
-        if (!sameAccount(account, this.currentAccount())) return;
-        settings(next, owner).sessionRequired = false;
-        for (const entry of next.reports) {
-          if (entry.ownerId !== owner || entry.status !== "session_required") continue;
-          entry.status = entry.attempts >= DELAYS.length ? "failed" : "pending";
-          entry.nextAttemptAt = entry.status === "pending" ? this.options.now() : null;
-          delete entry.error;
-        }
-      });
-      if (sameAccount(account, this.currentAccount())) this.waitingAccounts.delete(owner);
-    } catch (error) {
-      this.resumeAccounts.add(owner);
-      throw error;
-    }
+    if (!resume) return;
+    await this.change((next) => {
+      if (!sameAccount(account, this.currentAccount())) return;
+      settings(next, owner).sessionRequired = false;
+      for (const entry of next.reports) {
+        if (entry.ownerId !== owner || entry.status !== "session_required") continue;
+        entry.status = entry.attempts >= DELAYS.length ? "failed" : "pending";
+        entry.nextAttemptAt = entry.status === "pending" ? this.options.now() : null;
+        delete entry.error;
+      }
+    });
+    if (sameAccount(account, this.currentAccount())) this.waitingAccounts.delete(owner);
   }
 
   private async claim(): Promise<{ entry: Entry; active: ActiveDelivery } | null> {
@@ -733,7 +716,6 @@ export class DiagnosticDelivery {
         rejected.add(active.account.token);
         this.rejectedTokens.set(entry.ownerId, rejected);
         this.waitingAccounts.add(entry.ownerId);
-        this.resumeAccounts.delete(entry.ownerId);
         refused = await rejectionDigest(active.account).catch(() => null);
       }
       await this.change((next) => {

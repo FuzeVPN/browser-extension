@@ -854,6 +854,68 @@ describe("isolated diagnostic delivery", () => {
     expect(f.delivery.list(OWNER).every((entry) => entry.status === "session_required")).toBe(true);
   });
 
+  it("resumes at a later pass when the first write of the resumption is refused", async () => {
+    const f = fixture();
+    f.fetcher.mockResolvedValueOnce(new Response("{}", { status: 401 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    f.state.account!.token = "replacement-token";
+    f.state.account!.generation++;
+    f.write.mockRejectedValueOnce(new Error("storage_full"));
+    await expect(f.flush()).rejects.toMatchObject({ code: "storage_unavailable" });
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(f.delivery.list(OWNER)[0]?.status).toBe("session_required");
+    await f.flush();
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["while the answer is awaited", "while the refusal is being recorded"])(
+    "sends with the new token when it replaces the refused one %s",
+    async (moment) => {
+      const f = fixture();
+      const replaceToken = () => {
+        f.state.account = { ...f.state.account!, token: "replacement-token", generation: 2 };
+        f.delivery.syncAccount();
+      };
+      f.fetcher.mockImplementationOnce(async () => {
+        if (moment === "while the answer is awaited") replaceToken();
+        return new Response("{}", { status: 401 });
+      });
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      const digesting = vi.spyOn(crypto.subtle, "digest").mockImplementation((...args) => {
+        if (f.state.account!.generation === 1) replaceToken();
+        return digest(...args);
+      });
+      try {
+        await f.delivery.enqueue(report(), OWNER);
+        await f.flush();
+        expect(f.fetcher).toHaveBeenCalledOnce();
+        await f.advance(2 * 60_000);
+        await f.flush();
+      } finally {
+        digesting.mockRestore();
+      }
+      expect(f.fetcher).toHaveBeenCalledTimes(2);
+      expect(f.fetcher.mock.calls[1]![1]!.headers).toMatchObject({
+        Authorization: "Bearer replacement-token",
+      });
+    },
+  );
+
+  it("keeps waiting when the account comes back, after another, with its refused token", async () => {
+    const f = fixture();
+    f.fetcher.mockResolvedValueOnce(new Response("{}", { status: 401 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    const refused = f.state.account!;
+    f.state.account = { ...refused, ownerId: "other", token: "other-token", generation: 2 };
+    await f.flush();
+    f.state.account = { ...refused, generation: 3 };
+    await f.flush();
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(f.delivery.list(OWNER)[0]?.status).toBe("session_required");
+  });
+
   it("retains the account's 401 suspension when the rejected report is removed before restart", async () => {
     const f = fixture();
     f.fetcher.mockImplementation(async () => new Response("{}", { status: 401 }));
