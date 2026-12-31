@@ -55,16 +55,11 @@ interface Stored {
 }
 
 /** One worker, over what the browser profile keeps of the deliveries. */
-function worker(stored: unknown, token: string) {
-  const state = {
-    stored,
-    account: {
-      ownerId: OWNER,
-      token,
-      expiresAt: NOW + 7 * 24 * HOUR,
-      generation: 1,
-    } as DiagnosticAccount | null,
-  };
+function worker(stored: unknown, token: string | null, now = NOW) {
+  const account: DiagnosticAccount | null = token
+    ? { ownerId: OWNER, token, expiresAt: NOW + 7 * 24 * HOUR, generation: 1 }
+    : null;
+  const state = { stored, account };
   /** The server accepts every token but those it has ended. */
   const ended = new Set<string>();
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
@@ -75,6 +70,7 @@ function worker(stored: unknown, token: string) {
     };
     return received(body.report_id);
   });
+  const schedule = vi.fn(async (_when: number | null) => undefined);
   const delivery = new DiagnosticDelivery({
     read: async () => structuredClone(state.stored),
     write: async (value) => {
@@ -82,16 +78,17 @@ function worker(stored: unknown, token: string) {
     },
     getAccount: () => state.account,
     canSendDiagnostics: async () => true,
-    now: () => NOW,
+    now: () => now,
     random: () => 0.5,
     fetch: fetcher,
     onChanged: () => undefined,
-    schedule: async () => undefined,
+    schedule,
   });
   return {
     state,
     ended,
     fetcher,
+    schedule,
     delivery,
     flush: () => delivery.pump(),
     saved: () => structuredClone(state.stored) as Stored,
@@ -236,5 +233,51 @@ describe("the stored digests of refused tokens", () => {
     // The deliveries are still readable; the refusal is settled like an earlier version's.
     expect(next.delivery.list(OWNER)).toHaveLength(1);
     expect(next.fetcher).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the record of an account whose report was refused", () => {
+  it.each([
+    ["the refusal still stands", null],
+    ["another token resumed the uploads", SECOND_TOKEN],
+  ])("goes with its last report once the hourly quota is over, when %s", async (_name, resumed) => {
+    let last = await refusedThenStopped();
+    if (resumed) {
+      last = worker(last.state.stored, resumed);
+      await last.flush();
+      expect(last.status(1)).toBe("received");
+    }
+    await last.delivery.remove(id(1), OWNER);
+    // The sign-out changes nothing of what is stored: the quota of the last hour is.
+    last.state.account = null;
+    last.delivery.syncAccount();
+    await last.flush();
+    expect(last.saved().accounts.map((account) => account.ownerId)).toEqual([OWNER]);
+    // An alarm starts the worker which removes the record, however late it is.
+    expect(last.schedule).toHaveBeenLastCalledWith(NOW + HOUR);
+
+    const next = worker(last.state.stored, null, NOW + HOUR);
+    await next.flush();
+    expect(next.saved()).toEqual({ version: 1, accounts: [], reports: [] });
+    expect(next.schedule).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps the refusal as long as automatic reports are allowed", async () => {
+    const first = worker(undefined, FIRST_TOKEN);
+    first.ended.add(FIRST_TOKEN);
+    await first.delivery.setAuto(OWNER, true);
+    await first.delivery.enqueue(report(1), OWNER);
+    await first.flush();
+    expect(first.status(1)).toBe("session_required");
+    await first.delivery.remove(id(1), OWNER);
+
+    const next = worker(first.state.stored, FIRST_TOKEN, NOW + 2 * HOUR);
+    await next.delivery.enqueue(report(2), OWNER);
+    await next.flush();
+    expect(next.saved().accounts).toMatchObject([
+      { ownerId: OWNER, sessionRequired: true, rejected: [expect.any(String)] },
+    ]);
+    expect(next.fetcher).not.toHaveBeenCalled();
+    expect(next.status(2)).toBe("session_required");
   });
 });

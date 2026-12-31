@@ -904,7 +904,9 @@ lui-même. Un worker qui démarre reconnaît ainsi un jeton déjà refusé et co
 d'attendre ; avec tout autre jeton, que le refus ne concernait pas, il reprend les envois.
 Un état enregistré par une version antérieure indique qu'une session est requise sans dire
 quel jeton a été refusé : une tentative avec le jeton courant le tranche, et son éventuel
-refus est alors enregistré avec son empreinte.
+refus est alors enregistré avec son empreinte. Ces empreintes sont gardées tant qu'un
+rapport du compte est conservé ou que l'envoi automatique est actif. Elles disparaissent
+ensuite avec le compte, une fois son quota horaire écoulé.
 
 ## Journal et rapports
 

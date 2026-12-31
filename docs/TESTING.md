@@ -612,7 +612,9 @@ keeps waiting, and sends with any other one, which the refusal did not concern. 
 stored by an earlier version says a session is required without saying which token was
 refused: one attempt with the current token settles it. The unit suite starts successive
 workers over the same stored state, with the refused token, another one, two refused
-tokens, such an earlier state, and unusable digests. No native suite covers this path.
+tokens, such an earlier state, and unusable digests. It also checks that the account leaves
+the stored state once its last report and its hourly quota are gone, unless automatic
+reports are on. No native suite covers this path.
 
 ## Worker start over a protected connection
 

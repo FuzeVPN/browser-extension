@@ -910,7 +910,8 @@ export class DiagnosticDelivery {
       }
       await update(next);
       // Old versions recorded even owners who never enabled or sent anything.
-      // Keep only an explicit preference, a report, a refusal or a live quota.
+      // Keep only an explicit preference, a report or a live quota. A refusal alone would
+      // keep its owner for good: a later report makes one attempt, which stores it again.
       next.accounts = next.accounts.filter(
         (account) =>
           hasDeliveryState(next, account) ||
@@ -1074,12 +1075,7 @@ export class DiagnosticDelivery {
 }
 
 function hasDeliveryState(state: StoredDelivery, account: AccountSettings): boolean {
-  return (
-    account.automatic ||
-    account.sessionRequired ||
-    (account.rejected?.length ?? 0) > 0 ||
-    state.reports.some((entry) => entry.ownerId === account.ownerId)
-  );
+  return account.automatic || state.reports.some((entry) => entry.ownerId === account.ownerId);
 }
 
 function settings(state: StoredDelivery, ownerId: string): AccountSettings {
