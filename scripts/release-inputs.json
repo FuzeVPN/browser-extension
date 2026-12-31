@@ -570,6 +570,7 @@
   "src/ui/popup/location-groups.ts",
   "src/ui/popup/location-search.ts",
   "src/ui/popup/location-state.ts",
+  "src/ui/popup/locations.ts",
   "src/ui/popup/popup.css",
   "src/ui/popup/popup.html",
   "src/ui/popup/popup.ts",
