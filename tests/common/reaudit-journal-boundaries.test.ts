@@ -2,10 +2,7 @@
 
 import { ApiError } from "../../src/core/api/client";
 import type { ProxySession } from "../../src/core/api/types";
-import {
-  ConnectionJournal,
-  type ConnectionEvent,
-} from "../../src/core/background/connection-journal";
+import { ConnectionJournal } from "../../src/core/background/connection-journal";
 import { AppController } from "../../src/core/background/state-machine";
 import { authenticatedState, createHarness, LOCATIONS, NOW } from "./helpers";
 
@@ -20,17 +17,7 @@ function deferred<T>() {
 }
 
 async function fixture(initialize = true) {
-  let stored: ConnectionEvent[] = [];
-  const journal = new ConnectionJournal({
-    storage: {
-      read: async () => structuredClone(stored),
-      write: async (events) => {
-        stored = structuredClone(events);
-      },
-    },
-    now: () => NOW,
-  });
-  await journal.initialize();
+  const journal = new ConnectionJournal({ now: () => NOW });
   const h = createHarness({ persisted: authenticatedState() });
   h.controller = new AppController({
     api: h.api,
@@ -47,9 +34,8 @@ async function fixture(initialize = true) {
   if (initialize) {
     await h.controller.initialize();
     await new Promise<void>((done) => setImmediate(done));
-    await journal.pruneExpired();
   }
-  return { h, journal, stored: () => structuredClone(stored) };
+  return { h, journal };
 }
 
 describe("journal operation and independent refresh boundaries", () => {
@@ -64,9 +50,7 @@ describe("journal operation and independent refresh boundaries", () => {
     f.journal.clear();
     catalog.resolve(LOCATIONS);
     expect(await connecting).toEqual({ ok: true });
-    await f.journal.pruneExpired();
-    expect(await f.journal.snapshot()).toEqual([]);
-    expect(f.stored()).toEqual([]);
+    expect(f.journal.snapshot()).toEqual([]);
   });
 
   it("keeps the captured generation of a connection queued during account restoration", async () => {
@@ -78,18 +62,18 @@ describe("journal operation and independent refresh boundaries", () => {
     f.journal.clear();
     persisted.resolve(authenticatedState());
     expect(await connecting).toEqual({ ok: true });
-    expect((await f.journal.snapshot()).some((event) => event.event === "target")).toBe(false);
+    expect(f.journal.snapshot().some((event) => event.event === "target")).toBe(false);
     expect(await f.h.controller.changeLocation(LOCATIONS[1]!.id)).toEqual({ ok: true });
-    expect((await f.journal.snapshot()).some((event) => event.event === "target")).toBe(true);
+    expect(f.journal.snapshot().some((event) => event.event === "target")).toBe(true);
   });
 
   it("records a new catalog refresh after clear although its operation ID has not changed", async () => {
     const f = await fixture();
-    const previous = (await f.journal.snapshot()).find((event) => event.event === "catalog");
+    const previous = f.journal.snapshot().find((event) => event.event === "catalog");
     expect(previous).toBeDefined();
     f.journal.clear();
     expect(await f.h.controller.refreshLocations()).toEqual({ ok: true });
-    const current = await f.journal.snapshot();
+    const current = f.journal.snapshot();
     expect(current).toEqual([
       expect.objectContaining({ event: "catalog", operation: previous!.operation, count: 2 }),
     ]);
@@ -104,11 +88,9 @@ describe("journal operation and independent refresh boundaries", () => {
     f.journal.clear();
     catalog.resolve(LOCATIONS);
     expect(await refreshing).toEqual({ ok: true });
-    expect(await f.journal.snapshot()).toEqual([]);
+    expect(f.journal.snapshot()).toEqual([]);
     expect(await f.h.controller.refreshLocations()).toEqual({ ok: true });
-    expect(await f.journal.snapshot()).toEqual([
-      expect.objectContaining({ event: "catalog", count: 2 }),
-    ]);
+    expect(f.journal.snapshot()).toEqual([expect.objectContaining({ event: "catalog", count: 2 })]);
   });
 
   it("drops a delayed API failure from an erased connection and records a later connection", async () => {
@@ -117,13 +99,13 @@ describe("journal operation and independent refresh boundaries", () => {
     const create = vi.spyOn(f.h.api, "createProxySession").mockReturnValueOnce(response.promise);
     const connecting = f.h.controller.connect(LOCATIONS[0]!.id);
     await vi.waitFor(() => expect(create).toHaveBeenCalled());
-    expect((await f.journal.snapshot()).some((event) => event.event === "target")).toBe(true);
+    expect(f.journal.snapshot().some((event) => event.event === "target")).toBe(true);
     f.journal.clear();
     response.reject(new ApiError("invalid_location", 400));
     expect(await connecting).toMatchObject({ ok: false, commandError: "invalid_location" });
-    expect(await f.journal.snapshot()).toEqual([]);
+    expect(f.journal.snapshot()).toEqual([]);
     expect(await f.h.controller.connect(LOCATIONS[0]!.id)).toEqual({ ok: true });
-    const current = await f.journal.snapshot();
+    const current = f.journal.snapshot();
     expect(current.some((event) => event.event === "target")).toBe(true);
     expect(current.some((event) => event.event === "failure")).toBe(false);
   });

@@ -60,8 +60,8 @@ vi.mock("../../src/core/storage/security-storage", async (importOriginal) => ({
   },
 }));
 
+/** Where earlier versions stored the journal: nothing there is ever shown. */
 const JOURNAL_KEY = "fuzevpnConnectionJournal";
-const HISTORY_KEY = "fuzevpnDiagnosticHistory";
 const EXTENSION_ID = "fuzevpn-firefox@vpn1euro.com";
 const EXTENSION_HOST = "73d102e4-2b97-4f79-a2ca-c2449b331970";
 const OLD_EVENT: ConnectionEvent = {
@@ -98,43 +98,10 @@ async function settle() {
   await new Promise<void>((done) => setImmediate(done));
 }
 
-/** The old worker lost only the journal purge, while the history owner reached B. */
-async function failedPurgeState(): Promise<Record<string, unknown>> {
-  const { ConnectionJournal } = await import("../../src/core/background/connection-journal");
-  const session: Record<string, unknown> = {
-    [HISTORY_KEY]: { owner: "account-b", items: [], losses: [] },
-  };
-  let failNext = false;
-  const journal = new ConnectionJournal({
-    storage: {
-      read: async () => session[JOURNAL_KEY],
-      write: async (events) => {
-        if (failNext) {
-          failNext = false;
-          throw new Error("synthetic-journal-purge-failure");
-        }
-        session[JOURNAL_KEY] = structuredClone(events);
-      },
-    },
-    now: () => NOW - 1000,
-  });
-  await journal.initialize();
-  journal.record({ event: OLD_EVENT.event, action: OLD_EVENT.action, phase: OLD_EVENT.phase });
-  await journal.pruneExpired();
-  expect(session[JOURNAL_KEY]).toEqual([OLD_EVENT]);
-  failNext = true;
-  journal.clear();
-  await settle();
-  expect(await journal.snapshot()).toEqual([]);
-  expect(session[JOURNAL_KEY]).toEqual([OLD_EVENT]);
-  return structuredClone(session);
-}
-
 async function startWorker(options: {
   session: Record<string, unknown>;
   persisted: PersistedState;
   readPersisted?: () => Promise<PersistedState>;
-  rejectJournalWrites?: boolean;
 }) {
   vi.resetModules();
   const harness = createHarness({ persisted: structuredClone(options.persisted) });
@@ -149,8 +116,6 @@ async function startWorker(options: {
   const area = (values: Record<string, unknown>) => ({
     get: async (key: string) => ({ [key]: structuredClone(values[key]) }),
     set: async (valuesToWrite: Record<string, unknown>) => {
-      if (options.rejectJournalWrites && JOURNAL_KEY in valuesToWrite)
-        throw new Error("synthetic-persistent-journal-failure");
       Object.assign(values, structuredClone(valuesToWrite));
     },
     remove: async (key: string) => {
@@ -378,18 +343,18 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
     },
   );
 
-  it("hides restored counts while account storage is unreadable and resumes after recovery", async () => {
+  it("hides counts while account storage is unreadable and resumes after recovery", async () => {
     let readable = false;
-    const session = await failedPurgeState();
     const worker = await startWorker({
-      session,
+      session: { [JOURNAL_KEY]: [OLD_EVENT] },
       persisted: ACCOUNT_B,
-      rejectJournalWrites: true,
       readPersisted: async () => {
         if (!readable) throw new Error("synthetic-account-storage-failure");
         return structuredClone(ACCOUNT_B);
       },
     });
+    // Traced in this worker, although nothing tells yet which account it is for.
+    expect((await worker.send<SnapshotResponse>({ type: "refresh_locations" })).ok).toBe(false);
     const state = await worker.send<DiagnosticResponse>({ type: "diagnostics_state" });
     expect(state.state.signedIn).toBe(false);
     expect(state.state.connectionHistoryCount).toBe(0);
@@ -397,7 +362,6 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
       ok: false,
       error: "storage_unavailable",
     });
-    expect(session[JOURNAL_KEY]).toEqual([OLD_EVENT]);
     readable = true;
     const snapshot = await worker.send<SnapshotResponse>({ type: "get_snapshot" });
     expect(snapshot.snapshot.profile?.userId).toBe("account-b");
@@ -414,7 +378,7 @@ describe("CODE-08 journal generation captured before worker preparation", () => 
   it("waits for a pending account restore before exposing a journal or its count", async () => {
     const reading = deferred<PersistedState>();
     const worker = await startWorker({
-      session: await failedPurgeState(),
+      session: { [JOURNAL_KEY]: [OLD_EVENT] },
       persisted: ACCOUNT_B,
       readPersisted: () => reading.promise,
     });
@@ -439,17 +403,7 @@ async function journalFixture() {
   const { ConnectionJournal } = await import("../../src/core/background/connection-journal");
   const { AppController } = await import("../../src/core/background/state-machine");
   const { ApiError } = await import("../../src/core/api/client");
-  let stored: ConnectionEvent[] = [];
-  const journal = new ConnectionJournal({
-    storage: {
-      read: async () => structuredClone(stored),
-      write: async (events) => {
-        stored = structuredClone(events);
-      },
-    },
-    now: () => NOW,
-  });
-  await journal.initialize();
+  const journal = new ConnectionJournal({ now: () => NOW });
   const h = createHarness({ persisted: authenticatedState() });
   h.controller = new AppController({
     api: h.api,
@@ -485,9 +439,9 @@ describe("CODE-08 autonomous alarms and quota deletion journal boundaries", () =
     await renewing;
     expect(create).toHaveBeenCalledTimes(1);
     expect(h.controller.getSnapshot().error).toBe("server_full");
-    expect(await journal.snapshot()).toEqual([]);
+    expect(journal.snapshot()).toEqual([]);
     expect(await h.controller.refreshLocations()).toEqual({ ok: true });
-    expect(await journal.snapshot()).toContainEqual(expect.objectContaining({ event: "catalog" }));
+    expect(journal.snapshot()).toContainEqual(expect.objectContaining({ event: "catalog" }));
   });
 
   it("keeps an alarm's generation through renewal preflight and capacity refresh", async () => {
@@ -503,9 +457,9 @@ describe("CODE-08 autonomous alarms and quota deletion journal boundaries", () =
     transient.resolve(structuredClone(h.storage.transient));
     await renewing;
     expect(h.controller.getSnapshot().error).toBe("server_full");
-    expect(await journal.snapshot()).toEqual([]);
+    expect(journal.snapshot()).toEqual([]);
     expect(await h.controller.refreshLocations()).toEqual({ ok: true });
-    expect(await journal.snapshot()).toContainEqual(expect.objectContaining({ event: "catalog" }));
+    expect(journal.snapshot()).toContainEqual(expect.objectContaining({ event: "catalog" }));
   });
 
   it.each([false, true])(
@@ -544,11 +498,9 @@ describe("CODE-08 autonomous alarms and quota deletion journal boundaries", () =
       listing.resolve(structuredClone(h.api.devices));
       expect(await deleting).toEqual({ ok: true });
       expect(h.controller.getSnapshot().protected).toBe(true);
-      expect(await journal.snapshot()).toEqual([]);
+      expect(journal.snapshot()).toEqual([]);
       expect(await h.controller.refreshLocations()).toEqual({ ok: true });
-      expect(await journal.snapshot()).toContainEqual(
-        expect.objectContaining({ event: "catalog" }),
-      );
+      expect(journal.snapshot()).toContainEqual(expect.objectContaining({ event: "catalog" }));
     },
   );
 });

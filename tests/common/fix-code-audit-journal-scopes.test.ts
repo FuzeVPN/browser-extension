@@ -64,7 +64,9 @@ vi.mock("../../src/core/storage/security-storage", async (importOriginal) => ({
 
 const ROOT = "moz-extension://73d102e4-2b97-4f79-a2ca-c2449b331970/";
 const EXTENSION_ID = "fuzevpn-firefox@vpn1euro.com";
+/** Where earlier versions stored the journal: nothing there is ever read. */
 const JOURNAL_KEY = "fuzevpnConnectionJournal";
+const HISTORY_KEY = "fuzevpnDiagnosticHistory";
 const REMOTE = {
   deviceId: "scope-remote-device",
   name: "remote",
@@ -105,7 +107,6 @@ async function startWorker(
     readPersisted?: () => Promise<PersistedState>;
     beforeRead?: (key: string) => Promise<void>;
     beforeWrite?: (change: Record<string, unknown>) => Promise<void>;
-    rejectJournalWrites?: boolean;
   } = {},
 ) {
   vi.resetModules();
@@ -127,8 +128,6 @@ async function startWorker(
     },
     set: async (change: Record<string, unknown>) => {
       if (options.beforeWrite) await options.beforeWrite(change);
-      if (options.rejectJournalWrites && JOURNAL_KEY in change)
-        throw new Error("scope-journal-write-unavailable");
       Object.assign(values, structuredClone(change));
     },
     remove: async (key: string) => {
@@ -294,97 +293,97 @@ describe("optional storage in the worker", () => {
     reading.resolve(undefined);
   });
 
-  it("keeps current events and answers diagnostics and export despite a silent journal read", async () => {
-    const reading = deferred<undefined>();
+  it("answers the diagnostic state without asking storage for the connection journal", async () => {
     const old = { event: "catalog", at: NOW - 1_000, sequence: 20, count: 15 };
+    const reads: string[] = [];
     const worker = await startWorker({
       session: { [JOURNAL_KEY]: [old] },
       beforeRead: async (key) => {
-        if (key === JOURNAL_KEY) await reading.promise;
+        reads.push(key);
+        if (key === JOURNAL_KEY) await new Promise(() => undefined);
       },
-      rejectJournalWrites: true,
     });
-    expect((await worker.command({ type: "get_snapshot" })).ok).toBe(true);
-    const journal = worker.journal();
-    const diagnostics = worker.state();
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect((await diagnostics).ok).toBe(true);
-    const events = await journal;
+    const answered = vi.fn();
+    void worker.state().then(answered);
+    // The clock of the worker does not advance: no wait of its own can end meanwhile.
+    const givenUp = performance.now() + 4_000;
+    while (answered.mock.calls.length === 0 && performance.now() < givenUp) await settle();
+    expect(answered).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ok: true }));
+    const events = await worker.journal();
     expect(events.length).toBeGreaterThan(0);
     expect(events).not.toContainEqual(old);
-    reading.resolve(undefined);
-    await settle();
-    expect(await worker.journal()).toEqual(events);
     await expectFreshCatalog(worker);
+    expect(reads).not.toContain(JOURNAL_KEY);
   });
 
-  it("reports an incomplete journal purge and retries it on the next maintenance alarm", async () => {
+  it("reports an incomplete history purge and retries it on the next maintenance alarm", async () => {
     const session: Record<string, unknown> = {};
-    const options = { session, rejectJournalWrites: false };
-    const worker = await startWorker(options);
+    const stored = () => (session[HISTORY_KEY] as { items: unknown[] }).items;
+    let refused = false;
+    const worker = await startWorker({
+      session,
+      beforeWrite: async (change) => {
+        if (refused && HISTORY_KEY in change) throw new Error("scope-history-write-unavailable");
+      },
+    });
     await worker.state();
     await expectFreshCatalog(worker);
     await settle();
-    const before = structuredClone(session[JOURNAL_KEY]);
-    expect(before).toContainEqual(
-      expect.objectContaining({ action: "refresh_locations", phase: "end" }),
-    );
-    options.rejectJournalWrites = true;
+    const before = structuredClone(stored());
+    expect(before.length).toBeGreaterThan(0);
+    refused = true;
     expect(await clearDiagnosticHistory(worker)).toMatchObject({
       ok: false,
       error: "storage_unavailable",
       state: { historyClearPending: true, connectionHistoryCount: 0 },
     });
     expect(await worker.journal()).toEqual([]);
-    expect(session[JOURNAL_KEY]).toEqual(before);
-    options.rejectJournalWrites = false;
+    expect(stored()).toEqual(before);
+    refused = false;
     await vi.advanceTimersByTimeAsync(60_000);
     worker.alarm()({ name: "fuzevpn-diagnostics-history" });
     await settle();
-    expect(session[JOURNAL_KEY]).toEqual([]);
+    expect(stored()).toEqual([]);
     const retried = await clearDiagnosticHistory(worker);
     expect(retried.ok).toBe(true);
     expect(retried.state.historyClearPending).toBeFalsy();
   });
 
-  it.each([JOURNAL_KEY, "fuzevpnDiagnosticHistory"])(
-    "bounds the manual confirmation when the write of %s is silent",
-    async (key) => {
-      const release = deferred<undefined>();
-      const started = deferred<undefined>();
-      let blocked = false;
-      const worker = await startWorker({
-        beforeWrite: async (change) => {
-          if (blocked && key in change) {
-            started.resolve(undefined);
-            await release.promise;
-          }
-        },
-      });
-      await worker.state();
-      await expectFreshCatalog(worker);
-      await settle();
-      blocked = true;
-      const replied = vi.fn();
-      const clearing = clearDiagnosticHistory(worker).then((response) => {
-        replied();
-        return response;
-      });
-      await started.promise;
-      await vi.advanceTimersByTimeAsync(4_999);
-      expect(replied).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(await clearing).toMatchObject({
-        ok: false,
-        error: "storage_unavailable",
-        state: { historyClearPending: true },
-      });
-      blocked = false;
-      release.resolve(undefined);
-      await settle();
-      await worker.clear();
-    },
-  );
+  it("bounds the manual confirmation when the write of the history is silent", async () => {
+    const release = deferred<undefined>();
+    const started = deferred<undefined>();
+    let blocked = false;
+    const worker = await startWorker({
+      beforeWrite: async (change) => {
+        if (blocked && HISTORY_KEY in change) {
+          started.resolve(undefined);
+          await release.promise;
+        }
+      },
+    });
+    await worker.state();
+    await expectFreshCatalog(worker);
+    await settle();
+    blocked = true;
+    const replied = vi.fn();
+    const clearing = clearDiagnosticHistory(worker).then((response) => {
+      replied();
+      return response;
+    });
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(replied).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await clearing).toMatchObject({
+      ok: false,
+      error: "storage_unavailable",
+      state: { historyClearPending: true },
+    });
+    blocked = false;
+    release.resolve(undefined);
+    await settle();
+    await worker.clear();
+  });
 });
 
 describe("CODE-08 independent worker journal scopes", () => {
@@ -547,28 +546,28 @@ describe("CODE-08 independent worker journal scopes", () => {
   }
 
   it.each([0, 1, 3])(
-    "publishes zero diagnostic count with %s restored entries while account ownership is unknown",
-    async (oldCount) => {
-      const oldEvents: ConnectionEvent[] = Array.from({ length: oldCount }, (_, index) => ({
+    "publishes zero diagnostic count with %s traced commands while account ownership is unknown",
+    async (count) => {
+      const oldEvent: ConnectionEvent = {
         event: "command",
         action: "connect",
         phase: "end",
         at: NOW - 1000,
-        sequence: index + 1,
-      }));
-      const session = {
-        [JOURNAL_KEY]: structuredClone(oldEvents),
-        fuzevpnDiagnosticHistory: { owner: "user-test", items: [], losses: [] },
+        sequence: 1,
       };
       let readable = false;
       const worker = await startWorker({
-        session,
-        rejectJournalWrites: true,
+        session: {
+          [JOURNAL_KEY]: [oldEvent],
+          [HISTORY_KEY]: { owner: "user-test", items: [], losses: [] },
+        },
         readPersisted: async () => {
           if (!readable) throw new Error("scope-account-unavailable");
           return authenticatedState();
         },
       });
+      for (let index = 0; index < count; index++)
+        expect((await worker.command({ type: "refresh_locations" })).ok).toBe(false);
       const unknown = await worker.state();
       expect(unknown.state).toMatchObject({ signedIn: false, connectionHistoryCount: 0 });
       expect(await worker.send({ type: "get_connection_journal" })).toEqual({
@@ -581,13 +580,12 @@ describe("CODE-08 independent worker journal scopes", () => {
       expect(changed.length).toBeGreaterThan(0);
       for (const message of changed)
         expect(message.state).toMatchObject({ signedIn: false, connectionHistoryCount: 0 });
-      expect(session[JOURNAL_KEY]).toEqual(oldEvents);
       readable = true;
       expect((await worker.command({ type: "get_snapshot" })).snapshot.profile?.userId).toBe(
         "user-test",
       );
       await expectFreshCatalog(worker);
-      expect((await worker.journal()).some((event) => event.at === NOW - 1000)).toBe(false);
+      expect((await worker.journal()).some((event) => event.at === oldEvent.at)).toBe(false);
     },
   );
 

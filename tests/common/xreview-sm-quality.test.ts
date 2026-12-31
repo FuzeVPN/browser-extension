@@ -23,17 +23,7 @@ const operationEvents = (events: ConnectionEvent[]) =>
 
 /** Protection requested at startup, but another extension controlled the proxy setting. */
 async function guardRefusedFixture() {
-  let stored: ConnectionEvent[] = [];
-  const journal = new ConnectionJournal({
-    storage: {
-      read: async () => structuredClone(stored),
-      write: async (events) => {
-        stored = structuredClone(events);
-      },
-    },
-    now: () => NOW,
-  });
-  await journal.initialize();
+  const journal = new ConnectionJournal({ now: () => NOW });
   const h = createHarness({
     persisted: authenticatedState(),
     security: {
@@ -61,7 +51,7 @@ async function guardRefusedFixture() {
     protected: false,
     error: "proxy_controlled_by_extension",
   });
-  return { h, journal, stored: () => structuredClone(stored) };
+  return { h, journal };
 }
 
 const retryingCommands: [string, (controller: AppController) => Promise<unknown>][] = [
@@ -98,9 +88,7 @@ describe("startup guard repairs retried by any command keep that command's journ
       await f.h.controller.startupConnectionSettled();
       // The restoration itself still happens; only its history belongs to the erased journal.
       expect(f.h.controller.getSnapshot().protected).toBe(true);
-      await f.journal.pruneExpired();
-      expect(operationEvents(await f.journal.snapshot())).toEqual([]);
-      expect(operationEvents(f.stored())).toEqual([]);
+      expect(operationEvents(f.journal.snapshot())).toEqual([]);
     },
   );
 
@@ -110,7 +98,7 @@ describe("startup guard repairs retried by any command keep that command's journ
     f.h.proxy.level = "controllable_by_this_extension";
     await f.h.controller.retryConnection(false);
     expect(f.h.controller.getSnapshot().protected).toBe(true);
-    expect(await f.journal.snapshot()).toContainEqual(
+    expect(f.journal.snapshot()).toContainEqual(
       expect.objectContaining({ event: "target", source: "requested" }),
     );
   });

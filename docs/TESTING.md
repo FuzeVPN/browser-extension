@@ -340,18 +340,16 @@ Assistance can export `fuzevpn-connection-journal.json` without running or sendi
 diagnostic report. The journal records bounded state transitions, command outcomes,
 catalogue membership and local/API failure classifications. It contains no account or
 location identifiers, credentials, public IPs, URLs or free-form error text. It retains
-at most 200 entries from the last ten minutes in browser session storage. Restored
-entries have no owner: a new worker discards them when it establishes the account
-boundary, so an export covers the current worker lifetime. Logging and storage failures
-never delay connection commands.
+at most 200 entries from the last ten minutes, in the memory of the worker only: an export
+covers the current worker lifetime. An older entry is neither counted nor exported, and
+leaves the memory at the next access or when the worker stops. The journal writes nothing
+and sets no alarm, so a browser storage which fails or never answers cannot hold it.
 
-The ten-minute retention of the journal and of the diagnostic history is enforced by an
-alarm, which starts a worker when none is running. A worker started by that alarm alone
-records nothing of its own start-up, in either history, until a command or another event
-reaches it. An entry would need a purge of its own ten minutes later: an idle browser
-would otherwise start a worker, restore the account and query the API every ten minutes
-for as long as it stays open. The worker recognises this case by an alarm that was due
-before its script started.
+The ten-minute retention of the diagnostic history, which is stored, is enforced by an
+alarm, which starts a worker when none is running. A start-up which finds what the
+previous one left is not recorded there, and schedules no purge: an idle browser would
+otherwise start a worker, restore the account and query the API every ten minutes for as
+long as it stays open.
 
 The popup asks for the network state every five seconds. An answer which succeeds is not
 written to the diagnostic history: it would fill its two hundred entries in a quarter of

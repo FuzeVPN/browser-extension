@@ -457,7 +457,6 @@ describe("worker command responses and fallback publication", () => {
     expect(await sendDiagnostic("get_connection_journal")).toMatchObject({
       journal: { events: [] },
     });
-    await vi.waitFor(() => expect(f.stored.fuzevpnConnectionJournal).toEqual([]));
     await f.send({ type: "disconnect" });
     const current = await sendDiagnostic("get_connection_journal");
     expect(current).toMatchObject({
@@ -493,22 +492,26 @@ describe("worker command responses and fallback publication", () => {
         f.dispatch({ type: "get_connection_journal" }, f.sender, resolve);
       });
       expect(response).toMatchObject({ journal: { events: [] } });
-      await vi.waitFor(() => expect(f.stored.fuzevpnConnectionJournal).toEqual([]));
     },
   );
 
-  it("expires journal storage through the maintenance alarm without another command or export", async () => {
+  it("expires the connection journal without another command or a maintenance alarm", async () => {
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     const f = await fixture({ diagnosticMaintenance: true });
+    const ask = (type: string) =>
+      new Promise<unknown>((resolve) => {
+        f.dispatch({ type }, f.sender, resolve);
+      });
     await f.send({ type: "connect", locationId: LOCATION_ID });
-    await vi.waitFor(() => expect(f.stored.fuzevpnConnectionJournal).toHaveLength(2));
-    await vi.waitFor(() =>
-      expect(f.diagnosticAlarms.has("fuzevpn-diagnostics-history")).toBe(true),
-    );
+    clock.mockReturnValue(now + 600_000);
+    expect(await ask("diagnostics_state")).toMatchObject({ state: { connectionHistoryCount: 2 } });
+    expect(await ask("get_connection_journal")).toMatchObject({
+      journal: { events: [{ phase: "start" }, { phase: "end" }] },
+    });
     clock.mockReturnValue(now + 600_001);
-    f.emitEvent("alarms.onAlarm", { name: "fuzevpn-diagnostics-history" });
-    await vi.waitFor(() => expect(f.stored.fuzevpnConnectionJournal).toEqual([]));
+    expect(await ask("diagnostics_state")).toMatchObject({ state: { connectionHistoryCount: 0 } });
+    expect(await ask("get_connection_journal")).toMatchObject({ journal: { events: [] } });
   });
 
   const commands: { request: ExtensionRequest; method: string; args: unknown[] }[] = [

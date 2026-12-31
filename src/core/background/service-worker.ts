@@ -108,35 +108,12 @@ let routeGuardRead: Promise<RouteGuardState> | null = null;
 const proxy = new PlatformProxyService();
 const safety = new PlatformNetworkSafetyService();
 const siteExclusionStorage = new ExtensionSiteExclusionStorage();
-const CONNECTION_JOURNAL_KEY = "fuzevpnConnectionJournal";
 const connectionJournal = new ConnectionJournal({
-  storage: {
-    async read() {
-      return (await extensionApi.storage.session.get(CONNECTION_JOURNAL_KEY))[
-        CONNECTION_JOURNAL_KEY
-      ];
-    },
-    async write(events) {
-      await extensionApi.storage.session.set({ [CONNECTION_JOURNAL_KEY]: events });
-    },
-  },
   now: Date.now,
   onChanged: () => diagnosticObserver.current?.connectionHistoryChanged(),
 });
 let lastConnectionState = "";
 let connectionHistoryOwnerEstablished = false;
-/** When this worker's script started: an alarm due before it is what started the worker. */
-const workerStartedAt = Date.now();
-/**
- * True while this worker has only served the history purge alarm which started it.
- * Technical history is retained ten minutes and purged by that alarm. Whatever the
- * start-up of such a worker recorded would need a purge of its own ten minutes later,
- * which would start the next worker, and so on for as long as the browser stays open.
- * This start-up therefore records nothing; history is kept again from the first event
- * which is not the purge itself.
- */
-let purgeOnlyWorker = false;
-let workerActivity = false;
 const diagnosticObserver: { current: DiagnosticService | null } = { current: null };
 let signalDiagnosticReady: () => void = () => undefined;
 const diagnosticReady = new Promise<void>((resolve) => {
@@ -193,12 +170,7 @@ const controller = new AppController({
   // as its own event, whatever started the worker.
   onStartupConnection: (ended) => runBackgroundEvent("startup_connection", () => ended),
   onConnectionEvent: recordConnectionEvent,
-  captureConnectionEvents: () => {
-    const record = connectionJournal.capture();
-    return (event) => {
-      if (!purgeOnlyWorker) record(event);
-    };
-  },
+  captureConnectionEvents: () => connectionJournal.capture(),
   onDiagnosticAccountChanged: () => {
     // A replacement session can have the same owner, including A → B → A.
     viewGeneration++;
@@ -228,10 +200,7 @@ const silentAlarms = ALARMS_CAN_BE_SILENT
         },
       },
       inUse: () => controller.isSessionInUse(),
-      relieve: () => {
-        noteWorkerActivity();
-        return controller.relieveSilentAlarms();
-      },
+      relieve: () => controller.relieveSilentAlarms(),
       now: Date.now,
     })
   : null;
@@ -363,17 +332,12 @@ const diagnosticController: Partial<
 const diagnostics = new DiagnosticService({
   whenReady: () => diagnosticReady,
   connectionHistory: {
-    initialize: () => connectionJournal.initialize(),
     clear: () => connectionJournal.clear(),
-    confirmPersistence: () => connectionJournal.confirmPersistence(),
-    establish: () => connectionJournal.establish(),
-    // A restored journal has no trusted owner until account restoration and purge finish.
+    // No owner is known until the account is restored.
     count: () =>
       connectionHistoryOwnerEstablished && controller.hasRestoredAccount()
         ? connectionJournal.count()
         : 0,
-    pruneExpired: () => connectionJournal.pruneExpired(),
-    nextExpiry: () => connectionJournal.nextExpiry(),
   },
   read: diagnosticReadState,
   getAccount: () => diagnosticController.getDiagnosticAccount?.() ?? null,
@@ -415,7 +379,6 @@ new ProxyAuthHandler({
   wasUsedProxyChallenge: (challenger) => proxy.wasUsedProxyChallenge(challenger),
   isSessionCurrent: (session) => controller.isSessionCurrentForProxyAuth(session),
   onAuthenticationFailure: async (session) => {
-    noteWorkerActivity();
     const record = diagnostics.capture("proxy_authentication");
     const started = Date.now();
     try {
@@ -428,7 +391,7 @@ new ProxyAuthHandler({
     }
   },
   onRequest: () => {
-    if (controller.noteRequest()) noteWorkerActivity();
+    controller.noteRequest();
     // The clock may just have been set back.
     silentAlarms?.check();
   },
@@ -442,7 +405,6 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
     !sender.url?.startsWith(extensionApi.runtime.getURL(""))
   )
     return false;
-  noteWorkerActivity();
   if (
     message &&
     typeof message === "object" &&
@@ -509,12 +471,6 @@ function carryOut(
 extensionApi.alarms.onAlarm.addListener((alarm) => {
   silentAlarms?.delivered();
   if (alarm.name === DIAGNOSTIC_HISTORY_ALARM) {
-    // Due before this worker existed: the purge started it, and nothing else has.
-    if (alarm.scheduledTime <= workerStartedAt && !workerActivity && !purgeOnlyWorker) {
-      purgeOnlyWorker = true;
-      // What this start-up has already recorded is dropped with the rest.
-      connectionJournal.clear();
-    }
     void diagnostics.historyAlarm().catch(() => undefined);
     return;
   }
@@ -575,10 +531,9 @@ runBackgroundEvent("initialize", async () => {
 function establishConnectionHistoryOwner(): boolean {
   if (!controller.hasRestoredAccount()) return false;
   if (!connectionHistoryOwnerEstablished) {
-    // Restored arrays have no owner. Start a known account/guest boundary before
-    // publishing or exporting them, including after an unread-storage recovery.
-    if (diagnosticObserver.current) diagnosticObserver.current.establishAccount();
-    else connectionJournal.establish();
+    // A restored history has no owner. Start a known account/guest boundary before
+    // publishing or exporting one, including after an unread-storage recovery.
+    diagnosticObserver.current?.establishAccount();
     connectionHistoryOwnerEstablished = true;
     lastConnectionState = "";
   }
@@ -596,22 +551,12 @@ async function readConnectionJournal() {
       journal: {
         schemaVersion: 1,
         extensionVersion: extensionApi.runtime.getManifest().version,
-        events: await connectionJournal.snapshot(),
+        events: connectionJournal.snapshot(),
       },
     };
   } catch {
     return { ok: false, error: "storage_unavailable" };
   }
-}
-
-/** Anything but the purge alarm and the start-up it caused: history is kept again. */
-function noteWorkerActivity(): void {
-  workerActivity = true;
-  if (!purgeOnlyWorker) return;
-  purgeOnlyWorker = false;
-  // The journal starts from the state this activity found.
-  lastConnectionState = "";
-  if (connectionHistoryOwnerEstablished) recordConnectionState(controller.getSnapshot());
 }
 
 /**
@@ -643,17 +588,13 @@ function recordStartup(result: CommandResult, elapsed: number): void {
   void diagnostics
     .startupNews(outcome)
     .then((news) => {
-      if (!news) return;
-      // History is kept from here on, starting from the state this start-up left.
-      noteWorkerActivity();
-      record(result, elapsed);
+      if (news) record(result, elapsed);
     })
     .catch(() => undefined);
 }
 
 function runBackgroundEvent(event: string, operation: () => Promise<unknown>): void {
   const startup = event === "initialize";
-  if (!startup && event !== "state_publication") noteWorkerActivity();
   const started = Date.now();
   const capturedDiagnostic = diagnostics.capture(event);
   const recordDiagnostic: typeof capturedDiagnostic = (result, elapsed) => {
@@ -1035,7 +976,6 @@ function assertAvailableLocation(
 }
 
 function recordConnectionEvent(event: ConnectionTrace): void {
-  if (purgeOnlyWorker) return;
   try {
     connectionJournal.record(event);
   } catch {

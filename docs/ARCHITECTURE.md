@@ -914,8 +914,15 @@ Un worker démarre à la première requête après chaque pause et retrouve ce q
 a laissé : ce n'est pas un événement. Un démarrage n'est donc inscrit dans l'historique que
 si ce qu'il laisse diffère de ce que le démarrage précédent a laissé pour le même compte ;
 ce dernier résultat est gardé pour la session du navigateur. La connexion d'un démarrage
-est un événement à part. Les traces que le worker a écrites avant de connaître son compte
-(la commande qui l'a réveillé) sont conservées quand ce compte est celui du journal.
+est un événement à part.
+
+Le journal de connexion reste dans la mémoire du worker : rien ne dirait au suivant à qui
+appartiennent des traces relues, et il ne les montrerait donc jamais. Il ne coûte ni écriture
+ni alarme, et aucune panne de stockage ne le concerne. Les traces que le worker a prises avant
+de connaître son compte (la commande qui l'a réveillé) appartiennent à ce compte et sont
+conservées ; un changement de compte ou un effacement les supprime. Une trace de plus de dix
+minutes n'est plus comptée ni exportée. Elle quitte la mémoire à la lecture ou à l'écriture
+suivante du journal, ou à l'arrêt du worker.
 
 Les rapports terminés restent un jour pour leur accusé de réception sans occuper la file :
 le plus ancien cède sa place à un rapport à envoyer, et seuls vingt rapports encore à
@@ -926,8 +933,7 @@ champ inconnu dans un accusé de réception est ignoré.
 
 Un changement de titulaire réinitialise immédiatement les événements et les
 incidents en mémoire. Les lectures lancées pour l’ancien compte ne peuvent plus
-les rétablir. La restauration du journal de connexion est limitée à une seconde.
-Chaque groupe de lectures natives du diagnostic dispose de deux secondes et
+les rétablir. Chaque groupe de lectures natives du diagnostic dispose de deux secondes et
 conserve les résultats déjà disponibles.
 
 Si l’écriture du lot de brouillons échoue, le service tente une écriture plus
@@ -970,8 +976,8 @@ tentatives différées restent en attente, elle tient compte de l’échéance l
 plus proche, avec une vérification de secours au plus tard après cinq minutes.
 La page masquée suspend ces vérifications.
 
-L’effacement explicite de l’historique attend jusqu’à cinq secondes la confirmation
-des écritures des deux journaux. Faute de confirmation, `historyClearPending`
+L’effacement explicite de l’historique vide aussitôt le journal de connexion et attend
+jusqu’à cinq secondes l’écriture de l’historique. Faute de confirmation, `historyClearPending`
 signale qu’il faut pouvoir réessayer même si les compteurs affichent zéro.
 Ce signal tombe dès que la reprise planifiée ou une écriture tardive a vidé le stockage.
 Une lecture automatique ne masque pas un refus de suppression. À réception du

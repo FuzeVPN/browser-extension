@@ -18,10 +18,7 @@ import { serializeDiagnosticReport } from "../../src/core/shared/diagnostic-repo
 import { DiagnosticConnection } from "../../src/ui/diagnostics-page/client";
 import { LocationPreferences } from "../../src/core/background/location-preferences";
 import { failedCommand } from "../../src/core/background/state-machine";
-import {
-  ConnectionJournal,
-  type ConnectionEvent,
-} from "../../src/core/background/connection-journal";
+import { ConnectionJournal } from "../../src/core/background/connection-journal";
 
 const NOW = Date.parse("2026-09-16T12:00:00Z");
 const accountA: DiagnosticAccount = {
@@ -293,27 +290,17 @@ describe("diagnostic service manual consent and account boundaries", () => {
     await vi.waitFor(() => expect(f.service.state().historyCount).toBe(1));
   });
 
-  it("purges the connection journal on its alarm even if the other history store cannot load", async () => {
+  it("expires the connection journal even if the other history store cannot load", async () => {
     const f = fixture();
-    let stored: unknown;
-    const journal = new ConnectionJournal({
-      storage: {
-        read: async () => undefined,
-        write: async (events) => {
-          stored = structuredClone(events);
-        },
-      },
-      now: f.dependencies.now,
-    });
-    await journal.initialize();
+    const journal = new ConnectionJournal({ now: f.dependencies.now });
     journal.record({ event: "failure", error: "network_error" });
-    await vi.waitFor(() => expect(stored).toHaveLength(1));
     const service = new DiagnosticService({ ...f.dependencies, connectionHistory: journal });
+    expect(service.state().connectionHistoryCount).toBe(1);
     f.storage.session.get.mockRejectedValue(new Error("history_store_unavailable"));
     f.setNow(NOW + 600_001);
     await expect(service.historyAlarm()).rejects.toThrow("history_store_unavailable");
-    expect(stored).toEqual([]);
-    expect(journal.nextExpiry()).toBeNull();
+    expect(service.state().connectionHistoryCount).toBe(0);
+    expect(journal.snapshot()).toEqual([]);
   });
 
   it.each(["absent", "unreadable"] as const)(
@@ -2620,56 +2607,41 @@ describe("Purge et chronologie des diagnostics", () => {
 
   it("OK JR1 - l’historique accessible est purgé pendant l’attente du journal", async () => {
     const f = fixture();
-    const held = deferred<undefined>();
-    const started = deferred<undefined>();
-    let hold = false;
-    let durable: readonly ConnectionEvent[] = [];
     const journal = new ConnectionJournal({
-      storage: {
-        read: async () => undefined,
-        write: async (events) => {
-          if (hold) {
-            started.resolve(undefined);
-            await held.promise;
-          }
-          durable = structuredClone(events);
-        },
-      },
       now: f.dependencies.now,
       onChanged: () => service.connectionHistoryChanged(),
     });
-    const service = new DiagnosticService({ ...f.dependencies, connectionHistory: journal });
+    const service: DiagnosticService = new DiagnosticService({
+      ...f.dependencies,
+      connectionHistory: journal,
+    });
     await service.initialize();
-    journal.record({ event: "state", status: "disconnected" });
     service.record("refresh_locations", { ok: true });
     await f.settle(service);
-    expect(durable).toHaveLength(1);
     expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toHaveLength(1);
+    // Le journal attend sa propre échéance, cinq minutes après celle de l’historique.
+    f.setNow(NOW + 300_000);
+    journal.record({ event: "state", status: "disconnected" });
+    await f.settle(service);
     expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
     f.alarms.delete(DIAGNOSTIC_HISTORY_ALARM);
     f.setNow(NOW + 600_001);
-    hold = true;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    // Une purge partiellement refusée peut être signalée par le service.
-    // Le critère porte sur les écritures effectives de chaque clé.
-    const pending = service.historyAlarm().catch(() => undefined);
-    let remaining;
     try {
-      await started.promise;
-      f.setNow(NOW + 1_200_001);
-      await vi.advanceTimersByTimeAsync(600_000);
-      remaining = structuredClone(f.session[DIAGNOSTIC_HISTORY_KEY]?.items ?? []);
-      expect(durable).toHaveLength(1);
+      // Aucun délai ne s’écoule : la purge n’attend rien d’autre que son écriture.
+      await service.historyAlarm();
     } finally {
-      hold = false;
-      held.resolve(undefined);
       vi.useRealTimers();
     }
-    await pending;
-    await f.settle(service);
-    expect(remaining, "La clé de diagnostic était disponible pendant toute la purge").toEqual([]);
-    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items ?? []).toEqual([]);
-    expect(durable).toEqual([]);
+    expect(f.session[DIAGNOSTIC_HISTORY_KEY]?.items).toEqual([]);
+    expect(service.state()).toMatchObject({ historyCount: 0, connectionHistoryCount: 1 });
+    // Le journal expire à l’heure, sans réveiller de worker pour cela.
+    expect(f.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
+    f.setNow(NOW + 900_000);
+    expect(service.state().connectionHistoryCount).toBe(1);
+    f.setNow(NOW + 900_001);
+    expect(service.state().connectionHistoryCount).toBe(0);
+    expect(journal.snapshot()).toEqual([]);
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 
@@ -3081,36 +3053,44 @@ describe("Reprise, compteurs et notifications des historiques", () => {
 
   it("OK JR5 - une nouvelle entrée donne une seule publication et conserve la bonne échéance", async () => {
     const f = fixture();
-    let durable: readonly ConnectionEvent[] = [];
     const journal = new ConnectionJournal({
-      storage: {
-        read: async () => undefined,
-        write: async (events) => {
-          durable = structuredClone(events);
-        },
-      },
       now: f.dependencies.now,
       onChanged: () => service.connectionHistoryChanged(),
     });
-    const service = new DiagnosticService({ ...f.dependencies, connectionHistory: journal });
+    const service: DiagnosticService = new DiagnosticService({
+      ...f.dependencies,
+      connectionHistory: journal,
+    });
     await service.initialize();
+    service.record("refresh_locations", { ok: true });
     await f.settle(service);
+    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
     f.changes.length = 0;
+    f.createAlarm.mockClear();
+    f.setNow(NOW + 5000);
     journal.record({ event: "state", status: "disconnected" });
     await f.settle(service);
-    expect(durable).toMatchObject([{ event: "state", status: "disconnected" }]);
+    expect(journal.snapshot()).toMatchObject([{ event: "state", status: "disconnected" }]);
     expect(
       f.changes.map((s) => s.connectionHistoryCount),
-      "La confirmation de sauvegarde ne change pas le compteur affiché",
+      "Une entrée ne change le compteur affiché qu’une fois",
     ).toEqual([1]);
-    expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
-    f.setNow(NOW + 5000);
+    f.setNow(NOW + 10_000);
     journal.record({ event: "state", status: "connecting" });
     await f.settle(service);
-    expect(durable).toHaveLength(2);
+    expect(journal.snapshot()).toHaveLength(2);
     expect(f.changes.map((s) => s.connectionHistoryCount)).toEqual([1, 2]);
     expect(f.changes[1]!.revision).toBeGreaterThan(f.changes[0]!.revision);
+    // L’alarme reste à l’échéance de l’historique enregistré : le journal n’en demande pas.
     expect(f.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_001);
+    expect(f.createAlarm).not.toHaveBeenCalled();
+    // Chaque entrée du journal quitte le compteur dix minutes après son propre instant.
+    f.setNow(NOW + 605_000);
+    expect(service.state().connectionHistoryCount).toBe(2);
+    f.setNow(NOW + 605_001);
+    expect(service.state().connectionHistoryCount).toBe(1);
+    f.setNow(NOW + 610_001);
+    expect(service.state().connectionHistoryCount).toBe(0);
   });
 });
 
@@ -3122,16 +3102,7 @@ describe("a deletion of the technical history which storage first refused", () =
     ["another command", "command"],
   ] as const)("OK E4 The deletion warning is lifted once %s has emptied storage", async (_, by) => {
     const f = fixture();
-    let stored: unknown;
-    const journal = new ConnectionJournal({
-      storage: {
-        read: async () => stored,
-        write: async (events) => {
-          stored = structuredClone(events);
-        },
-      },
-      now: f.dependencies.now,
-    });
+    const journal = new ConnectionJournal({ now: f.dependencies.now });
     const service = new DiagnosticService({ ...f.dependencies, connectionHistory: journal });
     await service.initialize();
     service.capture("connect")({ ok: false, commandError: "network_error" });

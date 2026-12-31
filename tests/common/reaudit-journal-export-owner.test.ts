@@ -61,8 +61,8 @@ vi.mock("../../src/core/storage/security-storage", async (importOriginal) => ({
   },
 }));
 
+/** Where earlier versions stored the journal: nothing there is ever shown. */
 const JOURNAL_KEY = "fuzevpnConnectionJournal";
-const HISTORY_KEY = "fuzevpnDiagnosticHistory";
 const EXTENSION_ID = "fuzevpn-firefox@vpn1euro.com";
 const EXTENSION_HOST = "73d102e4-2b97-4f79-a2ca-c2449b331970";
 const OLD_EVENT: ConnectionEvent = {
@@ -99,43 +99,10 @@ async function settle() {
   await new Promise<void>((done) => setImmediate(done));
 }
 
-/** The old worker lost only the journal purge, while the history owner reached B. */
-async function failedPurgeState(): Promise<Record<string, unknown>> {
-  const { ConnectionJournal } = await import("../../src/core/background/connection-journal");
-  const session: Record<string, unknown> = {
-    [HISTORY_KEY]: { owner: "account-b", items: [], losses: [] },
-  };
-  let failNext = false;
-  const journal = new ConnectionJournal({
-    storage: {
-      read: async () => session[JOURNAL_KEY],
-      write: async (events) => {
-        if (failNext) {
-          failNext = false;
-          throw new Error("synthetic-journal-purge-failure");
-        }
-        session[JOURNAL_KEY] = structuredClone(events);
-      },
-    },
-    now: () => NOW - 1000,
-  });
-  await journal.initialize();
-  journal.record({ event: OLD_EVENT.event, action: OLD_EVENT.action, phase: OLD_EVENT.phase });
-  await journal.pruneExpired();
-  expect(session[JOURNAL_KEY]).toEqual([OLD_EVENT]);
-  failNext = true;
-  journal.clear();
-  await settle();
-  expect(await journal.snapshot()).toEqual([]);
-  expect(session[JOURNAL_KEY]).toEqual([OLD_EVENT]);
-  return structuredClone(session);
-}
-
 async function startWorker(options: {
   session: Record<string, unknown>;
   persisted: PersistedState;
   readPersisted?: () => Promise<PersistedState>;
-  rejectJournalWrites?: boolean;
 }) {
   vi.resetModules();
   const harness = createHarness({ persisted: structuredClone(options.persisted) });
@@ -150,8 +117,6 @@ async function startWorker(options: {
   const area = (values: Record<string, unknown>) => ({
     get: async (key: string) => ({ [key]: structuredClone(values[key]) }),
     set: async (valuesToWrite: Record<string, unknown>) => {
-      if (options.rejectJournalWrites && JOURNAL_KEY in valuesToWrite)
-        throw new Error("synthetic-persistent-journal-failure");
       Object.assign(values, structuredClone(valuesToWrite));
     },
     remove: async (key: string) => {
@@ -238,6 +203,27 @@ async function startWorker(options: {
   return { send, harness };
 }
 
+/** A browser session in which the worker of another account recorded a connection. */
+async function sessionOfAnotherAccount(): Promise<Record<string, unknown>> {
+  const session: Record<string, unknown> = {};
+  vi.mocked(Date.now).mockReturnValue(OLD_EVENT.at);
+  const worker = await startWorker({ session, persisted: authenticatedState() });
+  const { snapshot } = await worker.send<SnapshotResponse>({ type: "get_snapshot" });
+  const connected = await worker.send<SnapshotResponse>({
+    type: "connect",
+    accountContext: snapshot.accountContext,
+    locationId: LOCATIONS[0]!.id,
+  });
+  expect(connected.ok).toBe(true);
+  const exported = await worker.send<JournalResponse>({ type: "get_connection_journal" });
+  expect(exported.journal?.events).toContainEqual(
+    expect.objectContaining({ ...OLD_EVENT, sequence: expect.any(Number) as number }),
+  );
+  await settle();
+  vi.mocked(Date.now).mockReturnValue(NOW);
+  return { ...session, [JOURNAL_KEY]: [OLD_EVENT] };
+}
+
 function expectNoOldMetadata(response: JournalResponse) {
   expect(response.journal?.events ?? []).not.toContainEqual(OLD_EVENT);
   expect(response.journal?.events.some((event) => event.at === OLD_EVENT.at) ?? false).toBe(false);
@@ -255,7 +241,7 @@ describe("journal exports wait for an established account owner in the real work
   });
 
   it("does not export old-account metadata while account storage is blocked, then resumes safely as B", async () => {
-    const session = await failedPurgeState();
+    const session = await sessionOfAnotherAccount();
     const reading = deferred<PersistedState>();
     const worker = await startWorker({
       session,
@@ -278,13 +264,12 @@ describe("journal exports wait for an established account owner in the real work
   });
 
   it("fails closed after unreadable account storage and remains safe across another worker restart", async () => {
-    const session = await failedPurgeState();
+    const session = await sessionOfAnotherAccount();
     const reading = deferred<PersistedState>();
     let unreadable = false;
     const firstWorker = await startWorker({
       session,
       persisted: ACCOUNT_B,
-      rejectJournalWrites: true,
       readPersisted: () =>
         unreadable
           ? Promise.reject(new Error("synthetic-account-storage-failure"))
@@ -297,7 +282,6 @@ describe("journal exports wait for an established account owner in the real work
     expect(denied.ok).toBe(false);
     expect(denied.error).toBe("storage_unavailable");
     expectNoOldMetadata(denied);
-    expect(session[JOURNAL_KEY]).toEqual([OLD_EVENT]);
     await settle();
 
     const restartingRead = deferred<PersistedState>();
@@ -316,11 +300,10 @@ describe("journal exports wait for an established account owner in the real work
     const recovered = await afterRestart;
     expect(recovered.ok).toBe(true);
     expectNoOldMetadata(recovered);
-    expect(session[JOURNAL_KEY]).not.toContainEqual(OLD_EVENT);
   });
 
   it("allows an established guest to export a fresh journal without an old account's restored lines", async () => {
-    const session = await failedPurgeState();
+    const session = await sessionOfAnotherAccount();
     const worker = await startWorker({ session, persisted: { ...EMPTY_PERSISTED_STATE } });
     const response = await worker.send<JournalResponse>({ type: "get_connection_journal" });
     expect(response.ok).toBe(true);
@@ -332,7 +315,7 @@ describe("journal exports wait for an established account owner in the real work
   });
 
   it("allows a healthy B restart without exposing the retained A journal", async () => {
-    const session = await failedPurgeState();
+    const session = await sessionOfAnotherAccount();
     const worker = await startWorker({ session, persisted: ACCOUNT_B });
     const response = await worker.send<JournalResponse>({ type: "get_connection_journal" });
     expect(response.ok).toBe(true);

@@ -21,17 +21,7 @@ const operationEvents = (events: ConnectionEvent[]) =>
 
 /** A connected controller whose effective proxy configuration was lost while control remains. */
 async function fixture() {
-  let stored: ConnectionEvent[] = [];
-  const journal = new ConnectionJournal({
-    storage: {
-      read: async () => structuredClone(stored),
-      write: async (events) => {
-        stored = structuredClone(events);
-      },
-    },
-    now: () => NOW,
-  });
-  await journal.initialize();
+  const journal = new ConnectionJournal({ now: () => NOW });
   const h = createHarness({ persisted: authenticatedState() });
   h.controller = new AppController({
     api: h.api,
@@ -49,7 +39,7 @@ async function fixture() {
   await h.controller.startupConnectionSettled();
   expect(await h.controller.connect(LOCATIONS[0]!.id)).toEqual({ ok: true });
   await h.proxy.clear();
-  return { h, journal, stored: () => structuredClone(stored) };
+  return { h, journal };
 }
 
 describe("reconnections keep the journal generation of the command that started them", () => {
@@ -70,9 +60,7 @@ describe("reconnections keep the journal generation of the command that started 
     expect(await updating).toEqual({ ok: true });
     // The reconnection itself still happens; only its history belongs to the erased journal.
     expect(f.h.controller.getSnapshot().protected).toBe(true);
-    await f.journal.pruneExpired();
-    expect(operationEvents(await f.journal.snapshot())).toEqual([]);
-    expect(operationEvents(f.stored())).toEqual([]);
+    expect(operationEvents(f.journal.snapshot())).toEqual([]);
   });
 
   it("drops a permission repair's reconnect traces when the journal is cleared during guard suspension", async () => {
@@ -85,16 +73,14 @@ describe("reconnections keep the journal generation of the command that started 
     gate.resolve(undefined);
     await repairing;
     expect(f.h.controller.getSnapshot().protected).toBe(true);
-    await f.journal.pruneExpired();
-    expect(operationEvents(await f.journal.snapshot())).toEqual([]);
-    expect(operationEvents(f.stored())).toEqual([]);
+    expect(operationEvents(f.journal.snapshot())).toEqual([]);
   });
 
   it("records the reconnection of a preference command started after the clear", async () => {
     const f = await fixture();
     f.journal.clear();
     expect(await f.h.controller.updateSecurityPreferences(false, false)).toEqual({ ok: true });
-    expect(await f.journal.snapshot()).toContainEqual(
+    expect(f.journal.snapshot()).toContainEqual(
       expect.objectContaining({ event: "target", source: "requested" }),
     );
   });
@@ -104,7 +90,7 @@ describe("reconnections keep the journal generation of the command that started 
     f.journal.clear();
     await f.h.controller.handleProxyPermissionsChanged();
     expect(f.h.controller.getSnapshot().protected).toBe(true);
-    expect(await f.journal.snapshot()).toContainEqual(
+    expect(f.journal.snapshot()).toContainEqual(
       expect.objectContaining({ event: "target", source: "requested" }),
     );
   });
@@ -112,17 +98,7 @@ describe("reconnections keep the journal generation of the command that started 
 
 /** Protection requested at startup, but another extension controlled the proxy setting. */
 async function guardRefusedFixture() {
-  let stored: ConnectionEvent[] = [];
-  const journal = new ConnectionJournal({
-    storage: {
-      read: async () => structuredClone(stored),
-      write: async (events) => {
-        stored = structuredClone(events);
-      },
-    },
-    now: () => NOW,
-  });
-  await journal.initialize();
+  const journal = new ConnectionJournal({ now: () => NOW });
   const h = createHarness({
     persisted: authenticatedState(),
     security: {
@@ -150,7 +126,7 @@ async function guardRefusedFixture() {
     protected: false,
     error: "proxy_controlled_by_extension",
   });
-  return { h, journal, stored: () => structuredClone(stored) };
+  return { h, journal };
 }
 
 describe("startup guard repairs keep the journal generation of the command that started them", () => {
@@ -174,9 +150,7 @@ describe("startup guard repairs keep the journal generation of the command that 
     // The connection which the retried restoration left to make belongs to that command.
     await f.h.controller.startupConnectionSettled();
     expect(f.h.controller.getSnapshot().protected).toBe(true);
-    await f.journal.pruneExpired();
-    expect(operationEvents(await f.journal.snapshot())).toEqual([]);
-    expect(operationEvents(f.stored())).toEqual([]);
+    expect(operationEvents(f.journal.snapshot())).toEqual([]);
   });
 
   it("drops the restoration traces of a permission event cleared during its re-initialization", async () => {
@@ -194,9 +168,7 @@ describe("startup guard repairs keep the journal generation of the command that 
     gate.resolve(undefined);
     await repairing;
     expect(f.h.controller.getSnapshot().protected).toBe(true);
-    await f.journal.pruneExpired();
-    expect(operationEvents(await f.journal.snapshot())).toEqual([]);
-    expect(operationEvents(f.stored())).toEqual([]);
+    expect(operationEvents(f.journal.snapshot())).toEqual([]);
   });
 
   it("records the restoration of a permission event received after the clear", async () => {
@@ -205,7 +177,7 @@ describe("startup guard repairs keep the journal generation of the command that 
     f.h.proxy.level = "controllable_by_this_extension";
     await f.h.controller.handleProxyPermissionsChanged();
     expect(f.h.controller.getSnapshot().protected).toBe(true);
-    expect(await f.journal.snapshot()).toContainEqual(
+    expect(f.journal.snapshot()).toContainEqual(
       expect.objectContaining({ event: "target", source: "requested" }),
     );
   });
