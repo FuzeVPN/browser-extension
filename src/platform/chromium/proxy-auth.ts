@@ -4,7 +4,7 @@ import { localExpiry, type ProxySession } from "../../core/api/types";
 import { PROXY_AUTH_RESTORE_TIMEOUT_MS, PROXY_EXPIRY_MARGIN_MS } from "../../core/shared/config";
 import { withReadDeadline, type WaitForRead } from "../../core/shared/read-deadline";
 import { sameEndpoint } from "../contracts/proxy";
-import { protectedBrowserContexts, type ProxyChallenger } from "./proxy-controller";
+import { httpsEndpoint, protectedBrowserContexts, type ProxyChallenger } from "./proxy-controller";
 
 const MAX_TRACKED_REQUESTS = 4_096;
 const REQUEST_PROVENANCE_MS = 5 * 60_000;
@@ -379,21 +379,10 @@ async function readRequestRoutes(wait: WaitForRead): Promise<RequestRoutes> {
       routes.set(incognito, undefined);
       try {
         const setting = await wait(chrome.proxy.settings.get({ incognito }));
-        const proxy = setting.value.rules?.singleProxy;
-        if (setting.levelOfControl !== "controlled_by_this_extension") {
-          routes.set(incognito, null);
-        } else if (
-          setting.value.mode === "fixed_servers" &&
-          proxy?.scheme === "https" &&
-          typeof proxy.host === "string" &&
-          proxy.host.length > 0 &&
-          typeof proxy.port === "number" &&
-          Number.isInteger(proxy.port) &&
-          proxy.port > 0 &&
-          proxy.port <= 65535
-        ) {
-          routes.set(incognito, { host: proxy.host, port: proxy.port });
-        }
+        // Read first: a setting without a value is unknown, whoever holds it.
+        const endpoint = httpsEndpoint(setting.value);
+        const owned = setting.levelOfControl === "controlled_by_this_extension";
+        routes.set(incognito, owned ? (endpoint ?? undefined) : null);
       } catch {
         // Undefined scope means unknown, never evidence of foreign ownership.
       }

@@ -52,19 +52,8 @@ export class PlatformProxyService implements ProxyService {
   ): boolean {
     if (current.levelOfControl === "controllable_by_this_extension") return true;
     if (current.levelOfControl !== "controlled_by_this_extension") return false;
-    const proxy = current.value.rules?.singleProxy;
-    if (
-      !proxy ||
-      typeof proxy.host !== "string" ||
-      !proxy.host ||
-      typeof proxy.port !== "number" ||
-      !Number.isInteger(proxy.port) ||
-      (proxy.port ?? 0) < 1 ||
-      (proxy.port ?? 0) > 65535
-    ) {
-      return false;
-    }
-    return matches(current.value, { host: proxy.host, port: proxy.port }, this.exclusions);
+    const endpoint = httpsEndpoint(current.value);
+    return endpoint !== null && matches(current.value, endpoint, this.exclusions);
   }
 
   /** Updates only a proxy already owned by FuzeVPN; never creates a session or changes its node. */
@@ -77,19 +66,8 @@ export class PlatformProxyService implements ProxyService {
       if (current.levelOfControl === "controllable_by_this_extension") return;
       throw new ProxyControlError(current.levelOfControl);
     }
-    const proxy = current.value.rules?.singleProxy;
-    if (
-      !proxy ||
-      typeof proxy.host !== "string" ||
-      !proxy.host ||
-      typeof proxy.port !== "number" ||
-      !Number.isInteger(proxy.port) ||
-      (proxy.port ?? 0) < 1 ||
-      (proxy.port ?? 0) > 65535
-    ) {
-      throw new ProxyControlError("configuration_rejected");
-    }
-    const endpoint = { host: proxy.host, port: proxy.port };
+    const endpoint = httpsEndpoint(current.value);
+    if (!endpoint) throw new ProxyControlError("configuration_rejected");
     // A worker may have stopped after writing the target configuration.
     if (matches(current.value, endpoint, next)) {
       await this.verifyExclusions(endpoint, next);
@@ -273,7 +251,7 @@ export class PlatformProxyService implements ProxyService {
   }
 }
 
-function httpsEndpoint(value: chrome.proxy.ProxyConfig): ProxyChallenger | null {
+export function httpsEndpoint(value: chrome.proxy.ProxyConfig): ProxyChallenger | null {
   const endpoint = value.rules?.singleProxy;
   if (
     value.mode !== "fixed_servers" ||

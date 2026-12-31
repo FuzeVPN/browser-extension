@@ -274,6 +274,17 @@ describe("request-bound proxy authentication ownership", () => {
     await expect(f.challenge("unknown-route")).resolves.toEqual({ cancel: true });
   });
 
+  // Null would say that the route is another extension's, and leave the challenge to Chrome.
+  it("keeps a setting without a value unknown, even under another extension", async () => {
+    const f = fixture();
+    const { levelOfControl } = f.foreign;
+    f.state.regular = { levelOfControl } as ProxySetting;
+    f.state.private = f.state.regular;
+    f.changed.emit(f.foreign);
+    f.start("valueless-route");
+    await expect(f.challenge("valueless-route")).resolves.toEqual({ cancel: true });
+  });
+
   it.each([
     {
       mode: "pac_script",
