@@ -15,6 +15,8 @@ export function makeBuildConfig(target: BuildTarget, outDir?: string) {
       outDir: outDir ?? resolve(import.meta.dirname, `dist/${target}`),
       emptyOutDir: true,
       sourcemap: false,
+      // The minimum browser versions all support modulepreload; its tags stay in the pages.
+      modulePreload: { polyfill: false },
       rollupOptions: {
         input: {
           popup: resolve(import.meta.dirname, "src/ui/popup/popup.html"),
