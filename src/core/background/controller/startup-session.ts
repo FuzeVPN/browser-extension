@@ -180,16 +180,13 @@ function findStartupProxyFailure(
   restoredConfiguration: boolean | null,
   session: ProxySession | null,
 ): Context["startupProxyFailures"][number] | undefined {
-  // Consume only an endpoint actually restored in this startup generation or, when this
-  // startup repairs a refusal, the saved one: that refusal kept the session with the
-  // failures recorded since, including during this startup.
+  // Consume only an endpoint actually restored in this startup or, when this startup
+  // repairs a refusal, the saved one: that refusal kept the session with the failures
+  // recorded since, including during this startup.
   if (restoredConfiguration !== true && startup.repairingGuardFailure === null) return;
   if (!session) return;
   return context.startupProxyFailures.find(
-    (failure) =>
-      failure.generation === startup.generation &&
-      failure.host === session.host.toLowerCase() &&
-      failure.port === session.port,
+    (failure) => failure.host === session.host.toLowerCase() && failure.port === session.port,
   );
 }
 

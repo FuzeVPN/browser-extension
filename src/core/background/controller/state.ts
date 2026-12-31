@@ -51,7 +51,6 @@ export class AppController {
   startupStorageLoaded = false;
   startupSecondaryStorageLoaded = false;
   startupGuardFailure: AppErrorCode | null = null;
-  startupGeneration = 0;
   startupInProgress = false;
   /** That start-up was made again for a change which the previous one had missed. */
   repeatingStartup = false;
@@ -68,7 +67,6 @@ export class AppController {
   startupConnection: (() => Promise<unknown>) | null = null;
   startupConnectionEnd: Promise<void> | null = null;
   readonly startupProxyFailures: {
-    generation: number;
     error: AppErrorCode;
     host: string;
     port: number;

@@ -52,10 +52,8 @@ type Context = Scope<
   | "sessionRenewals"
   | "snapshot"
   | "startOperation"
-  | "startupGeneration"
   | "startupGuardFailure"
   | "startupInProgress"
-  | "startupProxyFailures"
   | "startupSecondaryStorageLoaded"
   | "startupStopRequests"
   | "startupStorageLoaded"
@@ -69,7 +67,6 @@ type Context = Scope<
 
 export function beginStartup(this: Context, observer?: ConnectionRecorder): StartupAttempt {
   const startup: StartupAttempt = {
-    generation: ++this.startupGeneration,
     observer,
     recoveringUnreadStorage: this.startupStorageRecovery,
     repairingGuardFailure: this.startupGuardFailure,
@@ -83,7 +80,6 @@ export function beginStartup(this: Context, observer?: ConnectionRecorder): Star
     },
   };
   this.startupInProgress = true;
-  for (const failure of this.startupProxyFailures) failure.generation = startup.generation;
   this.startupSecondaryStorageLoaded = false;
   this.startupGuardFailure = null;
   this.restorationRetryAt = null;

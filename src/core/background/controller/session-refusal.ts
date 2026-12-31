@@ -17,7 +17,6 @@ type Context = Scope<
   | "proxyRefusal"
   | "security"
   | "sessionProxyRefusals"
-  | "startupGeneration"
   | "startupProxyErrorCode"
   | "startupProxyFailureOverflow"
   | "startupProxyFailures"
@@ -65,10 +64,7 @@ export function startupProxyErrorCode(this: Context, session: ProxySession): App
   if (this.startupProxyFailureOverflow) return "proxy_unavailable";
   return (
     this.startupProxyFailures.find(
-      (failure) =>
-        failure.generation === (this.startupGeneration || 1) &&
-        failure.host === session.host.toLowerCase() &&
-        failure.port === session.port,
+      (failure) => failure.host === session.host.toLowerCase() && failure.port === session.port,
     )?.error ?? null
   );
 }

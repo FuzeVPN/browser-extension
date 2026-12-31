@@ -84,7 +84,6 @@ export type StorageRecovery = "none" | "temporary_guard" | "preserve_guard";
 
 /** State private to one restoration. A late disk read may trigger another attempt. */
 export interface StartupAttempt {
-  readonly generation: number;
   readonly repairingGuardFailure: AppErrorCode | null;
   readonly scheduledRetryAt: number | null;
   readonly observer?: ConnectionRecorder;

@@ -51,7 +51,6 @@ type Context = Scope<
   | "snapshot"
   | "startRecovery"
   | "startupConnectionSettled"
-  | "startupGeneration"
   | "startupGuardFailure"
   | "startupInProgress"
   | "startupProxyErrorCode"
@@ -100,7 +99,6 @@ function recordStartupFailure(
     return;
   }
   controller.startupProxyFailures.push({
-    generation: controller.startupGeneration || 1,
     error: tlsFailureCode(error),
     host,
     port: provenance.port,
