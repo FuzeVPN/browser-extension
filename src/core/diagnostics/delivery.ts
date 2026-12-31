@@ -12,12 +12,13 @@ import type {
   DiagnosticReportSummary,
   DiagnosticUiError,
 } from "../shared/diagnostics-ui";
+import { API_BASE_URL } from "../shared/config";
 import { canSendDiagnostics } from "../shared/data-consent";
 import { httpDate } from "../shared/http-date";
 import { isRecord } from "../shared/is-record";
 import { withReadDeadline } from "../shared/read-deadline";
 
-const ENDPOINT = "https://api.fuzevpn.com/v1/diagnostics";
+const ENDPOINT = `${API_BASE_URL}/v1/diagnostics`;
 const HOUR = 60 * 60_000;
 const TTL = 24 * HOUR;
 const MAX_REPORTS = 20;
