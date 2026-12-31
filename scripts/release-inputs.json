@@ -933,6 +933,5 @@
   "tests/reconstruction/verify-source-rebuild.mjs",
   "tsconfig.json",
   "vite.config.ts",
-  "vitest.chromium.config.ts",
   "vitest.config.ts"
 ]

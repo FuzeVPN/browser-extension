@@ -19,11 +19,5 @@
     "baseUrl": ".",
     "paths": { "@platform/*": ["src/platform/firefox/*"] }
   },
-  "include": [
-    "src",
-    "tests/**/*.ts",
-    "vite.config.ts",
-    "vitest.config.ts",
-    "vitest.chromium.config.ts"
-  ]
+  "include": ["src", "tests/**/*.ts", "vite.config.ts", "vitest.config.ts"]
 }
