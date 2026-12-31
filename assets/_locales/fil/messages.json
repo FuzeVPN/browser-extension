@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Nagsa-sign in…"
   },
-  "forgotPassword": {
-    "message": "Nakalimutan ang password?"
-  },
   "settings": {
     "message": "Mga setting"
   },

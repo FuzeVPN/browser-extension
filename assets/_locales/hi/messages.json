@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "साइन इन किया जा रहा है..."
   },
-  "forgotPassword": {
-    "message": "पासवर्ड भूल गए?"
-  },
   "settings": {
     "message": "सेटिंग्स"
   },

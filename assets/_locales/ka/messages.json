@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "მიმდინარეობს შესვლა…"
   },
-  "forgotPassword": {
-    "message": "დაგავიწყდათ პაროლი?"
-  },
   "settings": {
     "message": "პარამეტრები"
   },

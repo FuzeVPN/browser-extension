@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "กำลังลงชื่อเข้าใช้..."
   },
-  "forgotPassword": {
-    "message": "ลืมรหัสผ่าน?"
-  },
   "settings": {
     "message": "การตั้งค่า"
   },

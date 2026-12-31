@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "সাইন ইন করা হচ্ছে…"
   },
-  "forgotPassword": {
-    "message": "পাসওয়ার্ড ভুলে গেছেন?"
-  },
   "settings": {
     "message": "সেটিংস"
   },

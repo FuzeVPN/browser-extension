@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Влизане…"
   },
-  "forgotPassword": {
-    "message": "Забравена парола?"
-  },
   "settings": {
     "message": "Настройки"
   },

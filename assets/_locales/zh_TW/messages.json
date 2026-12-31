@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "正在登入..."
   },
-  "forgotPassword": {
-    "message": "忘記密碼？"
-  },
   "settings": {
     "message": "設定"
   },

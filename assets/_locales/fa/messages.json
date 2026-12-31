@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "ورود به سیستم…"
   },
-  "forgotPassword": {
-    "message": "رمز عبور را فراموش کرده اید؟"
-  },
   "settings": {
     "message": "تنظیمات"
   },

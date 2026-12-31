@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Kirjaudutaan…"
   },
-  "forgotPassword": {
-    "message": "Unohditko salasanan?"
-  },
   "settings": {
     "message": "Asetukset"
   },

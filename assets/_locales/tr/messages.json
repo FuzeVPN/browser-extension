@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Oturum açılıyor…"
   },
-  "forgotPassword": {
-    "message": "Şifrenizi mi unuttunuz?"
-  },
   "settings": {
     "message": "Ayarlar"
   },

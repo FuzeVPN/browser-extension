@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Se conectează..."
   },
-  "forgotPassword": {
-    "message": "Ai uitat parola?"
-  },
   "settings": {
     "message": "Setări"
   },

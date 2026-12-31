@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Кіру орындалуда…"
   },
-  "forgotPassword": {
-    "message": "Құпиясөзді ұмыттыңыз ба?"
-  },
   "settings": {
     "message": "Параметрлер"
   },

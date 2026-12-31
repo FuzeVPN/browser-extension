@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "מתבצעת כניסה…"
   },
-  "forgotPassword": {
-    "message": "שכחתם את הסיסמה?"
-  },
   "settings": {
     "message": "הגדרות"
   },

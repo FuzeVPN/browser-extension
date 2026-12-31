@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "உள்நுழைகிறது…"
   },
-  "forgotPassword": {
-    "message": "கடவுச்சொல்லை மறந்துவிட்டீர்களா?"
-  },
   "settings": {
     "message": "அமைப்புகள்"
   },

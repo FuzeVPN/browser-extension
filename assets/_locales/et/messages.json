@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Sisselogimine…"
   },
-  "forgotPassword": {
-    "message": "Unustasid parooli?"
-  },
   "settings": {
     "message": "Seaded"
   },

@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Σύνδεση…"
   },
-  "forgotPassword": {
-    "message": "Ξεχάσατε τον κωδικό πρόσβασης;"
-  },
   "settings": {
     "message": "Ρυθμίσεις"
   },

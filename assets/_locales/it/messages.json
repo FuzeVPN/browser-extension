@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Accesso in corso…"
   },
-  "forgotPassword": {
-    "message": "Password dimenticata?"
-  },
   "settings": {
     "message": "Impostazioni"
   },

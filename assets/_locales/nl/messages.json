@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Aanmelden…"
   },
-  "forgotPassword": {
-    "message": "Wachtwoord vergeten?"
-  },
   "settings": {
     "message": "Instellingen"
   },

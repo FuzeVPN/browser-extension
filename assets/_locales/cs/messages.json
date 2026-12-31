@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Přihlašování…"
   },
-  "forgotPassword": {
-    "message": "Zapomněli jste heslo?"
-  },
   "settings": {
     "message": "Nastavení"
   },

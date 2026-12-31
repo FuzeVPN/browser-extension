@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "సైన్ ఇన్ చేస్తోంది…"
   },
-  "forgotPassword": {
-    "message": "పాస్‌వర్డ్ మర్చిపోయారా?"
-  },
   "settings": {
     "message": "సెట్టింగ్‌లు"
   },

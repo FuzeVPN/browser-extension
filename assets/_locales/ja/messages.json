@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "サインイン中…"
   },
-  "forgotPassword": {
-    "message": "パスワードをお忘れですか?"
-  },
   "settings": {
     "message": "設定"
   },

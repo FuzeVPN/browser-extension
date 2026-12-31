@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "로그인 중…"
   },
-  "forgotPassword": {
-    "message": "비밀번호를 잊으셨나요?"
-  },
   "settings": {
     "message": "설정"
   },

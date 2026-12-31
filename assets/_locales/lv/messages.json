@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Notiek pierakstīšanās…"
   },
-  "forgotPassword": {
-    "message": "Aizmirsāt paroli?"
-  },
   "settings": {
     "message": "Iestatījumi"
   },

@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Masuk…"
   },
-  "forgotPassword": {
-    "message": "Lupa kata sandi?"
-  },
   "settings": {
     "message": "Pengaturan"
   },

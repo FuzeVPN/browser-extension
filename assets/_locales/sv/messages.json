@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Loggar in…"
   },
-  "forgotPassword": {
-    "message": "Glömt lösenordet?"
-  },
   "settings": {
     "message": "Inställningar"
   },

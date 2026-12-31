@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "تسجيل الدخول..."
   },
-  "forgotPassword": {
-    "message": "هل نسيت كلمة المرور؟"
-  },
   "settings": {
     "message": "الإعدادات"
   },

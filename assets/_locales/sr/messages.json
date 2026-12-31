@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Пријављивање…"
   },
-  "forgotPassword": {
-    "message": "Заборављена лозинка?"
-  },
   "settings": {
     "message": "Подешавања"
   },

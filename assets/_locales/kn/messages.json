@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "ಸೈನ್ ಇನ್ ಮಾಡಲಾಗುತ್ತಿದೆ…"
   },
-  "forgotPassword": {
-    "message": "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿದ್ದೀರಾ?"
-  },
   "settings": {
     "message": "ಸೆಟ್ಟಿಂಗ್‌ಗಳು"
   },

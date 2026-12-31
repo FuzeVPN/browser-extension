@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Logger på …"
   },
-  "forgotPassword": {
-    "message": "Glemt passord?"
-  },
   "settings": {
     "message": "Innstillinger"
   },

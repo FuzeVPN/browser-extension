@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Iniciando sesión…"
   },
-  "forgotPassword": {
-    "message": "¿Olvidaste tu contraseña?"
-  },
   "settings": {
     "message": "Ajustes"
   },

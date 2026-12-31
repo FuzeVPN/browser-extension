@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Bejelentkezés…"
   },
-  "forgotPassword": {
-    "message": "Elfelejtette a jelszavát?"
-  },
   "settings": {
     "message": "Beállítások"
   },

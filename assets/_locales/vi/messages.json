@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Đang đăng nhập…"
   },
-  "forgotPassword": {
-    "message": "Quên mật khẩu?"
-  },
   "settings": {
     "message": "Cài đặt"
   },

@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Մուտք է կատարվում…"
   },
-  "forgotPassword": {
-    "message": "Մոռացե՞լ եք գաղտնաբառը"
-  },
   "settings": {
     "message": "Կարգավորումներ"
   },

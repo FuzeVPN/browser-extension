@@ -47,9 +47,6 @@
   "signingIn": {
     "message": "Prisijungiama…"
   },
-  "forgotPassword": {
-    "message": "Pamiršote slaptažodį?"
-  },
   "settings": {
     "message": "Nustatymai"
   },
