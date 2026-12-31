@@ -34,6 +34,8 @@
 /*
  * The page may be painted before popup.ts names its theme. On a dark system that first
  * image already has the colors of the dark theme, instead of flashing the light one.
+ * It cannot know a theme chosen by hand: one opposite to the system may show the colors of the
+ * system until the script runs.
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {

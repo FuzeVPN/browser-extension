@@ -927,7 +927,8 @@ ni alarme, et aucune panne de stockage ne le concerne. Les traces que le worker 
 de connaître son compte (la commande qui l'a réveillé) appartiennent à ce compte et sont
 conservées ; un changement de compte ou un effacement les supprime. Une trace de plus de dix
 minutes n'est plus comptée ni exportée. Elle quitte la mémoire à la lecture ou à l'écriture
-suivante du journal, ou à l'arrêt du worker.
+suivante du journal, ou à l'arrêt du worker. Une page de diagnostic laissée ouverte garde le
+dernier compteur reçu jusqu'à la publication ou à la demande suivante.
 
 Les rapports terminés restent un jour pour leur accusé de réception sans occuper la file :
 le plus ancien cède sa place à un rapport à envoyer, et seuls vingt rapports encore à
