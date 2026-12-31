@@ -145,7 +145,6 @@ const elements = {
   statusOrb: element<HTMLElement>("statusOrb"),
   statusLabel: element<HTMLElement>("statusLabel"),
   statusDetail: element<HTMLElement>("statusDetail"),
-  locationCard: element<HTMLElement>("locationCard"),
   locationName: element<HTMLElement>("locationName"),
   publicIp: element<HTMLElement>("publicIp"),
   subscriptionStatus: element<HTMLElement>("subscriptionStatus"),
@@ -1678,7 +1677,6 @@ function renderCurrent(next: PopupSnapshot): void {
     keepFocus();
     return;
   }
-  setText(elements.accountEmail, next.profile?.email ?? "");
   renderConnection(next);
   renderSubscription(next);
   renderLocations(next);
@@ -2064,9 +2062,8 @@ function renderRecovery(next: PopupSnapshot): void {
   elements.recoveryPanel.classList.toggle("hidden", !showRecovery);
   elements.recoveryDisconnectButton.classList.toggle("hidden", accountOnly);
   elements.recoveryHelp.classList.toggle("hidden", accountOnly || (stopping && !stopHelp));
+  // The location card stays: an empty catalogue can still be refreshed from its selector.
   elements.statusCard.classList.toggle("hidden", showRecovery);
-  // Recovery must retain access to the selector so an empty catalogue can be refreshed.
-  elements.locationCard.classList.remove("hidden");
   elements.protectButton.classList.toggle("hidden", showRecovery);
   renderRetryLabel();
   setText(elements.recoveryStatus, message(recoveryStatusKey(next, proxyConflict)));
@@ -2874,13 +2871,7 @@ function renderDevices(next: AppSnapshot): void {
   if (listKey === renderedDevices) return;
   const entries = buildDeviceRows();
   renderedDevices = listKey;
-  replaceListChildren(
-    elements.deviceList,
-    entries,
-    elements.refreshDevicesButton.disabled
-      ? elements.closeDevicesButton
-      : elements.refreshDevicesButton,
-  );
+  replaceListChildren(elements.deviceList, entries, devicesFocusFallback());
 
   function buildDeviceRows(): HTMLElement[] {
     const rows: HTMLElement[] = [];
@@ -3022,6 +3013,13 @@ function deviceRowNames(next: AppSnapshot): ReadonlyMap<string, string> {
   );
 }
 
+/** What takes the focus of a device which left the list. */
+function devicesFocusFallback(): HTMLElement {
+  return elements.refreshDevicesButton.disabled
+    ? elements.closeDevicesButton
+    : elements.refreshDevicesButton;
+}
+
 function restoreDeviceFocus(deviceId: string, remove: HTMLButtonElement, epoch: number): void {
   // A real list change can detach the dialog's native focus target.
   // Leave any focus the user already moved elsewhere alone.
@@ -3037,10 +3035,7 @@ function restoreDeviceFocus(deviceId: string, remove: HTMLButtonElement, epoch: 
     const replacement = Array.from(
       elements.deviceList.querySelectorAll<HTMLButtonElement>("button[data-focus-key]"),
     ).find((button) => !button.disabled && button.dataset.focusKey === deviceId);
-    const fallback = elements.refreshDevicesButton.disabled
-      ? elements.closeDevicesButton
-      : elements.refreshDevicesButton;
-    (replacement ?? fallback).focus({ preventScroll: true });
+    (replacement ?? devicesFocusFallback()).focus({ preventScroll: true });
   }
 }
 
@@ -3089,12 +3084,7 @@ async function deleteDevice(
     renderDevices(latest);
     return;
   }
-  if (document.activeElement === remove) {
-    const fallback = elements.refreshDevicesButton.disabled
-      ? elements.closeDevicesButton
-      : elements.refreshDevicesButton;
-    fallback.focus({ preventScroll: true });
-  }
+  if (document.activeElement === remove) devicesFocusFallback().focus({ preventScroll: true });
   await sendDeviceDeletion(deviceId, deletionKey);
 
   function deletionTargetAfterConfirmation(): AppSnapshot | null {
