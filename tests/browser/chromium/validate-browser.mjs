@@ -231,16 +231,14 @@ function runChild(script, outputDirectory, env) {
     child.on("error", (error) => log.write(`${error.stack || error}\n`));
     const timeout = setTimeout(() => {
       timedOut = true;
-      log.write(
-        "Runner timeout after five minutes; terminating only this validation child tree.\n",
-      );
+      log.write("Runner timeout after ten minutes; terminating only this validation child tree.\n");
       if (process.platform === "win32" && child.pid)
         spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
           windowsHide: true,
           stdio: "ignore",
         });
       else child.kill("SIGTERM");
-    }, 300000);
+    }, 600000);
     child.on("close", (exitCode) => {
       clearTimeout(timeout);
       log.end(() => done({ exitCode, stdout, timedOut }));

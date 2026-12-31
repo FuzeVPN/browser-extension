@@ -162,7 +162,7 @@ macOS. Each job checks the installed versions before running the browser suites.
 The workflow uses no repository secrets. Other workflows run independently.
 GitHub retains the evidence for 14 days.
 
-A slow computer can cut a suite after its five minutes: compare the durations in
+A slow computer can cut a suite after its ten minutes: compare the durations in
 `summary.json` with a local run before looking for a defect. These runs replace neither
 the release qualification nor the real-account test. A green result on Linux or macOS
 proves nothing about sleep or the real service.
