@@ -424,7 +424,7 @@ describe("the failure shown in the location dialog", () => {
     expect(shownFailure()).toBe(REFUSAL);
   });
 
-  it("leaves with the next choice of a location, before its reply", async () => {
+  it("stays until the reply of the next choice, so that no line moves under a second click", async () => {
     const { subject, openDialog, answer, shownFailure } = setup();
     await openDialog();
     subject.selectLocation(BERLIN.id);
@@ -432,6 +432,8 @@ describe("the failure shown in the location dialog", () => {
     expect(shownFailure()).toBe(REFUSAL);
 
     subject.selectLocation(BERLIN.id);
+    expect(shownFailure()).toBe(REFUSAL);
+    await answer("change_location", { ok: true });
     expect(shownFailure()).toBeNull();
   });
 

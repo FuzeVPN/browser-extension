@@ -386,7 +386,8 @@ function sendLocationChoice(
     locationSelectionPending = !automatic;
     locationPreferenceFailure = null;
     locationFavoriteFailure = null;
-    if (snapshot) renderLocations(snapshot);
+    // For a location, the list must not move up under a second click once the message leaves.
+    if (automatic && snapshot) renderLocations(snapshot);
   };
   sending();
   void request(command, undefined, sending)
