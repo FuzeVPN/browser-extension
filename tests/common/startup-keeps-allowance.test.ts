@@ -403,9 +403,13 @@ describe("a worker whose checks do not answer", () => {
 });
 
 describe("a restoration which stops matching what was found in place", () => {
-  it("reports a guard which refuses to close then as one to repair", async () => {
+  it.each([
+    // The rule of the kill switch blocks as soon as the allowance is withdrawn.
+    [true, "blocked"],
+    [false, "error"],
+  ])("reports a guard which refuses to close then as one to repair: %s", async (kill, status) => {
     const guard = new BrowserGuard();
-    const first = await connectedThenStopped(guard);
+    const first = await connectedThenStopped(guard, kill);
 
     const h = nextWorker(first, guard);
     // Nothing is restored while the device is being recovered: the allowance is withdrawn.
@@ -415,9 +419,10 @@ describe("a restoration which stops matching what was found in place", () => {
     await settle();
 
     expect(h.controller.getSnapshot()).toMatchObject({
-      status: "error",
+      status,
       error: "traffic_guard_failed",
       protected: false,
+      trafficBlocked: kill,
     });
     expect(await h.controller.getActiveSession()).toBeNull();
     // The session and its credentials were kept for the repair, as a refusal at the

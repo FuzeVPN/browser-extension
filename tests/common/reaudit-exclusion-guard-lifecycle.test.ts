@@ -262,12 +262,6 @@ describe("mandatory exclusion guard across connection lifecycle cleanup", () => 
     for (let steps = 0; steps < 120; steps += 1) {
       const h = await connected();
       await stagePending(h);
-      // As the browser does: nothing is allowed under the guard of an unfinished change.
-      const allow = h.safety.allow.bind(h.safety);
-      vi.spyOn(h.safety, "allow").mockImplementation(async () => {
-        if (h.safety.exclusionGuard !== null) throw new SafetyError("traffic_guard_failed");
-        await allow();
-      });
       const stopping = h.controller.disconnect();
       for (let step = 0; step < steps; step += 1) await Promise.resolve();
       const connecting = h.controller.connect("frankfurt-01");

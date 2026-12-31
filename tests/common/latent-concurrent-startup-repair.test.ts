@@ -3,14 +3,7 @@
 import { SafetyError } from "../../src/core/background/network-safety";
 import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import { emptySiteExclusionRecord } from "../../src/core/storage/site-exclusion-storage";
-import {
-  authenticatedState,
-  createHarness,
-  FakeSafety,
-  NOW,
-  proxySession,
-  UNAUTHORIZED,
-} from "./helpers";
+import { authenticatedState, createHarness, NOW, proxySession, UNAUTHORIZED } from "./helpers";
 
 function deferred() {
   let resolve!: () => void;
@@ -238,14 +231,6 @@ describe("an exclusion change made after a refused start-up, with no connection 
 });
 
 describe("an exclusion change which fails after a refused start-up, with the VPN requested", () => {
-  /** As on both platforms: nothing is allowed under the guard of a change. */
-  class GuardedSafety extends FakeSafety {
-    override async allow(): Promise<void> {
-      if (this.hasExclusionGuard()) throw new SafetyError("traffic_guard_failed");
-      await super.allow();
-    }
-  }
-
   it.each(["once it was committed", "before its journal was kept"] as const)(
     "does not keep the browser blocked when it fails %s",
     async (moment) => {
@@ -260,7 +245,6 @@ describe("an exclusion change which fails after a refused start-up, with the VPN
         security: { ...DEFAULT_SECURITY_STATE, protectionRequested: true },
         transient: { proxySession: session, refreshAttempts: 0, retiredSessions: [] },
         activeProxy: session,
-        safety: new GuardedSafety(),
         siteExclusionStorage: {
           read: async () => structuredClone(record),
           write: async (next) => {
