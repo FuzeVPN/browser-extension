@@ -4,7 +4,6 @@ import { extensionApi } from "@platform/bridge";
 import { browserDeviceName, detectBrowserEnvironment } from "../../core/shared/browser-environment";
 import {
   LANGUAGE_NAMES,
-  resolveLanguage,
   isLanguagePreference,
   languageDirection,
   type Language,
@@ -40,11 +39,6 @@ import { displayedLocation, locationDisplayNames, missingLocationMessage } from 
 import { matchesLocationSearch, normalizeLocationSearch } from "./location-search";
 import { countryFlagPath } from "../../core/shared/country-flags";
 import { NETWORK_OBSERVATION_POLL_MS, networkRouteKey } from "../../core/shared/network";
-import {
-  MAX_SITE_EXCLUSIONS,
-  normalizeSiteExclusion,
-  type SiteExclusion,
-} from "../../core/shared/site-exclusions";
 import { PopupSnapshotOrder, popupSnapshot, type PopupSnapshot } from "./snapshot";
 import {
   awaitPopupReply,
@@ -55,12 +49,9 @@ import {
   PopupReplyTimeout,
   TIMEOUT_NOTICE,
 } from "./reply";
-import { exclusionRefusal, exclusionRetry, type ExclusionIntent } from "./exclusion-retry";
-import { appliesExclusions, errorKey, exclusionsUnread, recoveryAction } from "./recovery";
+import { appliesExclusions, exclusionsUnread, recoveryAction } from "./recovery";
 import {
   abandonedCommand,
-  abandonedMessage,
-  followsConnection,
   interruptedCommand,
   isAnnounced,
   isAnswered,
@@ -69,7 +60,6 @@ import {
   type AbandonedCommand,
   type CommandType,
 } from "./abandoned-command";
-import { focusNeighbour, focusScrollOffset } from "./list-focus";
 import { formatCount, offerFocus, replaceFocus, setContent, setDisabled, setText } from "./dom";
 import { keepPopupFitted } from "./fit";
 import { DiagnosticConnection, diagnosticErrorKey } from "../diagnostics-page/client";
@@ -82,18 +72,40 @@ import {
   writeThemePreference,
   type ThemePreference,
 } from "./theme";
-
-interface PopupResponse extends ExtensionResponse {
-  snapshot: PopupSnapshot;
-  stale?: boolean;
-  transportFailed?: boolean;
-  /** The reply was lost, but the published state shows the command took effect. */
-  effectConfirmed?: boolean;
-}
-
-// An in-flight request marker holds an opaque token: only the request that stored it may
-// release it, and renderSnapshot() releases every marker when the account or worker changes.
-type PendingRequest = false | object;
+import { elements } from "./elements";
+import {
+  snapshot,
+  communicationFailed,
+  abandoned,
+  accountEpoch,
+  locale,
+  countryNames,
+  dateFormat,
+  message,
+  errorMessage,
+  isBusy,
+  isolatedText,
+  abandonedNotice,
+  standingControl,
+  setSnapshot,
+  setCommunicationFailed,
+  startAccount,
+  setLanguage,
+  setAbandoned,
+  providePopupCommands,
+  type PopupResponse,
+  type PendingRequest,
+} from "./context";
+import { replaceListChildren } from "./list-rows";
+import {
+  bindExclusionEvents,
+  sendExclusionsUpdate,
+  renderSiteExclusions,
+  exclusionTrouble,
+  exclusionRequestPending,
+  exclusionRequestFailed,
+  resetExclusions,
+} from "./exclusions";
 
 /**
  * How long the popup waits for its first state before it shows that it is waiting.
@@ -116,141 +128,15 @@ const systemDarkTheme = matchMedia("(prefers-color-scheme: dark)");
 let themePreference = readThemePreference();
 document.documentElement.dataset.theme = resolveTheme(themePreference, systemDarkTheme.matches);
 
-const elements = {
-  languageSelect: element<HTMLSelectElement>("languageSelect"),
-  themeSystemOption: element<HTMLInputElement>("themeSystemOption"),
-  themeLightOption: element<HTMLInputElement>("themeLightOption"),
-  themeDarkOption: element<HTMLInputElement>("themeDarkOption"),
-  themeToggleButton: element<HTMLButtonElement>("themeToggleButton"),
-  languageError: element<HTMLElement>("languageError"),
-  loginView: element<HTMLElement>("loginView"),
-  mainView: element<HTMLElement>("mainView"),
-  loginForm: element<HTMLFormElement>("loginForm"),
-  loginButton: element<HTMLButtonElement>("loginButton"),
-  webLoginButtonLabel: element<HTMLElement>("webLoginButtonLabel"),
-  webLoginHelp: element<HTMLElement>("webLoginHelp"),
-  webLoginStatus: element<HTMLElement>("webLoginStatus"),
-  webLoginCancelButton: element<HTMLButtonElement>("webLoginCancelButton"),
-  settingsButton: element<HTMLButtonElement>("settingsButton"),
-  settingsPanel: element<HTMLDialogElement>("settingsPanel"),
-  closeSettingsButton: element<HTMLButtonElement>("closeSettingsButton"),
-  diagnosticsLink: element<HTMLAnchorElement>("diagnosticsLink"),
-  diagnosticsAuto: element<HTMLInputElement>("diagnosticsAuto"),
-  diagnosticsError: element<HTMLElement>("diagnosticsError"),
-  diagnosticsAccountRequired: element<HTMLElement>("diagnosticsAccountRequired"),
-  accountSettings: element<HTMLElement>("accountSettings"),
-  accountEmail: element<HTMLElement>("accountEmail"),
-  protectButton: element<HTMLButtonElement>("protectButton"),
-  changeLocationButton: element<HTMLButtonElement>("changeLocationButton"),
-  statusCard: element<HTMLElement>("statusCard"),
-  statusOrb: element<HTMLElement>("statusOrb"),
-  statusLabel: element<HTMLElement>("statusLabel"),
-  statusDetail: element<HTMLElement>("statusDetail"),
-  locationName: element<HTMLElement>("locationName"),
-  publicIp: element<HTMLElement>("publicIp"),
-  subscriptionStatus: element<HTMLElement>("subscriptionStatus"),
-  subscriptionExpiry: element<HTMLElement>("subscriptionExpiry"),
-  refreshSubscriptionButton: element<HTMLButtonElement>("refreshSubscriptionButton"),
-  errorBanner: element<HTMLElement>("errorBanner"),
-  errorMessage: element<HTMLElement>("errorMessage"),
-  retryUncertainConnectionButton: element<HTMLButtonElement>("retryUncertainConnectionButton"),
-  loginErrorBanner: element<HTMLElement>("loginErrorBanner"),
-  loginErrorMessage: element<HTMLElement>("loginErrorMessage"),
-  logoutResult: element<HTMLElement>("logoutResult"),
-  logoutApiStatus: element<HTMLElement>("logoutApiStatus"),
-  logoutProxyStatus: element<HTMLElement>("logoutProxyStatus"),
-  logoutUnconfirmedHelp: element<HTMLElement>("logoutUnconfirmedHelp"),
-  resendButton: element<HTMLButtonElement>("resendButton"),
-  verificationPanel: element<HTMLElement>("verificationPanel"),
-  verificationStatus: element<HTMLElement>("verificationStatus"),
-  verificationAnnouncement: element<HTMLElement>("verificationAnnouncement"),
-  errorManageDevicesButton: element<HTMLButtonElement>("errorManageDevicesButton"),
-  logoutButton: element<HTMLButtonElement>("logoutButton"),
-  locationDialog: element<HTMLDialogElement>("locationDialog"),
-  locationList: element<HTMLElement>("locationList"),
-  locationSearch: element<HTMLInputElement>("locationSearch"),
-  allLocationsFilter: element<HTMLButtonElement>("allLocationsFilter"),
-  favoriteLocationsFilter: element<HTMLButtonElement>("favoriteLocationsFilter"),
-  recentLocationsFilter: element<HTMLButtonElement>("recentLocationsFilter"),
-  automaticLocationButton: element<HTMLButtonElement>("automaticLocationButton"),
-  locationEmpty: element<HTMLElement>("locationEmpty"),
-  locationHierarchyHelp: element<HTMLElement>("locationHierarchyHelp"),
-  locationLoadStatus: element<HTMLElement>("locationLoadStatus"),
-  refreshLocationsButton: element<HTMLButtonElement>("refreshLocationsButton"),
-  locationPreferenceError: element<HTMLElement>("locationPreferenceError"),
-  closeLocationButton: element<HTMLButtonElement>("closeLocationButton"),
-  dashboardLink: element<HTMLAnchorElement>("dashboardLink"),
-  manageDevicesButton: element<HTMLButtonElement>("manageDevicesButton"),
-  devicesDialog: element<HTMLDialogElement>("devicesDialog"),
-  closeDevicesButton: element<HTMLButtonElement>("closeDevicesButton"),
-  refreshDevicesButton: element<HTMLButtonElement>("refreshDevicesButton"),
-  deviceCount: element<HTMLElement>("deviceCount"),
-  deviceList: element<HTMLElement>("deviceList"),
-  devicesError: element<HTMLElement>("devicesError"),
-  confirmationDialog: element<HTMLDialogElement>("confirmationDialog"),
-  confirmationTitle: element<HTMLElement>("confirmationTitle"),
-  confirmationMessage: element<HTMLElement>("confirmationMessage"),
-  confirmationCancelButton: element<HTMLButtonElement>("confirmationCancelButton"),
-  confirmationAcceptButton: element<HTMLButtonElement>("confirmationAcceptButton"),
-  recoveryPanel: element<HTMLElement>("recoveryPanel"),
-  recoveryStatus: element<HTMLElement>("recoveryStatus"),
-  recoveryHelp: element<HTMLElement>("recoveryHelp"),
-  recoveryWhy: element<HTMLDetailsElement>("recoveryWhy"),
-  retryButton: element<HTMLButtonElement>("retryButton"),
-  recoveryDisconnectButton: element<HTMLButtonElement>("recoveryDisconnectButton"),
-  adBlockingRow: element<HTMLElement>("adBlockingRow"),
-  adBlockingEnabled: element<HTMLInputElement>("adBlockingEnabled"),
-  adBlockingNote: element<HTMLElement>("adBlockingNote"),
-  adBlockingLevelRow: element<HTMLElement>("adBlockingLevelRow"),
-  adBlockingLevelButton: element<HTMLButtonElement>("adBlockingLevelButton"),
-  adBlockingLevelValue: element<HTMLElement>("adBlockingLevelValue"),
-  adBlockingLevelDialog: element<HTMLDialogElement>("adBlockingLevelDialog"),
-  closeAdBlockingLevelButton: element<HTMLButtonElement>("closeAdBlockingLevelButton"),
-  adBlockingLevelNote: element<HTMLElement>("adBlockingLevelNote"),
-  adBlockingLevelOptions: element<HTMLElement>("adBlockingLevelOptions"),
-  adBlockingLightOption: element<HTMLInputElement>("adBlockingLightOption"),
-  adBlockingMediumOption: element<HTMLInputElement>("adBlockingMediumOption"),
-  adBlockingHardOption: element<HTMLInputElement>("adBlockingHardOption"),
-  killSwitchEnabled: element<HTMLInputElement>("killSwitchEnabled"),
-  webRtcProtectionEnabled: element<HTMLInputElement>("webRtcProtectionEnabled"),
-  securityState: element<HTMLElement>("securityState"),
-  settingsError: element<HTMLElement>("settingsError"),
-  manageExclusionsButton: element<HTMLButtonElement>("manageExclusionsButton"),
-  exclusionsSummary: element<HTMLElement>("exclusionsSummary"),
-  exclusionsRecoveryNotice: element<HTMLElement>("exclusionsRecoveryNotice"),
-  exclusionsDialog: element<HTMLDialogElement>("exclusionsDialog"),
-  exclusionsDialogRecoveryNotice: element<HTMLElement>("exclusionsDialogRecoveryNotice"),
-  closeExclusionsButton: element<HTMLButtonElement>("closeExclusionsButton"),
-  exclusionsEnabled: element<HTMLInputElement>("exclusionsEnabled"),
-  exclusionsState: element<HTMLElement>("exclusionsState"),
-  exclusionsError: element<HTMLElement>("exclusionsError"),
-  exclusionsErrorMessage: element<HTMLElement>("exclusionsErrorMessage"),
-  retryExclusionsButton: element<HTMLButtonElement>("retryExclusionsButton"),
-  exclusionForm: element<HTMLFormElement>("exclusionForm"),
-  exclusionInput: element<HTMLInputElement>("exclusionInput"),
-  exclusionSubdomains: element<HTMLInputElement>("exclusionSubdomains"),
-  exclusionPreview: element<HTMLElement>("exclusionPreview"),
-  exclusionInputError: element<HTMLElement>("exclusionInputError"),
-  addExclusionButton: element<HTMLButtonElement>("addExclusionButton"),
-  exclusionsCount: element<HTMLElement>("exclusionsCount"),
-  exclusionsEmpty: element<HTMLElement>("exclusionsEmpty"),
-  exclusionsList: element<HTMLElement>("exclusionsList"),
-};
-
-let snapshot: PopupSnapshot | null = null;
 const snapshotOrder = new PopupSnapshotOrder();
-let communicationFailed = false;
 // Whether the background has ever said which account, if any, is signed in. Until then
 // neither the main view nor the invitation to sign in is the right one to show.
 let accountKnown = false;
 let initialAccountRefreshDue = false;
 let initialReadPending = false;
 let timedOutCommand: ExtensionRequest | null = null;
-// A command of the user which was given up: the banner says so until it is asked again.
-let abandoned: AbandonedCommand | null = null;
 let commandsSent = 0;
 let lastCommands: Readonly<Partial<Record<CommandType, number>>> = {};
-const firefoxPopup = location.protocol === "moz-extension:";
 let diagnosticsPending = false;
 let diagnosticsStateRequest: Promise<unknown> | null = null;
 const diagnostics = new DiagnosticConnection(renderDiagnostics);
@@ -272,7 +158,6 @@ let adBlockingPending: PendingRequest = false;
 let adBlockingWanted: AdBlockingChange | null = null;
 // The last read or change of the ad blocker failed, and none succeeded since.
 let adBlockingFailed = false;
-let accountEpoch = 0;
 let devicesAction = 0;
 interface DeviceFailure {
   transport: boolean;
@@ -309,21 +194,10 @@ const expandedLocationCountries = new Set<string>();
 const expandedLocationCities = new Set<string>();
 let locationSelectionRequest = 0;
 let locationDialogEpoch = 0;
-let returnToSettingsAfterExclusions = false;
 let returnToSettingsAfterLevel = false;
-let exclusionRequestPending = false;
-let exclusionRequestFailed = false;
-let exclusionConflict = false;
-/** What the worker answered to the change which failed last, when it gave a cause. */
-let exclusionCommandError: AppErrorCode | null = null;
-let failedExclusionIntent: ExclusionIntent | null = null;
-let submittedExclusionDraft: { value: string; includeSubdomains: boolean } | null = null;
 const favoriteChanges = new Set<string>();
-let locale: Language = resolveLanguage("auto", extensionApi.i18n.getUILanguage());
 const translator = new Translator();
 let currentBrowserName = "Browser";
-let translate: (key: string, substitutions?: string[]) => string = (key, substitutions) =>
-  extensionApi.i18n.getMessage(key, substitutions) || key;
 let renderSequence = 0;
 let confirmedSnapshotSequence = 0;
 let connectionRequestIntent = 0;
@@ -338,15 +212,13 @@ let languageCatalogFailed = false;
 let loadedLocale: Language | null = null;
 let renderedLocations = "";
 let renderedDevices = "";
-let renderedExclusions = "";
-let countryNames = new Intl.DisplayNames([locale], { type: "region" });
-let dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
 
 for (const [value, label] of Object.entries(LANGUAGE_NAMES)) {
   elements.languageSelect.add(new Option(label, value));
 }
 localizeDocument();
 configureLinks();
+providePopupCommands({ request, renderSnapshot });
 bindEvents();
 // The popup is at most 600px tall: the page tightens itself rather than scroll a few pixels.
 const shell = document.querySelector<HTMLElement>(".shell");
@@ -572,53 +444,6 @@ function bindRecoveryEvents(): void {
   elements.closeSettingsButton.addEventListener("click", (event) => {
     if (event.detail > 1) return;
     elements.settingsPanel.close();
-  });
-}
-
-function bindExclusionEvents(): void {
-  elements.manageExclusionsButton.addEventListener("click", () => {
-    if (!snapshot?.siteExclusionsAvailable) return;
-    elements.settingsPanel.close();
-    returnToSettingsAfterExclusions = true;
-    elements.exclusionsDialog.showModal();
-    // The list is built now that it is shown; this is the only way the dialog opens.
-    renderSiteExclusions(snapshot);
-    elements.exclusionInput.focus();
-  });
-  elements.closeExclusionsButton.addEventListener("click", () => elements.exclusionsDialog.close());
-  elements.exclusionsDialog.addEventListener("close", () => {
-    const returnToSettings = returnToSettingsAfterExclusions;
-    returnToSettingsAfterExclusions = false;
-    if (returnToSettings && !elements.settingsPanel.open) {
-      elements.settingsPanel.showModal();
-      elements.manageExclusionsButton.focus();
-    }
-  });
-  elements.exclusionInput.addEventListener("input", renderExclusionPreview);
-  elements.exclusionSubdomains.addEventListener("change", renderExclusionPreview);
-  elements.exclusionsEnabled.addEventListener("change", () => {
-    if (!snapshot) return;
-    void updateSiteExclusions(
-      elements.exclusionsEnabled.checked,
-      snapshot.siteExclusions.saved.entries,
-    );
-  });
-  elements.exclusionForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const entry = exclusionCandidate();
-    if (!snapshot || !entry || elements.addExclusionButton.disabled) return;
-    const saved = snapshot.siteExclusions.saved;
-    void updateSiteExclusions(
-      saved.entries.length === 0 || saved.enabled,
-      [...saved.entries, entry],
-      {
-        value: elements.exclusionInput.value,
-        includeSubdomains: elements.exclusionSubdomains.checked,
-      },
-    );
-  });
-  elements.retryExclusionsButton.addEventListener("click", () => {
-    void sendExclusionsUpdate({ type: "retry_site_exclusions" }, true);
   });
 }
 
@@ -907,316 +732,10 @@ async function updateSecurityPreferences(): Promise<void> {
   }
 }
 
-async function updateSiteExclusions(
-  enabled: boolean,
-  entries: SiteExclusion[],
-  draft: typeof submittedExclusionDraft = null,
-): Promise<boolean> {
-  if (
-    !snapshot?.siteExclusionsAvailable ||
-    exclusionRequestPending ||
-    snapshot.siteExclusions.pending
-  )
-    return false;
-  failedExclusionIntent = {
-    base: structuredClone(snapshot.siteExclusions.saved),
-    target: structuredClone({ enabled, entries }),
-  };
-  submittedExclusionDraft = draft;
-  return sendExclusionsUpdate({
-    type: "update_site_exclusions",
-    expectedRevision: snapshot.siteExclusions.saved.revision,
-    enabled,
-    entries,
-  });
-}
-
-async function sendExclusionsUpdate(
-  update: Extract<ExtensionRequest, { type: "update_site_exclusions" | "retry_site_exclusions" }>,
-  recheck = false,
-): Promise<boolean> {
-  if (!snapshot?.siteExclusionsAvailable || exclusionRequestPending) return false;
-  const epoch = accountEpoch;
-  const expectedUserId = snapshot.profile?.userId ?? null;
-  exclusionRequestPending = true;
-  exclusionRequestFailed = false;
-  exclusionConflict = false;
-  exclusionCommandError = null;
-  renderSiteExclusions(snapshot);
-  try {
-    if (recheck) {
-      const current = await request({ type: "get_snapshot" });
-      const retry = prepareRetry(current);
-      if (typeof retry === "boolean") return retry;
-      update = retry;
-    }
-    // The request is over when its reply is here. That reply is rendered as such: a
-    // list which it empties gives its focus to the field, which a request still shown
-    // as pending would leave disabled.
-    const response = await request({ ...update, expectedUserId }, () => {
-      if (epoch === accountEpoch) exclusionRequestPending = false;
-    });
-    if (epoch !== accountEpoch) return false;
-    const applied = exclusionsApplied(response);
-    exclusionRequestFailed = !applied;
-    exclusionCommandError = applied ? null : (response.commandError ?? null);
-    if (applied) completeExclusionIntent();
-    renderSnapshot(response.snapshot);
-    return applied;
-  } finally {
-    if (epoch === accountEpoch) {
-      exclusionRequestPending = false;
-      renderSiteExclusions(snapshot);
-    }
-  }
-
-  function prepareRetry(current: PopupResponse): typeof update | boolean {
-    if (epoch !== accountEpoch) return false;
-    if (!current.ok || current.transportFailed || !current.snapshot.siteExclusionsAvailable) {
-      exclusionRequestFailed = true;
-      return false;
-    }
-    const retry = exclusionRetry(failedExclusionIntent, current.snapshot.siteExclusions);
-    if (retry.type === "conflict") {
-      // The reported intent is abandoned, never resent: the next retry resumes the
-      // worker's own policy, as a popup opened afterwards does.
-      failedExclusionIntent = null;
-      submittedExclusionDraft = null;
-      exclusionConflict = true;
-      exclusionRequestFailed = true;
-      return false;
-    }
-    if (retry.type === "complete") {
-      completeExclusionIntent();
-      return true;
-    }
-    return retry;
-  }
-
-  function exclusionsApplied(response: PopupResponse): boolean {
-    const policy = response.snapshot.siteExclusions;
-    return (
-      (response.ok || response.effectConfirmed === true) &&
-      !response.superseded &&
-      response.snapshot.siteExclusionsAvailable &&
-      !policy.pending &&
-      !policy.error &&
-      policy.saved.revision === policy.applied.revision &&
-      (update.type !== "update_site_exclusions" ||
-        policy.saved.revision > update.expectedRevision) &&
-      (!failedExclusionIntent || exclusionRetry(failedExclusionIntent, policy).type === "complete")
-    );
-  }
-}
-
-/** A new account can have the same policy and revision as the previous account. */
 function resetAccountSettings(): void {
-  failedExclusionIntent = null;
-  submittedExclusionDraft = null;
-  exclusionRequestPending = false;
-  exclusionRequestFailed = false;
-  exclusionConflict = false;
-  exclusionCommandError = null;
-  elements.exclusionInput.value = "";
-  elements.exclusionSubdomains.checked = true;
-  setText(elements.exclusionPreview, "");
+  resetExclusions();
   // Settings may have opened before the first account was known.
   if (elements.settingsPanel.open || elements.adBlockingLevelDialog.open) void refreshAdBlocking();
-}
-
-function completeExclusionIntent(): void {
-  if (
-    submittedExclusionDraft?.value === elements.exclusionInput.value &&
-    elements.exclusionSubdomains.checked === submittedExclusionDraft.includeSubdomains
-  ) {
-    elements.exclusionInput.value = "";
-    elements.exclusionSubdomains.checked = true;
-    queueMicrotask(() => {
-      if (!elements.exclusionsDialog.open || elements.exclusionInput.disabled) return;
-      // Repeated entry is convenient until the user has moved to another control.
-      const active = document.activeElement;
-      if (active === null || active === document.body || active === elements.addExclusionButton)
-        elements.exclusionInput.focus();
-    });
-  }
-  failedExclusionIntent = null;
-  submittedExclusionDraft = null;
-  exclusionRequestFailed = false;
-  exclusionConflict = false;
-  exclusionCommandError = null;
-}
-
-function exclusionCandidate(): SiteExclusion | null {
-  try {
-    return normalizeSiteExclusion(
-      elements.exclusionInput.value,
-      elements.exclusionSubdomains.checked,
-    );
-  } catch {
-    return null;
-  }
-}
-
-function renderExclusionPreview(): void {
-  const input = elements.exclusionInput.value.trim();
-  const entry = input ? exclusionCandidate() : null;
-  const saved = snapshot?.siteExclusions.saved;
-  // The address alone: the list can hold a site which could no longer be added with its
-  // subdomains, and typing it again is a repetition, not a mistake.
-  let address: string | null = null;
-  try {
-    if (input) address = normalizeSiteExclusion(input, false).domain;
-  } catch {
-    // Not the address of a site: there is no entry either.
-  }
-  const duplicate = saved?.entries.some(({ domain }) => domain === address) ?? false;
-  const limit = (saved?.entries.length ?? 0) >= MAX_SITE_EXCLUSIONS;
-  const error = limit
-    ? "siteExclusionsLimit"
-    : duplicate
-      ? "siteExclusionDuplicate"
-      : input && !entry
-        ? "siteExclusionInvalid"
-        : "";
-  elements.exclusionPreview.classList.toggle("hidden", entry === null);
-  setContent(elements.exclusionPreview, JSON.stringify([locale, entry?.domain]), () => {
-    if (!entry) return [];
-    const marker = "\uFFFC";
-    const parts = message("siteExclusionPreview", [marker]).split(marker);
-    return parts.flatMap((part, index) =>
-      index > 0 ? [isolatedText(entry.domain, "ltr"), part] : [part],
-    );
-  });
-  elements.exclusionInputError.classList.toggle("hidden", !error);
-  setText(elements.exclusionInputError, error ? message(error) : "");
-  elements.exclusionInput.setAttribute("aria-invalid", String(Boolean(input && error)));
-  setDisabled(
-    elements.addExclusionButton,
-    !snapshot ||
-      !entry ||
-      Boolean(error) ||
-      exclusionRequestPending ||
-      snapshot.siteExclusions.pending,
-  );
-}
-
-function renderSiteExclusions(next: PopupSnapshot): void {
-  setDisabled(elements.manageExclusionsButton, !next.siteExclusionsAvailable);
-  const preferencesReset =
-    next.siteExclusionsAvailable && next.siteExclusions.recoveryNotice === "preferences_reset";
-  elements.exclusionsRecoveryNotice.classList.toggle("hidden", !preferencesReset);
-  elements.exclusionsDialogRecoveryNotice.classList.toggle("hidden", !preferencesReset);
-  if (!next.siteExclusionsAvailable) {
-    setText(elements.exclusionsSummary, message("siteExclusionsReloadRequired"));
-    elements.exclusionsDialog.close();
-    return;
-  }
-  const state = next.siteExclusions;
-  const saved = state.saved;
-  const busy = exclusionRequestPending || state.pending;
-  const unread = exclusionsUnread(state);
-  // As for the ad blocker, the choice on its way is shown until its reply.
-  const wanted = exclusionRequestPending ? failedExclusionIntent?.target : null;
-  elements.exclusionsEnabled.checked = (wanted ?? saved).enabled;
-  setDisabled(elements.exclusionsEnabled, busy || saved.entries.length === 0);
-  elements.exclusionsEnabled.setAttribute("aria-busy", String(busy));
-  const trouble = exclusionTrouble(state);
-  elements.exclusionsError.classList.toggle("hidden", !trouble);
-  setText(elements.exclusionsErrorMessage, trouble);
-  setDisabled(
-    elements.retryExclusionsButton,
-    exclusionRequestPending || (state.pending && !state.error),
-  );
-  renderExclusionSummary();
-  setDisabled(elements.exclusionInput, busy);
-  setDisabled(elements.exclusionSubdomains, busy);
-  renderExclusionPreview();
-  // As for the locations: a closed dialog keeps its rows until the next opening.
-  if (!elements.exclusionsDialog.open) return;
-  const listKey = JSON.stringify([locale, saved.entries, busy]);
-  if (listKey === renderedExclusions) return;
-  const rows = saved.entries.map((entry) => {
-    const row = document.createElement("article");
-    row.className = "exclusion-row";
-    const info = document.createElement("div");
-    const domain = document.createElement("p");
-    domain.className = "exclusion-domain";
-    domain.dir = "ltr";
-    domain.textContent = entry.domain;
-    const scope = document.createElement("p");
-    scope.className = "exclusion-scope";
-    scope.textContent = message(
-      entry.includeSubdomains ? "siteExclusionScopeSubdomains" : "siteExclusionScopeExact",
-    );
-    info.append(domain, scope);
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "exclusion-remove";
-    remove.dataset.focusKey = entry.domain;
-    remove.textContent = "×";
-    const label = message("siteExclusionRemove", [entry.domain]);
-    remove.setAttribute("aria-label", label);
-    remove.title = label;
-    // Unavailable, not disabled: a disabled button loses the keyboard focus, which the
-    // one pressed must keep until the list says what became of its site.
-    remove.setAttribute("aria-disabled", String(busy));
-    remove.addEventListener("click", () => {
-      if (!snapshot || exclusionRequestPending || snapshot.siteExclusions.pending) return;
-      const current = snapshot.siteExclusions.saved;
-      const entries = current.entries.filter(({ domain }) => domain !== entry.domain);
-      void updateSiteExclusions(entries.length > 0 && current.enabled, entries);
-    });
-    row.append(info, remove);
-    return row;
-  });
-  renderedExclusions = listKey;
-  // The focus of a site which left goes to its neighbour, and to the field when it
-  // was the last one.
-  replaceListChildren(
-    elements.exclusionsList,
-    rows,
-    elements.exclusionInput.disabled ? elements.closeExclusionsButton : elements.exclusionInput,
-    true,
-  );
-
-  function renderExclusionSummary(): void {
-    const stateKey = busy
-      ? state.error
-        ? "siteExclusionsInterrupted"
-        : "siteExclusionsPending"
-      : saved.enabled && saved.entries.length > 0
-        ? "siteExclusionsOn"
-        : "siteExclusionsOff";
-    // The list which could not be read is not an empty one, nor one which is turned off.
-    setText(elements.exclusionsState, unread ? "" : message(stateKey));
-    const count = formatCount(saved.entries.length, locale);
-    setText(
-      elements.exclusionsSummary,
-      unread
-        ? trouble
-        : message(busy ? stateKey : saved.enabled ? "siteExclusionsSummary" : "siteExclusionsOff", [
-            count,
-          ]),
-    );
-    setText(
-      elements.exclusionsCount,
-      unread
-        ? ""
-        : message("siteExclusionsCount", [count, formatCount(MAX_SITE_EXCLUSIONS, locale)]),
-    );
-    elements.exclusionsEmpty.classList.toggle("hidden", unread || saved.entries.length > 0);
-  }
-}
-
-/** Why the exclusions are not what was asked for, or nothing. */
-function exclusionTrouble(state: PopupSnapshot["siteExclusions"]): string {
-  if (exclusionConflict) return message("siteExclusionsConflict");
-  // A refusal which names what to change (a permission, another extension) says so here:
-  // "check your settings" alone leaves the user without the one thing to do.
-  const refusal = exclusionRefusal(exclusionCommandError);
-  if (refusal) return errorMessage(refusal, null);
-  if (exclusionsUnread(state)) return message("error_storage_unavailable");
-  return exclusionRequestFailed || state.error ? message("siteExclusionsSaveError") : "";
 }
 
 /** Reads the choice of the account for the ad blocker. */
@@ -1346,7 +865,7 @@ function renderAdBlocking(next: PopupSnapshot): void {
     }
     const levelText = communicationFailed
       ? message("extensionCommunicationError")
-      : abandonedNotice(next, ["set_ad_blocking_level"]) || text;
+      : abandonedNotice(next, ["set_ad_blocking_level"], Boolean(adBlockingPending)) || text;
     elements.adBlockingLevelNote.classList.toggle("hidden", !levelText);
     setText(elements.adBlockingLevelNote, levelText);
   }
@@ -1461,7 +980,7 @@ function renderSnapshot(next: PopupSnapshot, confirmed = false): boolean {
     releasePendingRequests();
   if (accountChanged) resetAccountView(next);
   if (snapshot?.effectiveLanguage !== next.effectiveLanguage) languageCatalogFailed = false;
-  snapshot = next;
+  setSnapshot(next);
   // Rendering a local fallback again (e.g. after changing language) cannot identify the account.
   if (confirmed) accountKnown = true;
   if (accountChanged) resetAccountSettings();
@@ -1506,7 +1025,7 @@ function releasePendingRequests(): void {
 }
 
 function resetAccountView(next: PopupSnapshot): void {
-  ++accountEpoch;
+  startAccount();
   timedOutCommand = null;
   elements.confirmationDialog.close("cancel");
   // Reopening the dialog loads the replacement account's own devices.
@@ -1530,7 +1049,7 @@ function confirmSnapshot(next: PopupSnapshot): void {
   if (next.status === "disconnecting") stopRequestPending = false;
   ++confirmedSnapshotSequence;
   snapshotOrder.cancelNetworkExpiry();
-  communicationFailed = false;
+  setCommunicationFailed(false);
   // The operation may finish after the bounded read. A publication of its
   // actual effect must retire the invitation to try it again.
   if (timedOutCommand && connectionRequestState(next, timedOutCommand) !== null)
@@ -1563,12 +1082,9 @@ function loadSnapshotLanguage(next: PopupSnapshot, sequence: number): void {
         if (sequence !== renderSequence) return;
         // A screen reader is told the wait again, once, in the language now shown.
         if (locale !== next.effectiveLanguage) verificationWait = "none";
-        locale = next.effectiveLanguage;
+        setLanguage(next.effectiveLanguage, selected);
         loadedLocale = locale;
-        translate = selected;
         languageCatalogFailed = false;
-        countryNames = new Intl.DisplayNames([locale], { type: "region" });
-        dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
         localizeDocument();
         renderCurrent(next);
       },
@@ -1597,10 +1113,10 @@ function endBoot(): void {
 
 function renderCommunicationFailure(): void {
   endBoot();
-  communicationFailed = true;
+  setCommunicationFailed(true);
   ++renderSequence;
   const current = snapshot ?? popupSnapshot({ ...EMPTY_SNAPSHOT, siteExclusions: undefined });
-  snapshot ??= current;
+  setSnapshot(current);
   // Preserve the authoritative state for subsequent commands. Only the display
   // loses its protection claim when the current state cannot be verified.
   renderError(current);
@@ -1791,17 +1307,6 @@ function renderSubscription(next: PopupSnapshot): void {
   elements.refreshSubscriptionButton.title = refreshLabel;
 }
 
-/** Where the keyboard goes on from in the view which is shown. */
-function standingControl(): HTMLElement {
-  if (!elements.recoveryPanel.classList.contains("hidden"))
-    return elements.retryButton.disabled ? elements.recoveryStatus : elements.retryButton;
-  // The main button may by then disconnect what the key just pressed has connected: the
-  // status takes the focus, and pressing the key again does nothing.
-  return elements.mainView.classList.contains("hidden")
-    ? elements.loginButton
-    : elements.statusLabel;
-}
-
 /** Follows the keyboard focus from a control which left with its state to what replaced it. */
 function keepFocus(): void {
   replaceFocus([elements.retryExclusionsButton], () =>
@@ -1918,7 +1423,7 @@ function refreshNetwork(): void {
     // the probe deadline. A newer publication always supersedes the failed request.
     snapshotOrder.expireNetworkAfterFailure(observation, requestedAt, () => {
       if (confirmation !== confirmedSnapshotSequence || !snapshot) return;
-      snapshot = {
+      const expired: PopupSnapshot = {
         ...snapshot,
         network: {
           ...observation,
@@ -1928,7 +1433,8 @@ function refreshNetwork(): void {
           checkedAt: null,
         },
       };
-      renderNetwork(snapshot);
+      setSnapshot(expired);
+      renderNetwork(expired);
     });
   });
 }
@@ -2215,7 +1721,7 @@ function renderError(next: AppSnapshot): void {
       : "";
   // What became of a command is another matter than the error of the state, which may
   // have been there before it and stay after it.
-  const notice = abandonedNotice(next);
+  const notice = abandonedNotice(next, undefined, Boolean(adBlockingPending));
   const commandText =
     notice ||
     (timedOutCommand && !communicationFailed && !error ? message("error_request_timeout") : "");
@@ -2253,26 +1759,6 @@ function renderError(next: AppSnapshot): void {
     setText(elements.settingsError, text);
     elements.settingsError.classList.toggle("hidden", !text);
   }
-}
-
-/**
- * What to say of the command which was given up, or nothing while a state under way may
- * still show what it asked for. `types` limits it to the commands of one dialog.
- */
-function abandonedNotice(next: AppSnapshot, types?: readonly CommandType[]): string {
-  if (abandoned && isSettled(abandoned, next)) abandoned = null;
-  if (
-    !abandoned ||
-    communicationFailed ||
-    (isBusy(next.status) && followsConnection(abandoned.type)) ||
-    (next.webLoginPending && abandoned.type === "web_login") ||
-    // The service is asked again what it holds before anything is said of this choice.
-    ((abandoned.type === "set_ad_blocking" || abandoned.type === "set_ad_blocking_level") &&
-      adBlockingPending) ||
-    (types && !types.includes(abandoned.type))
-  )
-    return "";
-  return message(abandonedMessage(abandoned, next));
 }
 
 function renderLogoutOutcome(next: AppSnapshot): void {
@@ -2813,13 +2299,6 @@ function locationFilters(): ["all" | "favorites" | "recent", HTMLButtonElement][
   ];
 }
 
-function isolatedText(value: string, direction: "auto" | "ltr" = "auto"): HTMLElement {
-  const node = document.createElement("bdi");
-  node.dir = direction;
-  node.textContent = value;
-  return node;
-}
-
 function renderDevices(next: AppSnapshot): void {
   const limit = next.deviceLimit;
   const quotaUnknown = limit === null || next.deviceListIncomplete;
@@ -2899,66 +2378,6 @@ function renderDevices(next: AppSnapshot): void {
         ),
       );
     return rows;
-  }
-}
-
-/**
- * Replaces the rows of a list and keeps the keyboard focus which one of its buttons had.
- * When that button is gone, `neighbours` gives the focus to the nearest row which
- * remains; otherwise, and when none remains, `fallbackFocus` takes it.
- */
-function replaceListChildren(
-  list: HTMLElement,
-  children: HTMLElement[],
-  fallbackFocus: HTMLElement,
-  neighbours = false,
-): void {
-  const active = document.activeElement;
-  const focusKey =
-    active instanceof HTMLButtonElement && list.contains(active) ? active.dataset.focusKey : null;
-  const focusKeys = (): string[] =>
-    Array.from(list.querySelectorAll<HTMLButtonElement>("button[data-focus-key]")).map(
-      (button) => button.dataset.focusKey ?? "",
-    );
-  const previousKeys = neighbours && focusKey ? focusKeys() : [];
-  const cityKey =
-    active instanceof HTMLElement
-      ? active.closest<HTMLElement>(".location-city-group")?.dataset.cityKey
-      : null;
-  const countryCode =
-    active instanceof HTMLElement
-      ? active.closest<HTMLElement>(".location-country-group")?.dataset.countryCode
-      : null;
-  const previousBounds =
-    focusKey && list === elements.locationList ? active?.getBoundingClientRect() : undefined;
-  list.replaceChildren(...children);
-  if (focusKey !== null && focusKey !== undefined) restoreListFocus(focusKey);
-
-  function restoreListFocus(previousKey: string): void {
-    const visibleButtons = Array.from(list.querySelectorAll<HTMLButtonElement>("button")).filter(
-      (button) => !button.disabled && button.getClientRects().length > 0,
-    );
-    const replacement = [
-      previousKey,
-      cityKey ? `city:${cityKey}` : null,
-      countryCode ? `country:${countryCode}` : null,
-      neighbours ? focusNeighbour(previousKeys, previousKey, focusKeys()) : null,
-    ]
-      .map((key) => visibleButtons.find((button) => button.dataset.focusKey === key))
-      .find(Boolean);
-    const target = replacement ?? fallbackFocus;
-    target.focus({ preventScroll: true });
-    if (previousBounds && document.activeElement === target) {
-      // The dialog scrolls, not its grid. Allow room for the sticky heading and focus ring.
-      const dialog = elements.locationDialog;
-      const bounds = dialog.getBoundingClientRect();
-      const header = dialog.querySelector(".dialog-head")?.getBoundingClientRect();
-      const offset = focusScrollOffset(previousBounds, target.getBoundingClientRect(), {
-        top: (header?.bottom ?? bounds.top) + 6,
-        bottom: bounds.bottom - 6,
-      });
-      if (offset) dialog.scrollTop += offset;
-    }
   }
 }
 
@@ -3081,10 +2500,8 @@ async function deleteDevice(
     deviceIsHeld(deviceId, latest) ||
     currentDisplayNames.get(deviceId) !== confirmationDisplayName
   ) {
-    abandoned = abandonedCommand(
-      { type: "delete_device", deviceId },
-      latest.profile?.userId ?? null,
-      false,
+    setAbandoned(
+      abandonedCommand({ type: "delete_device", deviceId }, latest.profile?.userId ?? null, false),
     );
     renderDevices(latest);
     return;
@@ -3197,10 +2614,6 @@ function statusClass(status: MachineState, protectedState: boolean): string {
   return status === "error" ? "error" : "disconnected";
 }
 
-function isBusy(status: MachineState): boolean {
-  return status === "connecting" || status === "refreshing" || status === "disconnecting";
-}
-
 function subscriptionExpiry(state: AppSnapshot): string {
   if (state.subscription === null) return "";
   const expiresAt = state.subscription.expiresAt;
@@ -3216,14 +2629,6 @@ function locationLabel(location: Location, next: AppSnapshot, serverOnly = false
   if (serverOnly) return name;
   const country = countryLabel(location.countryCode, countryNames);
   return `${country} · ${name}`;
-}
-
-function errorMessage(code: AppErrorCode, retryAfter: number | null): string {
-  if (code === "verification_email_cooldown" && retryAfter)
-    return message("errorVerificationCooldown", [String(retryAfter)]);
-  const key = errorKey(code, snapshot, firefoxPopup);
-  const translated = message(key);
-  return translated && translated !== key ? translated : message("error_unknown_error");
 }
 
 function connectionRequestState(
@@ -3313,7 +2718,7 @@ function beginPopupRequest(messageValue: ExtensionRequest) {
   // Kept only for the account which asked, and never over a second change of account.
   const announce = (command: AbandonedCommand) => {
     if (!snapshot || accountEpoch > epoch + 1 || isSettled(command, snapshot)) return;
-    abandoned = command;
+    setAbandoned(command);
     renderCurrent(snapshot);
   };
   const giveUp = () => {
@@ -3413,7 +2818,7 @@ async function request(
       renderError(snapshot);
     }
     if (snapshot && abandoned && isAnnounced(messageValue.type)) {
-      abandoned = null;
+      setAbandoned(null);
       renderCurrent(snapshot);
     }
   }
@@ -3598,14 +3003,4 @@ function renderDiagnostics(): void {
   const error = diagnostics.error ?? (unknown ? "storage_unavailable" : null);
   elements.diagnosticsError.classList.toggle("hidden", error === null);
   setText(elements.diagnosticsError, error ? message(diagnosticErrorKey(error)) : "");
-}
-
-function message(key: string, substitutions?: string[]): string {
-  return translate(key, substitutions);
-}
-
-function element<T extends HTMLElement>(id: string): T {
-  const value = document.getElementById(id);
-  if (!value) throw new Error("Missing popup element");
-  return value as T;
 }
