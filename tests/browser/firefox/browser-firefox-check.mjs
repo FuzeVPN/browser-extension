@@ -3098,10 +3098,15 @@ try {
     });
     connected = await send({ type: "connect", locationId: "local-audit" });
     assert.equal(connected.ok, true, JSON.stringify(connected));
-    await extension(
-      "fetch(arguments[0]).catch(()=>undefined); arguments[arguments.length-1](true);",
-      `${protectedUrl}/delayed-auth`,
-    );
+    // The policy of the extension pages refuses this destination: an ordinary page asks for
+    // it, and stays open until its challenge is answered.
+    const popupHandle = await driver.getWindowHandle();
+    await driver.switchTo().newWindow("tab");
+    const pageHandle = await driver.getWindowHandle();
+    await driver.get(`${protectedUrl}/delayed-auth-page`);
+    assert.equal(await driver.getTitle(), "Proxied fixture");
+    await driver.executeScript("fetch('/delayed-auth').catch(()=>undefined);");
+    await driver.switchTo().window(popupHandle);
     await waitFor(() => Boolean(pendingChallenge), Boolean, "Delayed proxy challenge request");
     assert.equal((await send({ type: "disconnect" })).ok, true);
     const afterDisconnect = received.proxy.length;
@@ -3117,6 +3122,9 @@ try {
         .some((entry) => entry.path === "/delayed-auth" && entry.authenticated),
     );
     record("Late challenge after disconnect receives no credentials");
+    await driver.switchTo().window(pageHandle);
+    await driver.close();
+    await driver.switchTo().window(popupHandle);
     assert.equal((await send({ type: "connect", locationId: "local-audit" })).ok, true);
     assert.equal(await permissions(false), true);
     await openPopup();

@@ -12,8 +12,8 @@ import {
 import { boundedRead } from "../shared/read-deadline";
 import type { AppSnapshot } from "../shared/state";
 
-const IP_ENDPOINT = "https://api.ipify.org?format=json";
-const FALLBACK_IP_ENDPOINT = "https://ipv4.icanhazip.com/";
+export const IP_ENDPOINT = "https://api.ipify.org?format=json";
+export const FALLBACK_IP_ENDPOINT = "https://ipv4.icanhazip.com/";
 /**
  * The longest a provider is left alone after it asked to be. A provider which asks for
  * a day, or names a date which a wrong clock makes distant, would otherwise leave the

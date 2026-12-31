@@ -208,6 +208,11 @@ l'interface. Chromium conserve son proxy fixe, ses règles DNR et la restriction
 aux contextes de confiance. Les deux plateformes conservent les transactions d'exclusion,
 le coupe-circuit, WebRTC, le renouvellement et la restauration.
 
+La politique de sécurité de `manifests/common.json` s'applique aux pages de l'extension et
+au worker. Ils ne peuvent contacter que l'API et les deux services qui donnent l'adresse IP.
+Toute nouvelle destination s'ajoute à `connect-src` : sans cela, le navigateur la refuse et
+l'échec ressemble à une panne de réseau.
+
 On Chromium too, connecting and changing the exclusions require access to every site
 (`<all_urls>`): without it, the browser no longer asks the extension for the proxy
 credentials. The blocking route itself only requires control of the proxy, so it stays in
