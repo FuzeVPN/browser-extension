@@ -3,6 +3,7 @@
 import { DEFAULT_SECURITY_STATE } from "../../src/core/shared/security";
 import {
   ExtensionSecurityStorage,
+  securityFromLegacy,
   SECURITY_STORAGE_KEY,
   STOP_ORDER_KEY,
 } from "../../src/core/storage/security-storage";
@@ -35,24 +36,18 @@ describe("independent security preferences", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("enables both preferences by default and migrates existing reconnect intent once", async () => {
-    const storage = new ExtensionSecurityStorage();
-    await expect(storage.read(true, "paris")).resolves.toEqual({
-      ...DEFAULT_SECURITY_STATE,
-      protectionRequested: true,
-      selectedLocationId: "paris",
-    });
-    await expect(storage.read(false, "frankfurt")).resolves.toEqual({
+  it("enables both preferences by default and migrates existing reconnect intent", () => {
+    expect(securityFromLegacy(true, "paris")).toEqual({
       ...DEFAULT_SECURITY_STATE,
       protectionRequested: true,
       selectedLocationId: "paris",
     });
   });
 
-  it("keeps new installations unarmed", async () => {
-    await expect(new ExtensionSecurityStorage().read(false, null)).resolves.toEqual(
-      DEFAULT_SECURITY_STATE,
-    );
+  it("keeps new installations unarmed, and writes nothing to read them", async () => {
+    await expect(new ExtensionSecurityStorage().read()).resolves.toBeNull();
+    expect(local).toEqual({});
+    expect(securityFromLegacy(false, null)).toEqual(DEFAULT_SECURITY_STATE);
   });
 
   it.each([200, 201, 256, 257])(
@@ -69,7 +64,7 @@ describe("independent security preferences", () => {
       await expect(new ExtensionStorageService().readPersisted()).resolves.toMatchObject({
         selectedLocationId: expected,
       });
-      await expect(new ExtensionSecurityStorage().read(false, null)).resolves.toMatchObject({
+      await expect(new ExtensionSecurityStorage().read()).resolves.toMatchObject({
         selectedLocationId: expected,
         capacityBlockedLocationId: expected,
       });
@@ -106,7 +101,7 @@ describe("independent security preferences", () => {
     await storage.write(state);
     local.fuzevpnState = { auth: { accessToken: "must-not-be-in-security-state" } };
     await new ExtensionStorageService().clearPersisted();
-    await expect(storage.read(false, null)).resolves.toEqual(state);
+    await expect(storage.read()).resolves.toEqual(state);
     expect(local.fuzevpnState).toBeUndefined();
     expect(JSON.stringify(local[SECURITY_STORAGE_KEY])).not.toContain("accessToken");
   });
@@ -125,7 +120,7 @@ describe("independent security preferences", () => {
       selectedLocationId: 42,
       accessToken: "secret",
     };
-    await expect(new ExtensionSecurityStorage().read(false, null)).resolves.toEqual({
+    await expect(new ExtensionSecurityStorage().read()).resolves.toEqual({
       ...DEFAULT_SECURITY_STATE,
       protectionRequested: true,
     });
@@ -138,7 +133,7 @@ describe("independent security preferences", () => {
     ["2", {}],
   ])("keeps the change which a stop withdrew by its revision: %j", async (revision, kept) => {
     local[SECURITY_STORAGE_KEY] = { ...DEFAULT_SECURITY_STATE, withdrawnExclusions: revision };
-    await expect(new ExtensionSecurityStorage().read(false, null)).resolves.toEqual({
+    await expect(new ExtensionSecurityStorage().read()).resolves.toEqual({
       ...DEFAULT_SECURITY_STATE,
       ...kept,
     });
@@ -148,8 +143,8 @@ describe("independent security preferences", () => {
     "does not restore malformed capacity blocks: %j",
     async (capacityBlockedLocationId) => {
       local[SECURITY_STORAGE_KEY] = { ...DEFAULT_SECURITY_STATE, capacityBlockedLocationId };
-      const actual = await new ExtensionSecurityStorage().read(false, null);
-      expect(actual.capacityBlockedLocationId).toBeNull();
+      const actual = await new ExtensionSecurityStorage().read();
+      expect(actual).toMatchObject({ capacityBlockedLocationId: null });
     },
   );
 
@@ -157,17 +152,17 @@ describe("independent security preferences", () => {
     "rejects unknown persisted intent instead of disarming protection: %j",
     async (value) => {
       local[SECURITY_STORAGE_KEY] = value;
-      await expect(new ExtensionSecurityStorage().read(true, "paris")).rejects.toThrow(
+      await expect(new ExtensionSecurityStorage().read()).rejects.toThrow(
         "security_storage_failed",
       );
     },
   );
 
-  it("does not report a migrated intent until storage confirms it", async () => {
+  it("reports a write which storage refuses", async () => {
     rejectWrite = true;
-    await expect(new ExtensionSecurityStorage().read(true, "paris")).rejects.toThrow(
-      "storage unavailable",
-    );
+    await expect(
+      new ExtensionSecurityStorage().write(securityFromLegacy(true, "paris")),
+    ).rejects.toThrow("storage unavailable");
   });
 
   it("rejects an acknowledged write that Firefox does not retain", async () => {

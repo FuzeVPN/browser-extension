@@ -22,17 +22,8 @@ export const STOP_ORDER_KEY = "fuzevpnStopOrder";
 export type StopOrder = "disconnect" | "logout";
 
 export interface SecurityStorage {
-  read(
-    legacyAutoConnect: boolean,
-    selectedLocationId: string | null,
-    migrate?: true,
-  ): Promise<SecurityState>;
-  /** With migration disabled an absent record is null and no write is started. */
-  read(
-    legacyAutoConnect: boolean,
-    selectedLocationId: string | null,
-    migrate: boolean,
-  ): Promise<SecurityState | null>;
+  /** Null when nothing was recorded yet. A record which cannot be read throws instead. */
+  read(): Promise<SecurityState | null>;
   write(state: SecurityState, commit?: LocalCommit): Promise<void>;
   /**
    * A temporary guard for unreadable stores or a disconnected exclusion transaction.
@@ -58,29 +49,10 @@ export function securityFromLegacy(
 
 /** Separate from account storage so logout cannot accidentally disarm the traffic guard. */
 export class ExtensionSecurityStorage implements SecurityStorage {
-  read(
-    legacyAutoConnect: boolean,
-    selectedLocationId: string | null,
-    migrate?: true,
-  ): Promise<SecurityState>;
-  read(
-    legacyAutoConnect: boolean,
-    selectedLocationId: string | null,
-    migrate: boolean,
-  ): Promise<SecurityState | null>;
-  async read(
-    legacyAutoConnect: boolean,
-    selectedLocationId: string | null,
-    migrate = true,
-  ): Promise<SecurityState | null> {
+  async read(): Promise<SecurityState | null> {
     const result = await extensionApi.storage.local.get(SECURITY_STORAGE_KEY);
-    if (result[SECURITY_STORAGE_KEY] === undefined) {
-      if (!migrate) return null;
-      const migrated = securityFromLegacy(legacyAutoConnect, selectedLocationId);
-      await this.write(migrated);
-      return migrated;
-    }
     const existing: unknown = result[SECURITY_STORAGE_KEY];
+    if (existing === undefined) return null;
     if (!isRecord(existing) || typeof existing.protectionRequested !== "boolean") {
       // Unknown intent must not be interpreted as a voluntary disconnect.
       throw new Error("security_storage_failed");

@@ -155,10 +155,7 @@ export async function readStartupStorage(this: Context, startup: StartupAttempt)
   );
   const { autoConnect, selectedLocationId } = this.persisted;
   const [stored] = await boundedRead(
-    Promise.all([
-      this.dependencies.securityStorage.read(autoConnect, selectedLocationId, false),
-      this.readStopOrder(),
-    ]),
+    Promise.all([this.dependencies.securityStorage.read(), this.readStopOrder()]),
   );
   // Migration is a write. Start it only after the read succeeded, and await it
   // to completion before another command can change the stored intent.

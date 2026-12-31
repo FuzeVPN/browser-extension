@@ -118,14 +118,10 @@ export async function readStandingAllowance(this: Context, wait: WaitForRead): P
       this.apiSessionExpiry(persisted.auth) <= this.dependencies.now()
     )
       return false;
-    // A stored session implies a stored security state: this read migrates nothing.
+    // A stored session implies a stored security state.
     const [security, ownsPreferences, stopOrder] = await wait(
       Promise.all([
-        this.dependencies.securityStorage.read(
-          persisted.autoConnect,
-          persisted.selectedLocationId,
-          false,
-        ),
+        this.dependencies.securityStorage.read(),
         this.dependencies.preferences?.matches(persisted.profile.userId) ?? true,
         this.dependencies.securityStorage.readStopOrder(),
         // Restoration joins any policy read already in flight if this stage expires.

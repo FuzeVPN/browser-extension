@@ -435,7 +435,7 @@ describe("the stored time at which the cleanup marker ends", () => {
       proxyCleanupUncertainUntil: EXPIRED,
     };
     await storage.write(state);
-    await expect(storage.read(false, null)).resolves.toEqual(state);
+    await expect(storage.read()).resolves.toEqual(state);
   });
 
   it.each([
@@ -445,8 +445,8 @@ describe("the stored time at which the cleanup marker ends", () => {
     ["is no integer", { proxyCleanupUncertain: true, proxyCleanupUncertainUntil: 1.5 }],
   ])("is dropped when it %s", async (_label, stored) => {
     local[SECURITY_STORAGE_KEY] = { ...DEFAULT_SECURITY_STATE, ...stored };
-    const read = await new ExtensionSecurityStorage().read(false, null);
+    const read = await new ExtensionSecurityStorage().read();
     expect(read).not.toHaveProperty("proxyCleanupUncertainUntil");
-    expect(read.proxyCleanupUncertain).toBe(stored.proxyCleanupUncertain);
+    expect(read?.proxyCleanupUncertain).toBe(stored.proxyCleanupUncertain);
   });
 });

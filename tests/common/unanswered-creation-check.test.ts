@@ -169,7 +169,7 @@ async function stored(h: Harness) {
   });
   const storage = new ExtensionSecurityStorage();
   await storage.write(h.securityStorage.state!);
-  return storage.read(false, null);
+  return (await storage.read())!;
 }
 
 async function unanswered(fate: "answer lost" | "never received", rows?: ListedProxySession[]) {

@@ -381,7 +381,7 @@ describe("the count of these retries in storage", () => {
   it("is read back when it is one", async () => {
     const read = async (limitedRetries: unknown) => {
       local[SECURITY_STORAGE_KEY] = { ...requested, limitedRetries };
-      return (await new ExtensionSecurityStorage().read(false, null)).limitedRetries;
+      return (await new ExtensionSecurityStorage().read())!.limitedRetries;
     };
     expect(await read(3)).toBe(3);
     expect(await read(5_000)).toBe(MAX_LIMITED_RETRIES);

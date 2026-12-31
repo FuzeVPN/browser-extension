@@ -310,15 +310,15 @@ describe("what is stored of the retries", () => {
       backoffLevel: 3,
     };
     await storage.write(state);
-    await expect(storage.read(false, null)).resolves.toEqual(state);
+    await expect(storage.read()).resolves.toEqual(state);
 
     const up: SecurityState = { ...base, connectedSince: NOW, backoffLevel: 1 };
     await storage.write(up);
-    await expect(storage.read(false, null)).resolves.toEqual(up);
+    await expect(storage.read()).resolves.toEqual(up);
 
     const held: SecurityState = { ...base, retrySuspended: true, heldSince: NOW };
     await storage.write(held);
-    await expect(storage.read(false, null)).resolves.toEqual(held);
+    await expect(storage.read()).resolves.toEqual(held);
   });
 
   it.each([
@@ -339,13 +339,13 @@ describe("what is stored of the retries", () => {
   ])("drops %s", async (_name, stored, field) => {
     local[SECURITY_STORAGE_KEY] = { ...base, ...stored };
 
-    expect(await new ExtensionSecurityStorage().read(false, null)).not.toHaveProperty(field);
+    expect(await new ExtensionSecurityStorage().read()).not.toHaveProperty(field);
   });
 
   it("bounds a level which was stored out of range", async () => {
     local[SECURITY_STORAGE_KEY] = { ...base, backoffLevel: 5_000_000 };
 
-    expect((await new ExtensionSecurityStorage().read(false, null)).backoffLevel).toBe(1_000);
+    expect((await new ExtensionSecurityStorage().read())?.backoffLevel).toBe(1_000);
   });
 });
 

@@ -269,9 +269,9 @@ describe("a retry which waits while the system clock is set back", () => {
     try {
       const read = (security: object) => {
         stored = { fuzevpnSecurityState: { protectionRequested: true, ...security } };
-        return new ExtensionSecurityStorage().read(false, null);
+        return new ExtensionSecurityStorage().read();
       };
-      const delay = async (security: object) => (await read(security)).nextRetryAfterMs;
+      const delay = async (security: object) => (await read(security))!.nextRetryAfterMs;
       expect(await delay({ nextRetryAt: NOW, nextRetryAfterMs: 30_000 })).toBe(30_000);
       expect(await delay({ nextRetryAt: null, nextRetryAfterMs: 30_000 })).toBeUndefined();
       for (const invalid of [0, -1, 1.5, "30000", null])

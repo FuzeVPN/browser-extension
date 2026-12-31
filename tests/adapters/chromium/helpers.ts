@@ -26,11 +26,7 @@ import { ProxyControlError } from "../../../src/platform/chromium/proxy-controll
 import type { AlarmService } from "../../../src/core/background/session-refresh";
 import { AppController } from "../../../src/core/background/state-machine";
 import type { AppSnapshot } from "../../../src/core/shared/state";
-import {
-  DEFAULT_SECURITY_STATE,
-  type SecurityState,
-  type SecurityStatus,
-} from "../../../src/core/shared/security";
+import { type SecurityState, type SecurityStatus } from "../../../src/core/shared/security";
 import type { SecurityStorage, StopOrder } from "../../../src/core/storage/security-storage";
 import {
   SafetyError,
@@ -616,15 +612,7 @@ export class FakeSecurityStorage implements SecurityStorage {
   async writeStopOrder(order: StopOrder | null): Promise<void> {
     this.stopOrder = order;
   }
-  async read(
-    legacyAutoConnect: boolean,
-    selectedLocationId: string | null,
-  ): Promise<SecurityState> {
-    this.state ??= {
-      ...DEFAULT_SECURITY_STATE,
-      protectionRequested: legacyAutoConnect,
-      selectedLocationId,
-    };
+  async read(): Promise<SecurityState | null> {
     return structuredClone(this.state);
   }
   async write(state: SecurityState): Promise<void> {
