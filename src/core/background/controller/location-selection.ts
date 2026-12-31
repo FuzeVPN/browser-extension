@@ -37,7 +37,6 @@ type Context = Scope<
   | "startupGuardRefused"
   | "startupSecondaryStorageLoaded"
   | "stopOrder"
-  | "traceConnection"
   | "withStateMutation"
   | "withdrawStop",
   "preferences" | "storage"
@@ -160,17 +159,14 @@ export async function selectLocation(
   if (!this.startupSecondaryStorageLoaded)
     return failedCommand(new LocalError("storage_unavailable"));
   if (!this.snapshot.locations.some((location) => location.id === locationId)) {
-    this.traceConnection(
-      {
-        event: "failure",
-        source: "local",
-        reason: "select_missing",
-        error: "invalid_location",
-        count: this.snapshot.locations.length,
-        requestedPresent: false,
-      },
-      trace,
-    );
+    trace({
+      event: "failure",
+      source: "local",
+      reason: "select_missing",
+      error: "invalid_location",
+      count: this.snapshot.locations.length,
+      requestedPresent: false,
+    });
     this.publish({ status: "error", error: "invalid_location" });
     return { ok: false, commandError: "invalid_location" };
   }

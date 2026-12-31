@@ -81,12 +81,12 @@ export async function findBrowserDevice(
   this: Context,
   userId: string,
   token: string,
-  signal?: AbortSignal,
+  signal: AbortSignal,
   devices?: DeviceList,
 ): Promise<string | null> {
   if (this.persisted.pendingDeviceCleanup) {
     await this.withStateMutation(async () => {
-      if (signal) assertNotAborted(signal);
+      assertNotAborted(signal);
       if (this.persisted.profile?.userId !== userId)
         throw new DOMException("Device cleanup superseded", "AbortError");
       const removed = this.persisted.pendingDeviceCleanup;
@@ -96,13 +96,13 @@ export async function findBrowserDevice(
   }
   await this.deviceDatabaseOpened();
   const existing = await this.dependencies.identity.getDeviceId(userId);
-  if (signal) assertNotAborted(signal);
+  assertNotAborted(signal);
   if (existing) return existing;
   const legacy = await this.dependencies.identity.getLegacyDeviceId();
-  if (signal) assertNotAborted(signal);
+  assertNotAborted(signal);
   if (!legacy) return null;
   const listing = devices ?? (await this.dependencies.api.getDevices(token, signal));
-  if (signal) assertNotAborted(signal);
+  assertNotAborted(signal);
   // A row left out because it cannot be displayed still names a device of this account.
   if (
     !listing.devices.some((device) => device.deviceId === legacy) &&
@@ -110,9 +110,9 @@ export async function findBrowserDevice(
   )
     return null;
   await this.withStateMutation(async () => {
-    if (signal) assertNotAborted(signal);
+    assertNotAborted(signal);
     await this.dependencies.identity.migrateLegacy(userId, legacy);
-    if (signal) assertNotAborted(signal);
+    assertNotAborted(signal);
   });
   return this.dependencies.identity.getDeviceId(userId);
 }
@@ -121,22 +121,22 @@ export async function ensureBrowserDevice(
   this: Context,
   userId: string,
   token: string,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<string> {
   const existing = await this.findBrowserDevice(userId, token, signal);
-  if (signal) assertNotAborted(signal);
+  assertNotAborted(signal);
   if (existing) return existing;
   const publicKey = await this.dependencies.identity.getPublicKeySpkiBase64(userId);
-  if (signal) assertNotAborted(signal);
+  assertNotAborted(signal);
   const name = browserDeviceName(await detectBrowserEnvironment());
-  if (signal) assertNotAborted(signal);
+  assertNotAborted(signal);
   const enrolled = await this.dependencies.api.enrollBrowserDevice(token, name, publicKey, signal);
   await this.withStateMutation(async () => {
-    if (signal) assertNotAborted(signal);
+    assertNotAborted(signal);
     if (this.persisted.profile?.userId !== userId)
       throw new DOMException("Device enrollment superseded", "AbortError");
     await this.dependencies.identity.setDeviceId(userId, enrolled.deviceId, publicKey);
-    if (signal) assertNotAborted(signal);
+    assertNotAborted(signal);
     // A list started before enrollment no longer reflects the occupied quota.
     // An existing row may already have the server's full metadata and profiles.
     ++this.deviceListRevision;

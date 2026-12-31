@@ -62,7 +62,6 @@ type Context = Scope<
   | "startOperation"
   | "stopOrderStored"
   | "storedStopOrder"
-  | "traceConnection"
   | "traceConnectionFailure"
   | "withStateMutation"
   | "writeTransient",
@@ -246,15 +245,12 @@ export function connectionTarget(
   intent: "manual" | "retry" | "change",
 ): string {
   const { locationId, source } = chooseTarget(this, requested, automatic, intent);
-  this.traceConnection(
-    {
-      event: "target",
-      source,
-      count: this.snapshot.locations.length,
-      requestedPresent: this.snapshot.locations.some((location) => location.id === locationId),
-    },
-    trace,
-  );
+  trace({
+    event: "target",
+    source,
+    count: this.snapshot.locations.length,
+    requestedPresent: this.snapshot.locations.some((location) => location.id === locationId),
+  });
   // During a switch the existing session and catalogue checks decide any explicit ID.
   if (locationId !== null && (intent === "change" || locationId)) return locationId;
   // An empty catalogue may last a moment, and a retry chose no location to correct.
@@ -262,15 +258,12 @@ export function connectionTarget(
     automatic === null && intent === "retry" && this.snapshot.locations.length === 0
       ? "capacity_unavailable"
       : "invalid_location";
-  this.traceConnection(
-    {
-      event: "failure",
-      source: "local",
-      reason: automatic === null ? "automatic_empty" : "no_target",
-      error: code,
-    },
-    trace,
-  );
+  trace({
+    event: "failure",
+    source: "local",
+    reason: automatic === null ? "automatic_empty" : "no_target",
+    error: code,
+  });
   throw new LocalError(code);
 }
 
@@ -342,18 +335,15 @@ export function traceConnectionFailure(
   error: unknown,
   trace: ConnectionRecorder,
 ): void {
-  this.traceConnection(
-    {
-      event: "failure",
-      error: mapError(error),
-      ...(error instanceof ApiError
-        ? { source: "api", httpStatus: error.status }
-        : error instanceof LocalError
-          ? { source: "local" }
-          : {}),
-    },
-    trace,
-  );
+  trace({
+    event: "failure",
+    error: mapError(error),
+    ...(error instanceof ApiError
+      ? { source: "api", httpStatus: error.status }
+      : error instanceof LocalError
+        ? { source: "local" }
+        : {}),
+  });
 }
 
 /**
@@ -374,17 +364,14 @@ export function assertCanConnect(
     retainedLocation?.id !== locationId
   ) {
     const code = again ? "proxy_unavailable" : "invalid_location";
-    this.traceConnection(
-      {
-        event: "failure",
-        source: "local",
-        reason: "catalog_missing",
-        error: code,
-        count: this.snapshot.locations.length,
-        requestedPresent: false,
-      },
-      trace,
-    );
+    trace({
+      event: "failure",
+      source: "local",
+      reason: "catalog_missing",
+      error: code,
+      count: this.snapshot.locations.length,
+      requestedPresent: false,
+    });
     throw new LocalError(code);
   }
 }

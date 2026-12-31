@@ -111,7 +111,7 @@ export async function refreshLocations(this: Context): Promise<CommandResult> {
     return failedCommand(new LocalError("storage_unavailable"));
   const signal = this.accountAbort.signal;
   try {
-    await this.loadLocations(false, undefined, trace);
+    await this.loadLocations(trace);
     assertNotAborted(signal);
     return { ok: true };
   } catch (error) {

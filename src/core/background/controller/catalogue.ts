@@ -53,7 +53,6 @@ type Context = Scope<
   | "security"
   | "snapshot"
   | "storeAccountCache"
-  | "traceConnection"
   | "withStateMutation"
   | "writeSecurity",
   "accountCache" | "api" | "now" | "preferences" | "storage"
@@ -62,7 +61,7 @@ type Context = Scope<
 export async function hydrateAccount(
   this: Context,
   signal: AbortSignal,
-  trace = this.captureConnectionTrace(),
+  trace: ConnectionRecorder,
   replacedOwner?: string,
 ): Promise<boolean> {
   const revision = ++this.accountRevision;
@@ -74,7 +73,7 @@ export async function hydrateAccount(
         this.dependencies.api.getProfile(token, signal),
         this.dependencies.api.getSubscription(token, signal),
       ]),
-      this.loadLocations(false, undefined, trace),
+      this.loadLocations(trace),
     );
     return await this.withStateMutation(() =>
       commitHydration(this, { revision, signal, token, profile, subscription, replacedOwner }),
@@ -322,7 +321,7 @@ export async function hydrateAccountBestEffort(
 export async function refreshEntitlement(
   this: Context,
   signal: AbortSignal,
-  trace = this.captureConnectionTrace(),
+  trace: ConnectionRecorder,
 ): Promise<void> {
   const revision = ++this.accountRevision;
   try {
@@ -330,7 +329,7 @@ export async function refreshEntitlement(
     const token = this.requireToken();
     const subscription = await withCatalogue(
       this.dependencies.api.getSubscription(token, signal),
-      this.loadLocations(false, undefined, trace),
+      this.loadLocations(trace),
     );
     await this.withStateMutation(async () => {
       assertNotAborted(signal);
@@ -351,11 +350,10 @@ export async function refreshEntitlement(
 
 export function loadLocations(
   this: Context,
-  force = false,
+  trace: ConnectionRecorder,
   rejectedLocationId?: string,
-  trace = this.captureConnectionTrace(),
 ): Promise<Location[]> {
-  if (!force && this.locationsRequest?.revision === this.locationsRevision)
+  if (this.locationsRequest?.revision === this.locationsRevision)
     return this.locationsRequest.promise;
   const token = this.requireToken();
   const revision = ++this.locationsRevision;
@@ -475,14 +473,11 @@ function publishCatalog(
         }
       : {}),
   });
-  context.traceConnection(
-    {
-      event: "catalog",
-      count: locations.length,
-      selectedPresent: locations.some(
-        (location) => location.id === context.snapshot.selectedLocationId,
-      ),
-    },
-    read.trace,
-  );
+  read.trace({
+    event: "catalog",
+    count: locations.length,
+    selectedPresent: locations.some(
+      (location) => location.id === context.snapshot.selectedLocationId,
+    ),
+  });
 }

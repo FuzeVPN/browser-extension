@@ -2,7 +2,6 @@
 
 import { MAX_REFRESH_ATTEMPTS } from "../../shared/config";
 import { EMPTY_AD_BLOCKING, EMPTY_SNAPSHOT, type AppSnapshot } from "../../shared/state";
-import type { ConnectionTrace } from "../connection-journal";
 import type { ConnectionRecorder } from "./contracts";
 import { isDeviceQuota } from "./support";
 import type { Scope } from "./context";
@@ -225,14 +224,6 @@ export function captureConnectionTrace(
   observer = this.captureConnectionObserver(),
 ): ConnectionRecorder {
   return (event) => observer({ ...event, operation });
-}
-
-export function traceConnection(
-  this: Context,
-  event: ConnectionTrace,
-  trace: ConnectionRecorder,
-): void {
-  trace(event);
 }
 
 export function publish(this: Context, changes: Partial<AppSnapshot>): void {
