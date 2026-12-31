@@ -15,6 +15,7 @@ import {
   EMPTY_LOCATION_PREFERENCES,
   type LocationPreferencesState,
 } from "../../core/shared/location-preferences";
+import { isRecord } from "../../core/shared/is-record";
 import { isLanguagePreference } from "../../core/shared/language";
 import { normalizeSubscription } from "../../core/shared/subscription";
 import {
@@ -32,7 +33,7 @@ export interface PopupSnapshot extends AppSnapshot {
 /** A worker without levels still lets its switch be used: only the level is then unknown. */
 function adBlocking(value: unknown): AdBlockingState {
   if (
-    !isObject(value) ||
+    !isRecord(value) ||
     (value.enabled !== null && typeof value.enabled !== "boolean") ||
     typeof value.available !== "boolean"
   )
@@ -105,7 +106,7 @@ export class PopupSnapshotOrder {
 
 function assertRequiredState(value: unknown): asserts value is Record<string, unknown> {
   if (
-    !isObject(value) ||
+    !isRecord(value) ||
     !hasConnectionState(value) ||
     !hasAccountState(value) ||
     !hasValidLists(value) ||
@@ -199,7 +200,7 @@ function hasAccountState(value: Record<string, unknown>): boolean {
   if (value.profileRetry === undefined) return true;
   return (
     value.profile === null &&
-    isObject(value.profileRetry) &&
+    isRecord(value.profileRetry) &&
     typeof value.profileRetry.reason === "string" &&
     typeof value.profileRetry.automatic === "boolean" &&
     typeof value.profileRetry.remainingMs === "number" &&
@@ -233,7 +234,7 @@ function hasPopupPreferences(value: Record<string, unknown>): boolean {
     isLanguagePreference(value.languagePreference) &&
     isLanguagePreference(value.effectiveLanguage) &&
     value.effectiveLanguage !== "auto" &&
-    isObject(value.securityPreferences) &&
+    isRecord(value.securityPreferences) &&
     typeof value.securityPreferences.killSwitchEnabled === "boolean" &&
     typeof value.securityPreferences.webRtcProtectionEnabled === "boolean"
   );
@@ -253,7 +254,7 @@ function hasSiteExclusions(value: Record<string, unknown>): boolean {
   const state = value.siteExclusions;
   return (
     value.siteExclusionsAvailable !== false &&
-    isObject(state) &&
+    isRecord(state) &&
     validateSiteExclusionPolicy(state.saved) &&
     validateSiteExclusionPolicy(state.applied) &&
     typeof state.pending === "boolean" &&
@@ -263,7 +264,7 @@ function hasSiteExclusions(value: Record<string, unknown>): boolean {
 
 function isProfile(value: unknown): boolean {
   return (
-    isObject(value) &&
+    isRecord(value) &&
     ["userId", "email", "firstName", "lastName", "countryCode"].every(
       (key) => typeof value[key] === "string",
     )
@@ -272,7 +273,7 @@ function isProfile(value: unknown): boolean {
 
 function isLocation(value: unknown): boolean {
   return (
-    isObject(value) &&
+    isRecord(value) &&
     ["id", "displayName", "city", "countryCode"].every((key) => typeof value[key] === "string") &&
     isStringArray(value.supportedProtocols)
   );
@@ -280,13 +281,13 @@ function isLocation(value: unknown): boolean {
 
 function isDevice(value: unknown): boolean {
   return (
-    isObject(value) &&
+    isRecord(value) &&
     ["deviceId", "name", "kind"].every((key) => typeof value[key] === "string") &&
     isDate(value.createdAt) &&
     isArrayOf(
       value.profiles,
       (profile) =>
-        isObject(profile) &&
+        isRecord(profile) &&
         typeof profile.protocol === "string" &&
         typeof profile.status === "string" &&
         isDate(profile.createdAt) &&
@@ -297,7 +298,7 @@ function isDevice(value: unknown): boolean {
 
 function isNetwork(value: unknown): value is NetworkObservation {
   return (
-    isObject(value) &&
+    isRecord(value) &&
     typeof value.status === "string" &&
     ["idle", "checking", "ready", "unavailable"].includes(value.status) &&
     (value.mode === null || value.mode === "direct" || value.mode === "vpn") &&
@@ -310,7 +311,7 @@ function isNetwork(value: unknown): value is NetworkObservation {
 
 function isLocationPreferences(value: unknown): value is LocationPreferencesState {
   return (
-    isObject(value) &&
+    isRecord(value) &&
     isStringArray(value.favoriteIds) &&
     isStringArray(value.recentIds) &&
     (value.unavailableFavoriteIds === undefined || isStringArray(value.unavailableFavoriteIds)) &&
@@ -346,7 +347,7 @@ function isNullableDate(value: unknown): boolean {
 function isLogoutOutcome(value: unknown): value is LogoutOutcome {
   const states = ["pending", "confirmed", "unconfirmed"];
   return (
-    isObject(value) &&
+    isRecord(value) &&
     typeof value.apiSession === "string" &&
     states.includes(value.apiSession) &&
     typeof value.proxySessions === "string" &&
@@ -356,15 +357,11 @@ function isLogoutOutcome(value: unknown): value is LogoutOutcome {
 
 function isSnapshotVersion(value: unknown): value is SnapshotVersion {
   return (
-    isObject(value) &&
+    isRecord(value) &&
     typeof value.workerId === "string" &&
     value.workerId.length > 0 &&
     value.workerId.length <= 200 &&
     Number.isSafeInteger(value.revision) &&
     (value.revision as number) >= 0
   );
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

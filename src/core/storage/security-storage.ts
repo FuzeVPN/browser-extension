@@ -2,6 +2,7 @@
 
 import { extensionApi } from "@platform/bridge";
 import type { LocalCommit } from "./storage";
+import { isRecord } from "../shared/is-record";
 import { isLocationId } from "../shared/location-preferences";
 import { boundedRead } from "../shared/read-deadline";
 import {
@@ -167,8 +168,4 @@ function recoveryDetails(value: Record<string, unknown>) {
       ? { withdrawnExclusions: value.withdrawnExclusions }
       : {}),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

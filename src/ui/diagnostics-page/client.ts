@@ -8,6 +8,7 @@ import type {
   DiagnosticUiState,
   DiagnosticWorkerRequest,
 } from "../../core/shared/diagnostics-ui";
+import { isRecord } from "../../core/shared/is-record";
 import { isLanguagePreference } from "../../core/shared/language";
 
 const statuses = new Set([
@@ -35,10 +36,6 @@ const errors = new Set([
   "expired",
 ]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function integer(value: unknown, maximum = Number.MAX_SAFE_INTEGER): boolean {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
@@ -80,7 +77,7 @@ function validReportReceipt(summary: Record<string, unknown>): boolean {
   if (summary.receipt === undefined) return true;
   const receipt = summary.receipt;
   return (
-    record(receipt) &&
+    isRecord(receipt) &&
     receipt.status === "received" &&
     receipt.client_report_id === summary.id &&
     typeof receipt.report_id === "string" &&
@@ -95,7 +92,7 @@ function validReportReceipt(summary: Record<string, unknown>): boolean {
 
 export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     invalidWorkerState(value) ||
     !isLanguagePreference(value.language) ||
     value.language === "auto" ||
@@ -114,7 +111,7 @@ export function isDiagnosticUiState(value: unknown): value is DiagnosticUiState 
   const ids = new Set<string>();
   return value.reports.every((summary: unknown) => {
     if (
-      !record(summary) ||
+      !isRecord(summary) ||
       typeof summary.id !== "string" ||
       !uuid.test(summary.id) ||
       summary.id === "00000000-0000-0000-0000-000000000000" ||
@@ -142,7 +139,7 @@ interface RequestContext {
 
 function isResponseEnvelope(response: unknown): response is ResponseEnvelope {
   return (
-    record(response) &&
+    isRecord(response) &&
     response.diagnosticsVersion === 1 &&
     typeof response.ok === "boolean" &&
     isDiagnosticUiState(response.state) &&
@@ -211,7 +208,7 @@ export class DiagnosticConnection {
   }
 
   receive(message: unknown): void {
-    if (!record(message) || message.type !== "diagnostics_changed") return;
+    if (!isRecord(message) || message.type !== "diagnostics_changed") return;
     const transportLost = !this.available && this.error === "unavailable";
     if (isDiagnosticUiState(message.state) && this.accept(message.state)) {
       if (transportLost && this.error === "unavailable") {

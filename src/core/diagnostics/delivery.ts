@@ -14,6 +14,7 @@ import type {
 } from "../shared/diagnostics-ui";
 import { canSendDiagnostics } from "../shared/data-consent";
 import { httpDate } from "../shared/http-date";
+import { isRecord } from "../shared/is-record";
 import { withReadDeadline } from "../shared/read-deadline";
 
 const ENDPOINT = "https://api.fuzevpn.com/v1/diagnostics";
@@ -1119,9 +1120,6 @@ function validOwner(value: unknown): value is string {
 function byteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function timestamp(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
@@ -1129,7 +1127,7 @@ function timestamp(value: unknown): value is number {
 function decodeStored(value: unknown): StoredDelivery {
   if (value === undefined || value === null) return { version: 1, accounts: [], reports: [] };
   if (
-    !object(value) ||
+    !isRecord(value) ||
     value.version !== 1 ||
     !Array.isArray(value.accounts) ||
     !Array.isArray(value.reports) ||
@@ -1146,7 +1144,7 @@ function decodeStored(value: unknown): StoredDelivery {
 
 function appendStoredAccount(item: unknown, accounts: AccountSettings[]): void {
   if (
-    !object(item) ||
+    !isRecord(item) ||
     !validOwner(item.ownerId) ||
     typeof item.automatic !== "boolean" ||
     !(item.sessionRequired === undefined || typeof item.sessionRequired === "boolean") ||
@@ -1179,7 +1177,7 @@ type StoredReportFields = Record<string, unknown> &
 
 function hasStoredReportFields(item: unknown): item is StoredReportFields {
   if (
-    !object(item) ||
+    !isRecord(item) ||
     !validOwner(item.ownerId) ||
     !isDiagnosticId(item.id) ||
     typeof item.body !== "string" ||
@@ -1319,7 +1317,7 @@ function classifyResponse(response: Response, payload: unknown, id: string, now:
     return { kind: "stop", error: "delivery_failed" };
   if (
     response.status === 503 &&
-    object(payload) &&
+    isRecord(payload) &&
     payload.error === "diagnostic_content_unavailable"
   )
     return { kind: "stop", error: "content_unavailable" };
@@ -1363,7 +1361,7 @@ function decodeReceipt(value: unknown, id: string): DiagnosticReceipt | undefine
   // A field which this version does not know is ignored, and never kept: a server
   // which says more has received the report all the same.
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !isDiagnosticId(value.report_id) ||
     value.report_id === id ||
     value.client_report_id !== id ||

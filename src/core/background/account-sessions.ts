@@ -17,6 +17,7 @@ import type {
   RenewableSession,
 } from "../api/types";
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
+import { isRecord } from "../shared/is-record";
 import { withReadDeadline } from "../shared/read-deadline";
 import type { AccountSessionStorage } from "../storage/account-session-storage";
 
@@ -1085,10 +1086,6 @@ function decodePending(value: unknown): PendingRotation | null {
 
 function timestamp(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isDate(value: unknown): value is string {
