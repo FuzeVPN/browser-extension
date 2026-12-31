@@ -5,8 +5,8 @@ import {
   PlatformProxyService,
   proxyConfig,
   readProxyConfiguration,
-  requestUsesProxy,
 } from "../../src/core/background/proxy-controller";
+import { requestUsesProxy } from "../../src/platform/firefox/proxy-endpoint";
 import { ProxyAuthHandler, type ProxyAuthDetails } from "../../src/core/background/proxy-auth";
 import { NOW, proxySession } from "./helpers";
 

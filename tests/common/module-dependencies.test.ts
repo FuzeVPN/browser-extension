@@ -111,6 +111,13 @@ describe("module dependencies", () => {
     checkAcyclic(graph);
   });
 
+  // The pages load the bridge: through that import, they also loaded the public suffix list.
+  it("keeps the Firefox proxy controller out of the bridge", () => {
+    const imports = importsFor("firefox").get("platform/firefox/bridge.ts");
+    expect(imports).toContain("platform/contracts/extension-api.ts");
+    expect(imports).not.toContain("platform/firefox/proxy-controller.ts");
+  });
+
   it("keeps the dependencies between controller domains acyclic", () => {
     const graph = controllerGraph();
     expect(graph.get(directory + "exclusions.ts")).toContain(directory + "operations.ts");

@@ -15,6 +15,7 @@ import {
   validateSiteExclusionPolicy,
   type SiteExclusion,
 } from "../../core/shared/site-exclusions";
+import { validEndpoint } from "./proxy-endpoint";
 
 export const PROXY_BYPASS_LIST = [`${API_BASE_URL}:443`] as const;
 export const BLOCKING_PROXY_ENDPOINT = { host: "127.0.0.1", port: 9 } as const;
@@ -358,13 +359,6 @@ export function readProxyConfiguration(value: unknown): FirefoxProxyConfiguratio
   }
 }
 
-/** Inspect Firefox's effective request route instead of merely its configured PAC URL. */
-export function requestUsesProxy(proxyInfo: unknown, endpoint: ProxyChallenger): boolean {
-  if (!proxyInfo || typeof proxyInfo !== "object") return false;
-  const route = proxyInfo as { type?: unknown; host?: unknown; port?: unknown };
-  return route.type === "https" && validEndpoint(route) && sameEndpoint(route, endpoint);
-}
-
 function pacScript(configuration: FirefoxProxyConfiguration): string {
   // URL/host comparisons avoid PAC functions which trigger local DNS queries.
   // DIRECT is limited to the exact HTTPS control API and the user's excluded destinations.
@@ -413,20 +407,6 @@ function assertExclusions(entries: SiteExclusion[]): void {
   ) {
     throw new ProxyControlError("configuration_rejected");
   }
-}
-
-function validEndpoint(value: unknown): value is ProxyChallenger {
-  if (!value || typeof value !== "object") return false;
-  const endpoint = value as ProxyChallenger;
-  return (
-    typeof endpoint.host === "string" &&
-    endpoint.host.length <= 253 &&
-    /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(endpoint.host) &&
-    !endpoint.host.includes("..") &&
-    Number.isInteger(endpoint.port) &&
-    endpoint.port >= 1 &&
-    endpoint.port <= 65535
-  );
 }
 
 function matchesChallenger(value: browser.proxy.ProxyConfig, challenger: ProxyChallenger): boolean {

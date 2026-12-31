@@ -7,9 +7,9 @@ import { sameEndpoint } from "../contracts/proxy";
 import {
   protectedBrowserContexts,
   readProxyConfiguration,
-  requestUsesProxy,
   type ProxyChallenger,
 } from "./proxy-controller";
+import { requestUsesProxy } from "./proxy-endpoint";
 
 export type ProxyAuthDetails = browser.webRequest._OnAuthRequiredDetails & { proxyInfo?: unknown };
 

@@ -542,6 +542,7 @@
   "src/platform/firefox/network-safety.ts",
   "src/platform/firefox/proxy-auth.ts",
   "src/platform/firefox/proxy-controller.ts",
+  "src/platform/firefox/proxy-endpoint.ts",
   "src/platform/firefox/route-guard.ts",
   "src/platform/firefox/web-auth.ts",
   "src/ui/diagnostics-page/client.ts",

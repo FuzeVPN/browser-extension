@@ -3,7 +3,7 @@
 import { API_BASE_URL, ROUTE_GUARD_RESTORE_TIMEOUT_MS } from "../../core/shared/config";
 import { NativeTimeoutError } from "../../core/shared/read-deadline";
 import { normalizeSavedExclusion, type SiteExclusion } from "../../core/shared/site-exclusions";
-import { requestUsesProxy } from "./proxy-controller";
+import { requestUsesProxy } from "./proxy-endpoint";
 
 import type { RouteGuardDependencies, RouteGuardState } from "../contracts/route-guard";
 export type { RouteGuardState, RouteGuardDependencies } from "../contracts/route-guard";

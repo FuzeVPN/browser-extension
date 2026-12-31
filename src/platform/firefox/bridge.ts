@@ -6,7 +6,7 @@ import {
   type PlatformEventHandlers,
   type ProxyErrorProvenance,
 } from "../contracts/extension-api";
-import { requestUsesProxy } from "./proxy-controller";
+import { requestUsesProxy } from "./proxy-endpoint";
 
 /** Firefox counts the delay of an alarm from the time it is set at, whatever came before. */
 export const ALARMS_CAN_BE_SILENT = false as boolean;
