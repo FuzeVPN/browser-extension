@@ -38,9 +38,6 @@
   "email": {
     "message": "Имейл адрес"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Парола"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Влизане…"
-  },
-  "forgotPassword": {
-    "message": "Забравена парола?"
-  },
-  "createAccount": {
-    "message": "Създаване на акаунт"
   },
   "settings": {
     "message": "Настройки"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN устройство"
   },
-  "profile_browser_proxy": {
-    "message": "Прокси на браузъра"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "няма"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Изтрий устройството"
   },
-  "deleteDeviceNamed": {
-    "message": "Изтрий устройството $1"
-  },
   "confirmDeleteDevice": {
     "message": "Да се премахне ли „$1“? VPN връзките му ще бъдат прекъснати, а профилите му – премахнати."
-  },
-  "resetDevice": {
-    "message": "Нулирай устройството"
-  },
-  "confirmResetDevice": {
-    "message": "Да се нулира ли това разширение? При следващото използване то ще бъде регистрирано като ново устройство."
   },
   "signOutAccount": {
     "message": "Изход от акаунта"

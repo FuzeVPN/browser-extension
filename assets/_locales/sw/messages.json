@@ -38,9 +38,6 @@
   "email": {
     "message": "Anwani ya barua pepe"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Nenosiri"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Inaingia…"
-  },
-  "forgotPassword": {
-    "message": "Umesahau nenosiri?"
-  },
-  "createAccount": {
-    "message": "Fungua akaunti"
   },
   "settings": {
     "message": "Mipangilio"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "Kifaa cha VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proksi ya kivinjari"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "hakuna"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Futa kifaa"
   },
-  "deleteDeviceNamed": {
-    "message": "Futa kifaa $1"
-  },
   "confirmDeleteDevice": {
     "message": "Ungependa kuondoa “$1”? Miunganisho yake ya VPN itasimama na wasifu wake utaondolewa."
-  },
-  "resetDevice": {
-    "message": "Weka upya kifaa"
-  },
-  "confirmResetDevice": {
-    "message": "Ungependa kuweka upya kiendelezi hiki? Kitasajiliwa kama kifaa kipya utakapokitumia tena."
   },
   "signOutAccount": {
     "message": "Ondoka kwenye akaunti"

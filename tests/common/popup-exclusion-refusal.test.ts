@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
-import ts from "typescript";
 import type { ExtensionRequest } from "../../src/core/shared/messages";
 import type { SiteExclusion, SiteExclusionsState } from "../../src/core/shared/site-exclusions";
 import { EMPTY_SITE_EXCLUSIONS } from "../../src/core/shared/site-exclusions";
 import { EMPTY_SNAPSHOT, type AppErrorCode } from "../../src/core/shared/state";
 import { exclusionRefusal, exclusionRetry } from "../../src/ui/popup/exclusion-retry";
 import { popupDom } from "./popup-dom";
+import { runPopup } from "./popup-source";
 
 interface Subject {
   snapshot: ReturnType<typeof snapshot>;
@@ -23,24 +21,14 @@ interface Subject {
   renderSiteExclusions(next: ReturnType<typeof snapshot>): void;
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
+const real = [
   "updateSiteExclusions",
   "sendExclusionsUpdate",
   "completeExclusionIntent",
   "renderSiteExclusions",
   "exclusionTrouble",
   "errorMessage",
-]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-const executable = ts.transpileModule(declarations.join("\n"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
+];
 
 const ENTRY: SiteExclusion = { domain: "example.com", includeSubdomains: true };
 const CLEAN: SiteExclusionsState = structuredClone(EMPTY_SITE_EXCLUSIONS);
@@ -130,7 +118,7 @@ function setup(reply: {
       };
     },
   };
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   return context as unknown as Subject;
 }
 

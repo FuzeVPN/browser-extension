@@ -38,9 +38,6 @@
   "email": {
     "message": "Էլ. փոստի հասցե"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Գաղտնաբառ"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Մուտք է կատարվում…"
-  },
-  "forgotPassword": {
-    "message": "Մոռացե՞լ եք գաղտնաբառը"
-  },
-  "createAccount": {
-    "message": "Ստեղծել հաշիվ"
   },
   "settings": {
     "message": "Կարգավորումներ"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN սարք"
   },
-  "profile_browser_proxy": {
-    "message": "Դիտարկիչի պրոքսի"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "չկա"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Ջնջել սարքը"
   },
-  "deleteDeviceNamed": {
-    "message": "Ջնջել սարքը՝ $1"
-  },
   "confirmDeleteDevice": {
     "message": "Հեռացնե՞լ «$1» սարքը։ Նրա VPN միացումները կդադարեն, իսկ պրոֆիլները կհեռացվեն։"
-  },
-  "resetDevice": {
-    "message": "Վերակայել սարքը"
-  },
-  "confirmResetDevice": {
-    "message": "Վերակայե՞լ այս ընդլայնումը։ Հաջորդ օգտագործման ժամանակ այն կգրանցվի որպես նոր սարք։"
   },
   "signOutAccount": {
     "message": "Դուրս գալ հաշվից"

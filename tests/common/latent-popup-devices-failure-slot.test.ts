@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import {
   popupDeletionFunctions,
   popupDom,
   popupRequestFunctions,
   popupEventFunctions,
 } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import { ApiClient, ApiError, NetworkError } from "../../src/core/api/client";
 import type { Device } from "../../src/core/api/types";
 import { ALARM_REFRESH } from "../../src/core/shared/config";
@@ -117,20 +116,7 @@ class FakeElement {
   }
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-function compilePopupFunctions(names: string[]): string {
-  const declarations = ast.statements
-    .filter(ts.isFunctionDeclaration)
-    .filter((node) => names.includes(node.name?.text ?? ""))
-    .map((node) => node.getText(ast));
-  if (declarations.length !== names.length) throw new Error("missing_popup_function");
-  return ts.transpileModule(declarations.join("\n"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-}
-
-const executable = compilePopupFunctions([
+const real = [
   ...popupEventFunctions,
   "locationFilters",
   "refreshDevices",
@@ -144,7 +130,7 @@ const executable = compilePopupFunctions([
   "errorMessage",
   ...popupRequestFunctions,
   "replaceListChildren",
-]);
+];
 
 it("defers serialization of devices until their dialog opens", () => {
   const { subject, elements } = setup(false);
@@ -270,7 +256,7 @@ function setup(open = true) {
     renderCurrent: (next: AppSnapshot) => subject.renderDevices(next),
   };
   // Execute the production functions, with only messaging and other views replaced.
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   const subject = context as unknown as Subject;
   subject.bindEvents();
   elements.devicesDialog!.open = open;
@@ -697,7 +683,7 @@ it("OK AC5 Une lecture identique garde le bouton à l’origine de la confirmati
   const list = elements.deviceList!;
   const initial = textOf(list);
   const replace = vi.spyOn(list, "replaceChildren");
-  runInNewContext(compilePopupFunctions(["confirmAction"]), subject);
+  runPopup(subject, ["confirmAction"]);
   const dialog = elements.confirmationDialog!;
   const cancel = elements.confirmationCancelButton!;
   const document = subject.document;

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
-import ts from "typescript";
 import { decodeLocations, type Location } from "../../src/core/api/types";
 import {
   LANGUAGE_NAMES,
@@ -26,6 +24,7 @@ import { displayedLocation, locationDisplayNames } from "../../src/ui/popup/loca
 import { PopupSnapshotOrder, popupSnapshot } from "../../src/ui/popup/snapshot";
 import { PROFILE, authenticatedState, createHarness } from "./helpers";
 import { popupDom, popupRequestFunctions, popupEventFunctions } from "./popup-dom";
+import { runPopup } from "./popup-source";
 
 interface Subject {
   snapshot: AppSnapshot;
@@ -123,9 +122,7 @@ class FakeElement {
   }
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
+const real = [
   ...popupEventFunctions,
   "locationFilters",
   "refreshLocations",
@@ -146,15 +143,7 @@ const functionNames = new Set([
   "canDisconnect",
   "requestStop",
   ...popupRequestFunctions,
-]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-const executable = ts.transpileModule(declarations.join("\n"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
+];
 
 const PARIS: Location = {
   id: "fr",
@@ -286,7 +275,7 @@ function setup() {
     },
   };
   // Execute the production functions against the scripted worker and the fake DOM.
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   const subject = context as unknown as Subject;
   subject.bindEvents();
   subject.renderLocations(subject.snapshot);
@@ -433,6 +422,19 @@ describe("the failure shown in the location dialog", () => {
     await answer("change_location", { ok: false, commandError: "proxy_unavailable" }, REFUSED);
     expect(dialog.open).toBe(true);
     expect(shownFailure()).toBe(REFUSAL);
+  });
+
+  it("stays until the reply of the next choice, so that no line moves under a second click", async () => {
+    const { subject, openDialog, answer, shownFailure } = setup();
+    await openDialog();
+    subject.selectLocation(BERLIN.id);
+    await answer("change_location", { ok: false, commandError: "proxy_unavailable" }, REFUSED);
+    expect(shownFailure()).toBe(REFUSAL);
+
+    subject.selectLocation(BERLIN.id);
+    expect(shownFailure()).toBe(REFUSAL);
+    await answer("change_location", { ok: true });
+    expect(shownFailure()).toBeNull();
   });
 
   it("is not erased by starring a location while the change is still refused", async () => {

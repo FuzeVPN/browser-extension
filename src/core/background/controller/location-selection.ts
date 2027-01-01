@@ -3,51 +3,11 @@
 import { boundedRead } from "../../shared/read-deadline";
 import type { CommandResult } from "../../shared/messages";
 import { assertNotAborted, LocalError, failedCommand, supersededCommand } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "activeSession"
-  | "authorizedSessionId"
-  | "captureConnectionObserver"
-  | "captureConnectionTrace"
-  | "changeActiveLocation"
-  | "changeLocation"
-  | "clearTransientCredentials"
-  | "commandRevision"
-  | "commitLocationSelection"
-  | "connectInitialized"
-  | "connectionIntentRevision"
-  | "exclusions"
-  | "exclusionsApplying"
-  | "initialize"
-  | "isProxyExpired"
-  | "isRetainedSession"
-  | "locationChange"
-  | "operationId"
-  | "persistLocationTarget"
-  | "persisted"
-  | "publish"
-  | "resumeSiteExclusions"
-  | "safeRevoke"
-  | "security"
-  | "selectionRevision"
-  | "snapshot"
-  | "startupGuardFailure"
-  | "startupGuardRefused"
-  | "startupSecondaryStorageLoaded"
-  | "stopOrder"
-  | "traceConnection"
-  | "withStateMutation"
-  | "withdrawStop",
-  "preferences" | "storage"
->;
+import type { Context } from "./context";
 
 // Capture the intent before withdrawing the previous stop. A later command
 // can supersede this request while storage or exclusions are being restored.
-function beginRouteRequest(
-  controller: Pick<Context, "connectionIntentRevision" | "commandRevision" | "withdrawStop">,
-): number {
+function beginRouteRequest(controller: Context): number {
   const intent = ++controller.connectionIntentRevision;
   controller.commandRevision += 1;
   controller.withdrawStop();
@@ -94,7 +54,7 @@ function exclusionRecoveryFailure(
   if (resumed?.commandError) return resumed;
   // A command received since then may not have started its operation yet.
   if (intent !== controller.connectionIntentRevision) return supersededCommand();
-  if (resumed && !resumed.ok && controller.exclusions.getState().error) return resumed;
+  if (resumed && !resumed.ok && controller.exclusions.failed) return resumed;
   return null;
 }
 
@@ -108,11 +68,7 @@ export async function changeLocation(
   await this.initialize(observer);
   if (!this.startupSecondaryStorageLoaded)
     return failedCommand(new LocalError("storage_unavailable"));
-  if (
-    this.security.protectionRequested &&
-    this.exclusions.getState().error &&
-    !this.startupGuardFailure
-  ) {
+  if (this.security.protectionRequested && this.exclusions.failed && !this.startupGuardFailure) {
     // Neither session could be used before that change is finished. Where it cannot be,
     // the session in place ends, and its reconnection follows this choice.
     const requested = {
@@ -160,17 +116,14 @@ export async function selectLocation(
   if (!this.startupSecondaryStorageLoaded)
     return failedCommand(new LocalError("storage_unavailable"));
   if (!this.snapshot.locations.some((location) => location.id === locationId)) {
-    this.traceConnection(
-      {
-        event: "failure",
-        source: "local",
-        reason: "select_missing",
-        error: "invalid_location",
-        count: this.snapshot.locations.length,
-        requestedPresent: false,
-      },
-      trace,
-    );
+    trace({
+      event: "failure",
+      source: "local",
+      reason: "select_missing",
+      error: "invalid_location",
+      count: this.snapshot.locations.length,
+      requestedPresent: false,
+    });
     this.publish({ status: "error", error: "invalid_location" });
     return { ok: false, commandError: "invalid_location" };
   }

@@ -8,7 +8,6 @@ const CATALOG_TIMEOUT_MS = 1_500;
 
 export interface CatalogEntry {
   message: string;
-  placeholders?: Record<string, { content: string }>;
 }
 export type Catalog = Record<string, CatalogEntry>;
 export type CatalogLoader = (language: Language, signal: AbortSignal) => Promise<Catalog>;
@@ -59,24 +58,9 @@ export class Translator {
 }
 
 export function interpolate(entry: CatalogEntry, substitutions: string[]): string {
-  const placeholders = new Map(
-    Object.entries(entry.placeholders ?? {}).map(([name, value]) => [
-      name.toLowerCase(),
-      value.content,
-    ]),
-  );
   // Substitution values are inserted once, never reinterpreted as message syntax.
-  const substitute = (text: string) =>
-    text.replace(/\$\$|\$([1-9])/g, (token, index: string | undefined) =>
-      index ? (substitutions[Number(index) - 1] ?? "") : token.slice(1),
-    );
-  return entry.message.replace(
-    /\$\$|\$([1-9])|\$([a-z_][a-z0-9_]*)\$/gi,
-    (token, index: string | undefined, name: string | undefined) => {
-      if (index) return substitutions[Number(index) - 1] ?? "";
-      if (name) return substitute(placeholders.get(name.toLowerCase()) ?? token);
-      return "$";
-    },
+  return entry.message.replace(/\$\$|\$([1-9])/g, (_token, index: string | undefined) =>
+    index ? (substitutions[Number(index) - 1] ?? "") : "$",
   );
 }
 

@@ -38,9 +38,6 @@
   "email": {
     "message": "Имејл адреса"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Лозинка"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Пријављивање…"
-  },
-  "forgotPassword": {
-    "message": "Заборављена лозинка?"
-  },
-  "createAccount": {
-    "message": "Направи налог"
   },
   "settings": {
     "message": "Подешавања"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN уређај"
   },
-  "profile_browser_proxy": {
-    "message": "Прокси прегледача"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "нема"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Избриши уређај"
   },
-  "deleteDeviceNamed": {
-    "message": "Избриши уређај $1"
-  },
   "confirmDeleteDevice": {
     "message": "Уклонити „$1“? Његове VPN везе ће бити прекинуте, а профили уклоњени."
-  },
-  "resetDevice": {
-    "message": "Ресетуј уређај"
-  },
-  "confirmResetDevice": {
-    "message": "Ресетовати овај додатак? При следећем коришћењу биће регистрован као нови уређај."
   },
   "signOutAccount": {
     "message": "Одјави се са налога"

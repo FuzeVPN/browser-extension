@@ -7,7 +7,12 @@ import {
 } from "../../api/client";
 import { withClockLag, type DeviceList, type Location, type ProxySession } from "../../api/types";
 import type { AppSnapshot } from "../../shared/state";
-import type { PendingProxyCreation, ServerClock, ThrottledCreation } from "./contracts";
+import type {
+  ConnectionRecorder,
+  PendingProxyCreation,
+  ServerClock,
+  ThrottledCreation,
+} from "./contracts";
 import {
   assertNotAborted,
   LocalError,
@@ -18,53 +23,7 @@ import {
   significantLag,
   isRepairedByNextAttempt,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "activeSession"
-  | "assertCreationDue"
-  | "assertCurrent"
-  | "assertSelectionOwner"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "captureConnectionTrace"
-  | "clearCreationMarker"
-  | "clearTransientCredentials"
-  | "correctClock"
-  | "createSignedProxySessionAttempt"
-  | "creationDelay"
-  | "creationSequence"
-  | "credentialsAllowed"
-  | "deviceListRevision"
-  | "deviceSessionRevision"
-  | "ensureBrowserDevice"
-  | "followServerClock"
-  | "forgetCompletedToken"
-  | "handleCapacityRejection"
-  | "isSelectionSuperseded"
-  | "locationMetadata"
-  | "monotonicNow"
-  | "operationId"
-  | "persistCreationIntent"
-  | "persisted"
-  | "proxyCreations"
-  | "publish"
-  | "publishDeviceList"
-  | "recordUnknownCreation"
-  | "requireToken"
-  | "requireUserId"
-  | "requiresBlockingGuard"
-  | "rotateRejectedIdentity"
-  | "security"
-  | "sessionLocations"
-  | "settleAbandonedCreation"
-  | "snapshot"
-  | "trackCreatedSession"
-  | "withStateMutation"
-  | "writeSecurity",
-  "alarms" | "api" | "identity" | "now" | "proxy"
->;
+import type { Context } from "./context";
 
 // The successful POST can itself fill the server and remove it from a concurrent GET.
 function creationLocation(
@@ -86,11 +45,11 @@ function creationOwnerCheck(
   id: number,
   token: string,
   userId: string,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): () => void {
   const assertOwner = () => {
     context.assertCurrent(id);
-    if (signal) assertNotAborted(signal);
+    assertNotAborted(signal);
     if (
       context.persisted.auth?.accessToken !== token ||
       context.persisted.profile?.userId !== userId
@@ -127,9 +86,9 @@ function assertDeviceRemoved(listing: DeviceList, deviceId: string): void {
 export async function createSignedProxySession(
   this: Context,
   locationId: string,
-  signal?: AbortSignal,
-  retainedLocation?: Location,
-  trace = this.captureConnectionTrace(),
+  signal: AbortSignal,
+  retainedLocation: Location | undefined,
+  trace: ConnectionRecorder,
   selectionRevision?: number,
   requestedMode?: boolean,
   knownLag = 0,
@@ -220,12 +179,7 @@ export async function createSignedProxySession(
   throw new DeviceRecoveryExhaustedError();
 }
 
-type DeviceRecoveryContext = Scope<
-  "deviceDatabaseOpened" | "isCurrent" | "operationId" | "persisted" | "withStateMutation",
-  "identity"
->;
-
-export async function allowExplicitDeviceRecovery(this: DeviceRecoveryContext): Promise<boolean> {
+export async function allowExplicitDeviceRecovery(this: Context): Promise<boolean> {
   const userId = this.persisted.profile?.userId;
   if (!userId) return true;
   const id = this.operationId;
@@ -361,12 +315,12 @@ function rememberCreationDelay(
 
 function abandonedThrottle(
   sent: boolean,
-  signal: AbortSignal | undefined,
+  signal: AbortSignal,
   error: unknown,
 ): ApiError | undefined {
   if (
     sent &&
-    signal?.aborted &&
+    signal.aborted &&
     error instanceof ApiError &&
     (error.status === 429 || isCapacityApiError(error))
   )
@@ -383,8 +337,8 @@ export async function createSignedProxySessionAttempt(
   locationId: string,
   deviceId: string,
   clock: ServerClock,
-  signal?: AbortSignal,
-  trace = this.captureConnectionTrace(),
+  signal: AbortSignal,
+  trace: ConnectionRecorder,
   selectionRevision?: number,
 ): Promise<ProxySession> {
   const token = this.requireToken();
@@ -400,7 +354,7 @@ export async function createSignedProxySessionAttempt(
     locationId,
     signedAt,
   );
-  if (signal) assertNotAborted(signal);
+  assertNotAborted(signal);
   const sequence = ++this.creationSequence;
   const { creation, finish } = pendingCreation(token, sequence);
   this.proxyCreations.add(creation);
@@ -408,7 +362,7 @@ export async function createSignedProxySessionAttempt(
   let requestedAt = signedAt;
   try {
     await this.persistCreationIntent(sequence, signedAt, signal);
-    if (signal) assertNotAborted(signal);
+    assertNotAborted(signal);
     sent = true;
     // Once sent, allow the bounded API request to return its identifier.
     // Cancelling the user's intent must not throw away a committed session ID.
@@ -428,7 +382,7 @@ export async function createSignedProxySessionAttempt(
     if (sent && !isDefinitiveProxyCreationRejection(error)) {
       await this.recordUnknownCreation(creation);
       const unknown = new ProxyCreationUncertainError();
-      if (signal?.aborted) await this.settleAbandonedCreation(token, { failure: unknown });
+      if (signal.aborted) await this.settleAbandonedCreation(token, { failure: unknown });
       throw unknown;
     }
 
@@ -465,9 +419,9 @@ export async function createSignedProxySessionAttempt(
       token,
       refusal,
       repairable ? null : mapError(error),
-      !signal?.aborted,
+      !signal.aborted,
     );
-    if (signal?.aborted) {
+    if (signal.aborted) {
       // A refused write leaves the settled marker in memory for the next one.
       await cleared.catch(() => undefined);
       await this.settleAbandonedCreation(token, { failure: repairable ? null : error });

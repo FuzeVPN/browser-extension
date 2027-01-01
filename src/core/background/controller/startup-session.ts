@@ -14,65 +14,7 @@ import type {
   StartupRefresh,
 } from "./contracts";
 import { beforeDeadline, LocalError, isEmptyAccount, asError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountRefusalPending"
-  | "activateStoredSession"
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoStartupStop"
-  | "authorizeSession"
-  | "blockSafety"
-  | "clearInvalidAccount"
-  | "clearStartupProxyFailures"
-  | "clearTransientCredentials"
-  | "connectInitialized"
-  | "credentialsAllowed"
-  | "emit"
-  | "enterFailure"
-  | "finishWithoutSession"
-  | "forfeitAllowance"
-  | "forgetReleasedProtection"
-  | "hasProxyRefusal"
-  | "hasValidApiSession"
-  | "historicalCleanupUncertain"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "lapseCreationUncertainty"
-  | "liftPermissionSuspension"
-  | "monotonicNow"
-  | "nothingInPlace"
-  | "persisted"
-  | "planStartupConnection"
-  | "publish"
-  | "reconcileExpiredRotation"
-  | "reconnectDueAt"
-  | "refreshResumeAt"
-  | "refuseForGuard"
-  | "releaseProtection"
-  | "requireToken"
-  | "restorationRetryAt"
-  | "resumeAfterHold"
-  | "retrySuspendingTokens"
-  | "scheduleCreationDeadline"
-  | "security"
-  | "snapshot"
-  | "startupConnection"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
-  | "startupRotationWait"
-  | "startupStopRequests"
-  | "suspendedFailure"
-  | "uncertainCreationTokens"
-  | "undatedSession"
-  | "waitForSetting"
-  | "withStateMutation"
-  | "wouldDisplaceProxy"
-  | "writeSecurity"
-  | "writeTransient",
-  "alarms" | "now" | "proxy"
->;
+import type { Context } from "./context";
 
 /** Only a resolved rotation can allow restoration to continue. */
 export async function recoverStartupRotation(
@@ -156,7 +98,7 @@ function trackUncertainStartupCreation(context: Context): void {
   // The session it may have left is cleanup to report, and that has a time of its
   // own: the historical marker, raised with every unanswered creation, ends once
   // that session has expired. It alone says what a logout must report.
-  if (context.historicalCleanupUncertain)
+  if (context.historicalCleanupUntil !== null)
     context.uncertainCreationTokens.add(context.requireToken());
 }
 
@@ -180,16 +122,13 @@ function findStartupProxyFailure(
   restoredConfiguration: boolean | null,
   session: ProxySession | null,
 ): Context["startupProxyFailures"][number] | undefined {
-  // Consume only an endpoint actually restored in this startup generation or, when this
-  // startup repairs a refusal, the saved one: that refusal kept the session with the
-  // failures recorded since, including during this startup.
+  // Consume only an endpoint actually restored in this startup or, when this startup
+  // repairs a refusal, the saved one: that refusal kept the session with the failures
+  // recorded since, including during this startup.
   if (restoredConfiguration !== true && startup.repairingGuardFailure === null) return;
   if (!session) return;
   return context.startupProxyFailures.find(
-    (failure) =>
-      failure.generation === startup.generation &&
-      failure.host === session.host.toLowerCase() &&
-      failure.port === session.port,
+    (failure) => failure.host === session.host.toLowerCase() && failure.port === session.port,
   );
 }
 

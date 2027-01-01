@@ -38,9 +38,6 @@
   "email": {
     "message": "ଇମେଲ୍ ଠିକଣା"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "ପାସୱାର୍ଡ"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "ସାଇନ୍ ଇନ୍ ହେଉଛି…"
-  },
-  "forgotPassword": {
-    "message": "ପାସୱାର୍ଡ ଭୁଲିଗଲେ?"
-  },
-  "createAccount": {
-    "message": "ଏକ ଆକାଉଣ୍ଟ ତିଆରି କରନ୍ତୁ"
   },
   "settings": {
     "message": "ସେଟିଂସ"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN ଡିଭାଇସ୍"
   },
-  "profile_browser_proxy": {
-    "message": "ବ୍ରାଉଜର ପ୍ରକ୍ସି"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "କିଛି ନାହିଁ"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "ଡିଭାଇସ୍ ଡିଲିଟ୍ କରନ୍ତୁ"
   },
-  "deleteDeviceNamed": {
-    "message": "ଡିଭାଇସ୍ ଡିଲିଟ୍ କରନ୍ତୁ: $1"
-  },
   "confirmDeleteDevice": {
     "message": "“$1” କାଢ଼ିଦେବେ? ଏହାର VPN ସଂଯୋଗ ବନ୍ଦ ହୋଇଯିବ ଏବଂ ଏହାର ପ୍ରୋଫାଇଲ୍ କାଢ଼ି ଦିଆଯିବ।"
-  },
-  "resetDevice": {
-    "message": "ଡିଭାଇସ୍ ରିସେଟ୍ କରନ୍ତୁ"
-  },
-  "confirmResetDevice": {
-    "message": "ଏହି ଏକ୍ସଟେନସନ ରିସେଟ୍ କରିବେ? ପରବର୍ତ୍ତୀ ଥର ଆପଣ ଏହାକୁ ବ୍ୟବହାର କଲେ ଏହା ଏକ ନୂଆ ଡିଭାଇସ୍ ଭାବେ ପଞ୍ଜୀକୃତ ହେବ।"
   },
   "signOutAccount": {
     "message": "ଆକାଉଣ୍ଟରୁ ସାଇନ୍ ଆଉଟ୍ କରନ୍ତୁ"

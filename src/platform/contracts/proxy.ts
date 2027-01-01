@@ -43,7 +43,11 @@ export interface ProxyService {
   clear(): Promise<void>;
   isActiveConfiguration(session: ProxySession): Promise<boolean>;
   isConfiguredProxyChallenge(challenger: ProxyChallenger): Promise<boolean>;
-  configureExclusions?(entries: SiteExclusion[]): void;
-  updateExistingExclusions?(previous: SiteExclusion[], next: SiteExclusion[]): Promise<void>;
-  isExclusionConfiguration?(): Promise<boolean>;
+  configureExclusions(entries: SiteExclusion[]): void;
+  updateExistingExclusions(previous: SiteExclusion[], next: SiteExclusion[]): Promise<void>;
+  isExclusionConfiguration(): Promise<boolean>;
+}
+
+export function sameEndpoint(left: ProxyChallenger, right: ProxyChallenger): boolean {
+  return left.host.toLowerCase() === right.host.toLowerCase() && left.port === right.port;
 }

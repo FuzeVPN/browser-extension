@@ -38,9 +38,6 @@
   "email": {
     "message": "ईमेल पता"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "पासवर्ड"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "साइन इन किया जा रहा है..."
-  },
-  "forgotPassword": {
-    "message": "पासवर्ड भूल गए?"
-  },
-  "createAccount": {
-    "message": "एक खाता बनाएं"
   },
   "settings": {
     "message": "सेटिंग्स"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "वीपीएन डिवाइस"
   },
-  "profile_browser_proxy": {
-    "message": "ब्राउज़र प्रॉक्सी"
-  },
-  "profile_wireguard": {
-    "message": "वायरगार्ड"
-  },
-  "profile_openvpn": {
-    "message": "ओपनवीपीएन"
-  },
   "none": {
     "message": "कोई नहीं"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "डिवाइस हटाएं"
   },
-  "deleteDeviceNamed": {
-    "message": "डिवाइस $1 हटाएँ"
-  },
   "confirmDeleteDevice": {
     "message": "\"$1\" हटाएं? इसके वीपीएन कनेक्शन बंद हो जाएंगे और इसकी प्रोफाइल हटा दी जाएंगी।"
-  },
-  "resetDevice": {
-    "message": "डिवाइस रीसेट करें"
-  },
-  "confirmResetDevice": {
-    "message": "इस एक्सटेंशन को रीसेट करें? अगली बार जब आप इसका उपयोग करेंगे तो इसे एक नए उपकरण के रूप में पंजीकृत किया जाएगा।"
   },
   "signOutAccount": {
     "message": "खाते से साइन आउट करें"

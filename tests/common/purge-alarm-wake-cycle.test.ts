@@ -79,6 +79,7 @@ vi.mock("../../src/core/auth/web-auth", async (importOriginal) => ({
   },
 }));
 
+/** Where earlier versions stored the journal: nothing there is ever read or written. */
 const JOURNAL_KEY = "fuzevpnConnectionJournal";
 const EXTENSION_ID = "fuzevpn-firefox@vpn1euro.com";
 const EXTENSION_ROOT = "moz-extension://73d102e4-2b97-4f79-a2ca-c2449b331970/";
@@ -215,8 +216,19 @@ async function startWorker(
   };
 }
 
-const journal = (kept: ReturnType<typeof browserSession>) =>
-  (kept.session[JOURNAL_KEY] as ConnectionEvent[] | undefined) ?? [];
+/** The connection journal of a running worker, which takes it away when it stops. */
+async function journal(worker: Awaited<ReturnType<typeof startWorker>>) {
+  const response = await worker.send<{ ok: boolean; journal: { events: ConnectionEvent[] } }>({
+    type: "get_connection_journal",
+  });
+  expect(response.ok).toBe(true);
+  return response.journal.events;
+}
+/** Leaves something to purge, which a start-up alone does not. */
+async function recordCommand(worker: Awaited<ReturnType<typeof startWorker>>) {
+  await worker.send({ type: "get_snapshot" });
+  expect(await worker.send({ type: "refresh_locations" })).toMatchObject({ ok: true });
+}
 const historyItems = (kept: ReturnType<typeof browserSession>) =>
   (kept.session[DIAGNOSTIC_HISTORY_KEY] as { items?: unknown[] } | undefined)?.items ?? [];
 
@@ -233,15 +245,17 @@ describe("a worker which the history purge alarm started", () => {
     vi.unstubAllGlobals();
   });
 
-  /** A first worker whose start-up is recorded, then left to be stopped by the browser. */
+  /** A first worker which records a command, then left to be stopped by the browser. */
   async function firstWorker(
     kept: ReturnType<typeof browserSession>,
     prepare?: (harness: ReturnType<typeof createHarness>) => void,
   ) {
-    await startWorker(kept, prepare);
+    const worker = await startWorker(kept, prepare);
+    await recordCommand(worker);
     await vi.waitFor(() => expect(kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBeDefined());
     await settle();
-    expect(journal(kept).some((entry) => entry.event === "state")).toBe(true);
+    expect(historyItems(kept)).not.toEqual([]);
+    expect((await journal(worker)).some((entry) => entry.event === "state")).toBe(true);
     const purgeAt = kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)!;
     expect(purgeAt).toBe(NOW + RETENTION_MS);
     return purgeAt;
@@ -256,14 +270,18 @@ describe("a worker which the history purge alarm started", () => {
     worker.fireHistoryAlarm(purgeAt);
     await settle();
 
-    expect(journal(kept)).toEqual([]);
     expect(historyItems(kept)).toEqual([]);
     expect(kept.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
-    // The start-up itself was complete: only its history was left out.
+    // The start-up itself was complete, and its journal holds nothing of the first worker.
     expect(await worker.send({ type: "get_snapshot" })).toMatchObject({
       ok: true,
       snapshot: { profile: PROFILE, locationsStatus: "ready" },
     });
+    expect(await journal(worker)).toEqual([
+      expect.objectContaining({ event: "state", status: "disconnected", at: purgeAt }),
+    ]);
+    await settle();
+    expect(kept.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
   });
 
   it("does not repeat a start-up failure which the previous worker recorded", async () => {
@@ -285,7 +303,6 @@ describe("a worker which the history purge alarm started", () => {
     await settle();
 
     expect(historyItems(kept)).toEqual([]);
-    expect(journal(kept)).toEqual([]);
     expect(kept.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
   });
 
@@ -307,7 +324,6 @@ describe("a worker which the history purge alarm started", () => {
     await settle();
 
     expect(historyItems(kept)).toEqual([]);
-    expect(journal(kept)).toEqual([]);
     expect(kept.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
     expect(await worker.send({ type: "get_snapshot" })).toMatchObject({
       snapshot: { protected: false, error: "proxy_controlled_by_extension" },
@@ -343,7 +359,7 @@ describe("a worker which the history purge alarm started", () => {
         }) as unknown,
       }),
     ]);
-    expect(journal(kept)).toEqual([
+    expect(await journal(worker)).toEqual([
       expect.objectContaining({
         event: "state",
         error: "proxy_controlled_by_extension",
@@ -362,7 +378,6 @@ describe("a worker which the history purge alarm started", () => {
     await vi.waitFor(() => expect(historyItems(kept)).toEqual([]));
     await settle();
     expect(historyItems(kept)).toEqual([]);
-    expect(journal(kept)).toEqual([]);
     expect(kept.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
   });
 
@@ -383,8 +398,8 @@ describe("a worker which the history purge alarm started", () => {
     worker.fireHistoryAlarm(purgeAt);
 
     // A request was sent and failed: that is no repetition of what a worker left.
-    await vi.waitFor(() =>
-      expect(journal(kept)).toContainEqual(expect.objectContaining({ event: "failure" })),
+    await vi.waitFor(async () =>
+      expect(await journal(worker)).toContainEqual(expect.objectContaining({ event: "failure" })),
     );
     await vi.waitFor(() => expect(JSON.stringify(historyItems(kept))).toContain('"event":"error"'));
     expect(await worker.send({ type: "get_snapshot" })).toMatchObject({
@@ -399,24 +414,25 @@ describe("a worker which the history purge alarm started", () => {
     const worker = await startWorker(kept);
     worker.fireHistoryAlarm(purgeAt);
     await settle();
-    expect(journal(kept)).toEqual([]);
 
     // The popup opens a few seconds later, while this worker is still running.
     const openedAt = NOW + 605_000;
     now = openedAt;
     expect(await worker.send({ type: "get_snapshot" })).toMatchObject({ ok: true });
     await settle();
-    // The journal restarts from the state the command found.
-    expect(journal(kept)).toEqual([
-      expect.objectContaining({ event: "state", status: "disconnected", at: openedAt }),
+    // The journal holds the state which this start-up found.
+    expect(await journal(worker)).toEqual([
+      expect.objectContaining({ event: "state", status: "disconnected", at: purgeAt }),
     ]);
+    expect(historyItems(kept)).toEqual([]);
 
     expect(await worker.send({ type: "refresh_locations" })).toMatchObject({ ok: true });
     await settle();
-    expect(journal(kept)).toContainEqual(
+    const events = await journal(worker);
+    expect(events).toContainEqual(
       expect.objectContaining({ event: "command", action: "refresh_locations", phase: "end" }),
     );
-    expect(journal(kept)).toContainEqual(expect.objectContaining({ event: "catalog", count: 2 }));
+    expect(events).toContainEqual(expect.objectContaining({ event: "catalog", count: 2 }));
     expect(historyItems(kept)).toHaveLength(1);
     // What was recorded is purged in its turn.
     expect(kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(openedAt + RETENTION_MS);
@@ -432,7 +448,7 @@ describe("a worker which the history purge alarm started", () => {
 
     const openedAt = NOW + 605_000;
     now = openedAt;
-    expect(await worker.send({ type: "get_snapshot" })).toMatchObject({ ok: true });
+    await recordCommand(worker);
     await settle();
     const recorded = historyItems(kept).length;
     const nextPurge = kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM);
@@ -461,8 +477,10 @@ describe("a worker which the history purge alarm started", () => {
     worker.fireControllerAlarm("fuzevpn-proxy-reconnect", purgeAt);
     await settle();
 
-    expect(journal(kept)).toEqual([expect.objectContaining({ event: "state" })]);
-    expect(kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBeDefined();
+    expect(historyItems(kept)).toHaveLength(1);
+    expect(await journal(worker)).toEqual([expect.objectContaining({ event: "state" })]);
+    // Counted from the whole second.
+    expect(kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(NOW + 600_000 + RETENTION_MS);
   });
 });
 
@@ -553,7 +571,7 @@ describe("the command which starts a worker", () => {
 
   it("keeps its traces, although it arrived before the journal had an owner", async () => {
     const kept = browserSession();
-    // What an earlier worker left in the journal has no known owner.
+    // What an earlier worker left has no known owner.
     kept.session[JOURNAL_KEY] = [
       { event: "state", status: "connected", at: NOW - 1_000, sequence: 1, protected: true },
     ];
@@ -566,7 +584,7 @@ describe("the command which starts a worker", () => {
     });
     await settle();
 
-    const events = journal(kept);
+    const events = await journal(worker);
     expect(events).toContainEqual(
       expect.objectContaining({ event: "command", action: "refresh_locations", phase: "start" }),
     );
@@ -600,7 +618,7 @@ describe("the command which starts a worker", () => {
     expect(await refreshing).toMatchObject({ ok: true });
     await settle();
 
-    expect(journal(kept).filter((entry) => entry.event === "command")).toEqual([]);
+    expect((await journal(worker)).filter((entry) => entry.event === "command")).toEqual([]);
   });
 
   it("rejects a connect from the previous worker, then accepts the user's fresh choice", async () => {
@@ -624,7 +642,7 @@ describe("the command which starts a worker", () => {
     expect(stale.snapshot.accountContext).not.toBe(view.snapshot.accountContext);
     await settle();
     expect(worker.harness.api.proofs).toHaveLength(0);
-    expect(journal(kept).filter((entry) => entry.event === "command")).toEqual([]);
+    expect((await journal(worker)).filter((entry) => entry.event === "command")).toEqual([]);
 
     expect(
       await worker.send({ ...connect, accountContext: stale.snapshot.accountContext }),
@@ -634,8 +652,9 @@ describe("the command which starts a worker", () => {
     });
     await settle();
     expect(worker.harness.api.proofs).toHaveLength(1);
-    expect(journal(kept)).toContainEqual(expect.objectContaining({ event: "target" }));
-    expect(journal(kept).filter((entry) => entry.event === "command")).toMatchObject([
+    const events = await journal(worker);
+    expect(events).toContainEqual(expect.objectContaining({ event: "target" }));
+    expect(events.filter((entry) => entry.event === "command")).toMatchObject([
       { action: "connect", phase: "start" },
       { action: "connect", phase: "end" },
     ]);
@@ -655,36 +674,40 @@ describe("a worker which something else started", () => {
     vi.unstubAllGlobals();
   });
 
-  it("records its start-up although the purge alarm arrives after a command", async () => {
+  it("keeps the traces of its command although the purge alarm arrives after it", async () => {
     const kept = browserSession();
-    await startWorker(kept);
+    await recordCommand(await startWorker(kept));
     await vi.waitFor(() => expect(kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBeDefined());
     await settle();
     const purgeAt = kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)!;
 
     now = purgeAt;
     const worker = await startWorker(kept);
-    const opened = worker.send({ type: "get_snapshot" });
+    const refreshed = worker.send({ type: "refresh_locations" });
     worker.fireHistoryAlarm(purgeAt);
-    expect(await opened).toMatchObject({ ok: true });
+    expect(await refreshed).toMatchObject({ ok: true });
     await settle();
 
-    expect(journal(kept).some((entry) => entry.event === "state")).toBe(true);
-    expect(kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBe(purgeAt + RETENTION_MS);
+    const events = await journal(worker);
+    expect(events.some((entry) => entry.event === "state")).toBe(true);
+    expect(events.filter((entry) => entry.event === "command")).toHaveLength(2);
+    // What the first worker recorded is purged all the same.
+    expect(historyItems(kept).some((item) => (item as { at: number }).at < purgeAt)).toBe(false);
   });
 
   it("purges on time while it keeps running, and stays an ordinary worker", async () => {
     const kept = browserSession();
     const worker = await startWorker(kept);
+    await recordCommand(worker);
     await vi.waitFor(() => expect(kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)).toBeDefined());
     await settle();
+    expect(await journal(worker)).not.toEqual([]);
     const purgeAt = kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)!;
 
-    // The alarm was scheduled after this worker started: it did not start it.
     now = purgeAt;
     worker.fireHistoryAlarm(purgeAt);
     await settle();
-    expect(journal(kept)).toEqual([]);
+    expect(await journal(worker)).toEqual([]);
     expect(historyItems(kept)).toEqual([]);
     expect(kept.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
 
@@ -692,6 +715,56 @@ describe("a worker which something else started", () => {
     worker.fireControllerAlarm("fuzevpn-proxy-reconnect", purgeAt);
     await settle();
     expect(historyItems(kept)).toHaveLength(1);
+  });
+});
+
+describe("the wakes which the technical history costs", () => {
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockImplementation(() => NOW);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    await settle();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** Every time asked of the browser for the purge alarm, whatever replaced it since. */
+  function watchPurgeAlarm(kept: ReturnType<typeof browserSession>) {
+    const set = vi.spyOn(kept.alarms, "set");
+    return () => set.mock.calls.filter(([name]) => name === DIAGNOSTIC_HISTORY_ALARM);
+  }
+
+  it("schedules no purge for a start-up which finds nothing new", async () => {
+    const kept = browserSession();
+    const purges = watchPurgeAlarm(kept);
+    // The first worker of the browser session, then one which a request starts.
+    for (let wake = 1; wake <= 2; wake++) {
+      const worker = await startWorker(kept);
+      expect(await worker.send({ type: "get_snapshot" })).toMatchObject({ ok: true });
+      await settle();
+    }
+
+    expect(purges()).toEqual([]);
+    expect(kept.alarms.has(DIAGNOSTIC_HISTORY_ALARM)).toBe(false);
+  });
+
+  it("schedules a single purge for a connection", async () => {
+    const kept = browserSession();
+    const purges = watchPurgeAlarm(kept);
+    const worker = await startWorker(kept);
+    const view = await worker.send<ExtensionResponse>({ type: "get_snapshot" });
+    expect(
+      await worker.send({
+        type: "connect",
+        locationId: LOCATIONS[0]!.id,
+        accountContext: view.snapshot.accountContext,
+      }),
+    ).toMatchObject({ ok: true, snapshot: { protected: true } });
+    await settle();
+
+    expect(purges()).toEqual([[DIAGNOSTIC_HISTORY_ALARM, NOW + RETENTION_MS]]);
+    expect(kept.session).not.toHaveProperty(JOURNAL_KEY);
   });
 });
 
@@ -739,7 +812,7 @@ describe("the technical history around a sign-in", () => {
 
     // No account was there before or after: what preceded the attempt is kept too.
     expect(historyItems(kept)).toEqual(expect.arrayContaining(before));
-    expect(journal(kept)).toContainEqual(
+    expect(await journal(worker)).toContainEqual(
       expect.objectContaining({ event: "state", error: "network_error" }),
     );
     const { state } = await worker.send<DiagnosticResponse>({ type: "diagnostics_state" });
@@ -772,6 +845,6 @@ describe("the technical history around a sign-in", () => {
 
     // What a signed-out browser recorded never belongs to the account which signs in.
     expect(JSON.stringify(historyItems(kept))).not.toContain('"network_error"');
-    expect(JSON.stringify(journal(kept))).not.toContain('"network_error"');
+    expect(JSON.stringify(await journal(worker))).not.toContain('"network_error"');
   });
 });

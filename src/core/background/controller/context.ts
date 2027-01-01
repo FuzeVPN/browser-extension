@@ -91,13 +91,4 @@ export interface PublicApi {
 export interface ControllerTypes {
   public: PublicApi;
 }
-export type Controller = ControllerTypes["instance"];
-
-/** A module can only see the state, operations and services it names. */
-export type Scope<
-  Members extends Exclude<keyof Controller, "dependencies">,
-  Services extends keyof Controller["dependencies"] = never,
-> = Pick<Controller, Members> &
-  ([Services] extends [never]
-    ? unknown
-    : { readonly dependencies: Pick<Controller["dependencies"], Services> });
+export type Context = ControllerTypes["instance"];

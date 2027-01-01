@@ -244,13 +244,10 @@ describe("language selection", () => {
 });
 
 describe("shared translations", () => {
-  it("preserves positional, named and escaped substitutions without reinterpreting values", () => {
-    expect(
-      interpolate({ message: "$USER$: $2 / $$ / $1", placeholders: { user: { content: "$1" } } }, [
-        "$2<script>",
-        "next",
-      ]),
-    ).toBe("$2<script>: next / $ / $2<script>");
+  it("preserves positional and escaped substitutions without reinterpreting values", () => {
+    expect(interpolate({ message: "$2 / $$ / $1" }, ["$2<script>", "next"])).toBe(
+      "next / $ / $2<script>",
+    );
   });
   it("uses English for an absent key, never another chosen language", async () => {
     const translator = new Translator(async (language) =>

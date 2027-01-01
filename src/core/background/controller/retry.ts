@@ -12,57 +12,7 @@ import {
   supersededCommand,
   schedulingFailure,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "accountRefusalPending"
-  | "activeSession"
-  | "authorizedSessionId"
-  | "canUseCredentials"
-  | "captureConnectionObserver"
-  | "clearCapacityBlock"
-  | "clearInvalidAccount"
-  | "commandRevision"
-  | "connectInitialized"
-  | "connectionIntentRevision"
-  | "deferToServerDelay"
-  | "exclusionsInterrupted"
-  | "expiryRelief"
-  | "failureSuspendedRetries"
-  | "hasValidApiSession"
-  | "hastenAccount"
-  | "initialize"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "localStops"
-  | "operationId"
-  | "publish"
-  | "readRefusedAccount"
-  | "rearmRotationRetry"
-  | "reconnectionDue"
-  | "refreshProxySession"
-  | "resumeSiteExclusions"
-  | "retryAfterStartup"
-  | "retryAllowedAt"
-  | "retryConnection"
-  | "retryPendingRotation"
-  | "retrySiteExclusions"
-  | "retryWithoutConnection"
-  | "security"
-  | "settingHeld"
-  | "snapshot"
-  | "startupGuardFailure"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "statusOperation"
-  | "takeExpiryReconnection"
-  | "unrecordedFailure"
-  | "withStateMutation"
-  | "withdrawStop"
-  | "writeSecurity",
-  "alarms" | "now"
->;
+import type { Context } from "./context";
 
 export async function retryConnection(
   this: Context,
@@ -164,7 +114,7 @@ export async function retryAfterStartup(
  * interrupted change of the excluded sites, or the end of a stop which was not confirmed.
  */
 export async function retryWithoutConnection(this: Context): Promise<CommandResult> {
-  const interrupted = this.exclusionsInterrupted();
+  const interrupted = this.exclusions.interrupted;
   if (!interrupted && this.snapshot.blockingScope !== "unverified") return { ok: true };
   const operation = this.operationId;
   const result = await fromStorage(this.retrySiteExclusions()).then(

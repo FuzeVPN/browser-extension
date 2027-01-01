@@ -20,6 +20,8 @@ The publication checks inspect the public files, Git history and release invento
 `npm run validate` runs Prettier, TypeScript, ESLint and Vitest, builds all three
 targets, audits the distributions and checks Firefox with Mozilla's `addons-linter`.
 TypeScript checks both platform aliases, including the shared worker with each adapter.
+A third pass checks `src` without the Node.js and Vitest types: production code cannot
+use their globals.
 Chrome and Edge must match byte for byte outside `manifest.json`.
 `--verify-only` independently reconstructs all targets in memory and compares them
 with `dist/` without launching a browser.
@@ -48,10 +50,11 @@ npm run validate:tests -- tests/common/controller-composition.test.ts tests/comm
 The composition tests check prototype methods, independent workers, shared
 startup promises, competing writes and short reconnect timers. The dependency
 tests follow imports across `src` for both platform aliases, including types.
-They also check the methods requested by controller domains through `Scope`
-and direct accesses on `this`. A cycle failure prints the path back to the
+They also read every access of a controller domain to the controller, received only as
+`this`, `context` or `controller`: a plain alias or destructuring is refused, because it
+would hide a dependency. A cycle failure prints the path back to the
 first repeated module. Each controller file may depend on at most 15 other
-files in the controller. The total limit is 382 directed file pairs, including
+files in the controller. The total limit is 381 directed file pairs, including
 `state.ts`. Multiple calls from one file to another count once. Deferred
 callbacks still need runtime tests.
 
@@ -147,6 +150,10 @@ except the existing ad blocking read when opening Settings. A catalogue which ex
 report records the windows, the repeated checks and the slow catalogues. The alarm must
 clear after an explicit retry.
 
+In `device-identity`, a check in which a local read took more than one second is made
+again, twice in a run at most. Before calling a run clean, read `slowReads` in its
+`report.json`: it names these checks.
+
 ### Scheduled native suites
 
 `native.yml` runs on GitHub Actions on demand and every Monday. The Windows job runs
@@ -155,7 +162,7 @@ macOS. Each job checks the installed versions before running the browser suites.
 The workflow uses no repository secrets. Other workflows run independently.
 GitHub retains the evidence for 14 days.
 
-A slow computer can cut a suite after its five minutes: compare the durations in
+A slow computer can cut a suite after its ten minutes: compare the durations in
 `summary.json` with a local run before looking for a defect. These runs replace neither
 the release qualification nor the real-account test. A green result on Linux or macOS
 proves nothing about sleep or the real service.
@@ -340,18 +347,16 @@ Assistance can export `fuzevpn-connection-journal.json` without running or sendi
 diagnostic report. The journal records bounded state transitions, command outcomes,
 catalogue membership and local/API failure classifications. It contains no account or
 location identifiers, credentials, public IPs, URLs or free-form error text. It retains
-at most 200 entries from the last ten minutes in browser session storage. Restored
-entries have no owner: a new worker discards them when it establishes the account
-boundary, so an export covers the current worker lifetime. Logging and storage failures
-never delay connection commands.
+at most 200 entries from the last ten minutes, in the memory of the worker only: an export
+covers the current worker lifetime. An older entry is neither counted nor exported, and
+leaves the memory at the next access or when the worker stops. The journal writes nothing
+and sets no alarm, so a browser storage which fails or never answers cannot hold it.
 
-The ten-minute retention of the journal and of the diagnostic history is enforced by an
-alarm, which starts a worker when none is running. A worker started by that alarm alone
-records nothing of its own start-up, in either history, until a command or another event
-reaches it. An entry would need a purge of its own ten minutes later: an idle browser
-would otherwise start a worker, restore the account and query the API every ten minutes
-for as long as it stays open. The worker recognises this case by an alarm that was due
-before its script started.
+The ten-minute retention of the diagnostic history, which is stored, is enforced by an
+alarm, which starts a worker when none is running. A start-up which finds what the
+previous one left is not recorded there, and schedules no purge: an idle browser would
+otherwise start a worker, restore the account and query the API every ten minutes for as
+long as it stays open.
 
 The popup asks for the network state every five seconds. An answer which succeeds is not
 written to the diagnostic history: it would fill its two hundred entries in a quarter of
@@ -570,7 +575,8 @@ that pressing the same key again cannot disconnect.
 Replay these Chromium suites after changing the popup or assistance page.
 
 - `popup-regressions` samples the signed-in popup frame by frame. The sign-in
-  view must never flash. Location and device lists are built when their dialogs open.
+  view must never flash. Location, device and excluded-site lists are built when their
+  dialogs open.
 - `popup-audit-fixes` checks keyboard focus, slow and missing replies, and DOM
   writes. Unchanged state must leave the page alone, including open dialogs. It also
   asks for less motion, as a system without animations does, and requires the same settled
@@ -612,7 +618,9 @@ keeps waiting, and sends with any other one, which the refusal did not concern. 
 stored by an earlier version says a session is required without saying which token was
 refused: one attempt with the current token settles it. The unit suite starts successive
 workers over the same stored state, with the refused token, another one, two refused
-tokens, such an earlier state, and unusable digests. No native suite covers this path.
+tokens, such an earlier state, and unusable digests. It also checks that the account leaves
+the stored state once its last report and its hourly quota are gone, unless automatic
+reports are on. No native suite covers this path.
 
 ## Worker start over a protected connection
 

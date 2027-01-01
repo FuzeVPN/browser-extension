@@ -6,6 +6,7 @@ import {
   type DiagnosticAccount,
 } from "../../src/core/diagnostics/delivery";
 import {
+  DIAGNOSTIC_FULL_MAX_BYTES,
   serializeDiagnosticReport,
   type DiagnosticReport,
 } from "../../src/core/shared/diagnostic-report";
@@ -156,28 +157,23 @@ describe("isolated diagnostic delivery", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("reuses only immutable report labels across publications, never across replacements", async () => {
+  it("never shows a page's changes to a report, nor the labels of a replaced one", async () => {
     const f = fixture();
     await f.delivery.enqueue(fullReport(1), OWNER);
     await f.flush();
-    const reports = await import("../../src/core/shared/diagnostic-report");
-    const parse = vi.spyOn(reports, "parseDiagnosticReport");
-    try {
-      const first = f.delivery.list(OWNER)[0]!;
-      expect(first.type).toBe("full");
-      first.createdAt = "modified by a page";
-      parse.mockClear();
-      f.state.account = null;
-      expect(f.delivery.list(OWNER)).toMatchObject([
-        { createdAt: "2026-09-16T12:00:00Z", status: "session_required" },
-      ]);
-      expect(f.delivery.list("other")).toEqual([]);
-      expect(parse).not.toHaveBeenCalled();
-      expect(f.delivery.getReport(id(1), OWNER)?.report_type).toBe("full");
-      expect(parse).toHaveBeenCalledOnce();
-    } finally {
-      parse.mockRestore();
-    }
+    const first = f.delivery.list(OWNER)[0]!;
+    expect(first.type).toBe("full");
+    first.createdAt = "modified by a page";
+    f.delivery.getReport(id(1), OWNER)!.created_at = "modified by a page";
+    f.state.account = null;
+    expect(f.delivery.list(OWNER)).toMatchObject([
+      { createdAt: "2026-09-16T12:00:00Z", status: "session_required" },
+    ]);
+    expect(f.delivery.list("other")).toEqual([]);
+    expect(f.delivery.getReport(id(1), OWNER)).toMatchObject({
+      report_type: "full",
+      created_at: "2026-09-16T12:00:00Z",
+    });
 
     f.state.account = {
       ownerId: OWNER,
@@ -524,6 +520,18 @@ describe("isolated diagnostic delivery", () => {
     expect(f.fetcher).toHaveBeenCalledOnce();
   });
 
+  it("confirms a receipt dated with an offset and a fraction, and keeps the date as written", async () => {
+    const f = fixture();
+    const dated = { ...receipt(id(1)), received_at: "2026-09-16T14:00:00.123456789+02:00" };
+    f.fetcher.mockResolvedValue(new Response(JSON.stringify(dated), { status: 201 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    expect(f.delivery.list(OWNER)[0]).toMatchObject({ status: "received", receipt: dated });
+    const restarted = fixture(f.state.stored);
+    await restarted.delivery.initialize();
+    expect(restarted.delivery.list(OWNER)[0]?.receipt).toEqual(dated);
+  });
+
   it("retries with the same bytes and accepts only the correlated duplicate receipt", async () => {
     const f = fixture();
     await f.delivery.enqueue(report(), OWNER);
@@ -687,10 +695,14 @@ describe("isolated diagnostic delivery", () => {
     { status: "queued" },
     { duplicate: true },
     { received_at: "yesterday" },
+    { received_at: "2026-02-30T12:00:00Z" },
     { received_at: "2026-02-31T12:00:00Z" },
+    { received_at: "2026-09-16T12:00:00" },
     { received_at: `2026-09-16T12:00:00.${"1".repeat(4_000)}Z` },
     { received_at: "2026-09-16T24:00:00Z" },
     { received_at: "2026-09-16T12:00:00+24:00" },
+    { received_at: "1999-12-31T23:59:59Z" },
+    { expires_at: "2101-01-01T00:00:00Z" },
     { expires_at: new Date(NOW - 1).toISOString() },
   ])("does not confirm malformed or mismatched success %j", async (patch) => {
     const f = fixture();
@@ -741,9 +753,12 @@ describe("isolated diagnostic delivery", () => {
     });
   });
 
-  it.each(["3600", new Date(NOW + HOUR).toUTCString()])(
+  it.each(["3600", new Date(NOW + HOUR).toUTCString(), "Wed Sep 16 13:00:00 2026"])(
     "respects Retry-After %s",
     async (header) => {
+      // The oldest date format names no zone. It is UTC, but Date.parse reads it as a local time.
+      const parse = vi.spyOn(Date, "parse").mockReturnValue(0);
+      onTestFinished(() => parse.mockRestore());
       const f = fixture();
       f.fetcher.mockImplementation(
         async () => new Response("{}", { status: 429, headers: { "Retry-After": header } }),
@@ -852,6 +867,68 @@ describe("isolated diagnostic delivery", () => {
     await f.flush();
     expect(f.fetcher).toHaveBeenCalledTimes(2);
     expect(f.delivery.list(OWNER).every((entry) => entry.status === "session_required")).toBe(true);
+  });
+
+  it("resumes at a later pass when the first write of the resumption is refused", async () => {
+    const f = fixture();
+    f.fetcher.mockResolvedValueOnce(new Response("{}", { status: 401 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    f.state.account!.token = "replacement-token";
+    f.state.account!.generation++;
+    f.write.mockRejectedValueOnce(new Error("storage_full"));
+    await expect(f.flush()).rejects.toMatchObject({ code: "storage_unavailable" });
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(f.delivery.list(OWNER)[0]?.status).toBe("session_required");
+    await f.flush();
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["while the answer is awaited", "while the refusal is being recorded"])(
+    "sends with the new token when it replaces the refused one %s",
+    async (moment) => {
+      const f = fixture();
+      const replaceToken = () => {
+        f.state.account = { ...f.state.account!, token: "replacement-token", generation: 2 };
+        f.delivery.syncAccount();
+      };
+      f.fetcher.mockImplementationOnce(async () => {
+        if (moment === "while the answer is awaited") replaceToken();
+        return new Response("{}", { status: 401 });
+      });
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      const digesting = vi.spyOn(crypto.subtle, "digest").mockImplementation((...args) => {
+        if (f.state.account!.generation === 1) replaceToken();
+        return digest(...args);
+      });
+      try {
+        await f.delivery.enqueue(report(), OWNER);
+        await f.flush();
+        expect(f.fetcher).toHaveBeenCalledOnce();
+        await f.advance(2 * 60_000);
+        await f.flush();
+      } finally {
+        digesting.mockRestore();
+      }
+      expect(f.fetcher).toHaveBeenCalledTimes(2);
+      expect(f.fetcher.mock.calls[1]![1]!.headers).toMatchObject({
+        Authorization: "Bearer replacement-token",
+      });
+    },
+  );
+
+  it("keeps waiting when the account comes back, after another, with its refused token", async () => {
+    const f = fixture();
+    f.fetcher.mockResolvedValueOnce(new Response("{}", { status: 401 }));
+    await f.delivery.enqueue(report(), OWNER);
+    await f.flush();
+    const refused = f.state.account!;
+    f.state.account = { ...refused, ownerId: "other", token: "other-token", generation: 2 };
+    await f.flush();
+    f.state.account = { ...refused, generation: 3 };
+    await f.flush();
+    expect(f.fetcher).toHaveBeenCalledOnce();
+    expect(f.delivery.list(OWNER)[0]?.status).toBe("session_required");
   });
 
   it("retains the account's 401 suspension when the rejected report is removed before restart", async () => {
@@ -1294,6 +1371,56 @@ describe("isolated diagnostic delivery", () => {
       expect(restarted.delivery.list(OWNER)).toEqual([]);
       expect(restarted.delivery.getReport(id(1), OWNER)).toBeNull();
       expect(restarted.fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it("restores the bodies which it stored itself, with the same keys in many events", async () => {
+    const f = fixture();
+    await f.delivery.enqueue(fullReport(1), OWNER);
+    await f.delivery.enqueue(report(2), OWNER);
+    await f.flush();
+    const restarted = fixture(f.state.stored);
+    await restarted.delivery.initialize();
+    const created_at = "2026-09-16T12:00:00Z";
+    expect(restarted.delivery.getReport(id(1), OWNER)).toEqual({ ...fullReport(1), created_at });
+    expect(restarted.delivery.getReport(id(2), OWNER)).toEqual({ ...report(2), created_at });
+  });
+
+  it.each([
+    ["a duplicate key", '"schema_version":1', '"schema_version":1,"schema_version":1'],
+    ["an escaped duplicate", '"schema_version":1', '"schema_version":1,"schema_versio\\u006e":1'],
+    ["a nested duplicate key", '"notice_version":1', '"notice_version":1,"notice_version":1'],
+    ["an escaped character", '"platform":"chrome', '"platform":"\\u0063hrome'],
+    ["a space", '"schema_version":1', '"schema_version": 1'],
+    ["a trailing space", /$/, " "],
+    ["more spaces than a report may weigh", /$/, " ".repeat(DIAGNOSTIC_FULL_MAX_BYTES)],
+    ["another order", /^\{("schema_version":1),("report_id":"[^"]*")/, "{$2,$1"],
+    ["an unknown field", '"schema_version":1', '"schema_version":1,"token":"synthetic"'],
+    ["an optional field left empty", '"schema_version":1', '"schema_version":1,"app_build":null'],
+    ["cut JSON", /\}$/, ""],
+    ["more than one value", /$/, "{}"],
+    ["no report", /^.*$/, "null"],
+  ] as const)(
+    "refuses a stored body altered by %s, and keeps the queue as it was",
+    async (_name, pattern, altered) => {
+      const f = fixture();
+      await f.delivery.enqueue(fullReport(1), OWNER);
+      await f.delivery.enqueue(report(2), OWNER);
+      await f.flush();
+      const saved = persisted(f.state.stored);
+      for (const entry of [0, 1]) {
+        const stored = structuredClone(saved);
+        const body = stored.reports[entry]!.body.replace(pattern, altered);
+        expect(body).not.toBe(stored.reports[entry]!.body);
+        stored.reports[entry]!.body = body;
+        const restarted = fixture(stored);
+        await expect(restarted.delivery.initialize()).rejects.toMatchObject({
+          code: "storage_unavailable",
+        });
+        expect(restarted.delivery.list(OWNER)).toEqual([]);
+        expect(restarted.write).not.toHaveBeenCalled();
+        expect(restarted.state.stored).toEqual(stored);
+      }
     },
   );
 

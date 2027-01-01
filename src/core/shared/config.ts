@@ -3,8 +3,6 @@
 export const API_BASE_URL = "https://api.fuzevpn.com";
 
 export const SITE_URLS = {
-  register: "https://app.fuzevpn.com/register",
-  forgotPassword: "https://app.fuzevpn.com/forgot-password",
   dashboard: "https://app.fuzevpn.com/dashboard",
   extensionConnect: "https://app.fuzevpn.com/extension/connect",
 } as const;

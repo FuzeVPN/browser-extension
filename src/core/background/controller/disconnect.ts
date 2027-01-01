@@ -3,54 +3,11 @@
 import { hurryNativeReads } from "../../shared/read-deadline";
 import type { CommandResult } from "../../shared/messages";
 import { LocalError, mapError, failedCommand, supersededCommand, twice } from "./support";
-import type { Scope, Controller as AppController } from "./context";
-
-type Context = Scope<
-  | "accountRefusalPending"
-  | "activeSession"
-  | "assertCurrent"
-  | "beginDiagnosticAccountChange"
-  | "commandRevision"
-  | "confirmRouteReleased"
-  | "confirmStopped"
-  | "credentialsAllowed"
-  | "disconnectInitialized"
-  | "enterFailure"
-  | "exclusionsInterrupted"
-  | "followRequestedLocation"
-  | "forgetInvalidAccount"
-  | "inspectSafety"
-  | "isCurrent"
-  | "latestStop"
-  | "localStops"
-  | "locationChange"
-  | "locationChangeOf"
-  | "operationId"
-  | "orderStop"
-  | "pendingSessions"
-  | "persisted"
-  | "prepareCleanupBeforeStop"
-  | "publish"
-  | "releaseProtection"
-  | "remoteSessions"
-  | "retiredSessionIds"
-  | "routeIsIdle"
-  | "runStop"
-  | "safeRevokeMany"
-  | "safetyStatus"
-  | "security"
-  | "startRecovery"
-  | "startupGuardFailure"
-  | "startupRecoveryCommands"
-  | "startupSecondaryStorageLoaded"
-  | "stopCarriedOut"
-  | "withStateMutation",
-  "proxy" | "safety" | "storage"
->;
+import type { Context } from "./context";
 
 export async function disconnectInitialized(
   this: Context,
-  interrupted: AppController["locationChange"] = null,
+  interrupted: Context["locationChange"] = null,
 ): Promise<CommandResult> {
   const operation = this.startRecovery(
     undefined,
@@ -181,7 +138,7 @@ export async function confirmStopped(this: Context, id: number): Promise<void> {
   const unverified = () =>
     this.isCurrent(id) &&
     !this.security.protectionRequested &&
-    !this.exclusionsInterrupted() &&
+    !this.exclusions.interrupted &&
     this.safetyStatus.blockingScope === "unverified";
   if (!unverified()) return;
   const status = await this.dependencies.safety.inspect().catch(() => null);

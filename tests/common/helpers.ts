@@ -28,13 +28,10 @@ import type { AlarmService } from "../../src/core/background/session-refresh";
 import { AppController } from "../../src/core/background/state-machine";
 import type { DiagnosticResponse } from "../../src/core/shared/diagnostics-ui";
 import type { AppSnapshot } from "../../src/core/shared/state";
-import {
-  DEFAULT_SECURITY_STATE,
-  type SecurityState,
-  type SecurityStatus,
-} from "../../src/core/shared/security";
+import { type SecurityState, type SecurityStatus } from "../../src/core/shared/security";
 import type { SecurityStorage, StopOrder } from "../../src/core/storage/security-storage";
-import type { NetworkSafetyService } from "../../src/core/background/network-safety";
+import { SafetyError, type NetworkSafetyService } from "../../src/core/background/network-safety";
+import { sameEndpoint } from "../../src/platform/contracts/proxy";
 import {
   EMPTY_PERSISTED_STATE,
   EMPTY_TRANSIENT_STATE,
@@ -328,7 +325,7 @@ export class FakeIdentity implements DeviceIdentityService {
   }
 
   async migrateLegacy(userId: string, expectedDeviceId: string): Promise<void> {
-    if (this.legacyDeviceId !== expectedDeviceId) throw new Error("legacy_identity_changed");
+    if (this.legacyDeviceId !== expectedDeviceId) return;
     this.deviceIds.set(userId, expectedDeviceId);
     this.legacyDeviceId = null;
     this.generatedFor.add(userId);
@@ -426,9 +423,7 @@ export class FakeProxy implements ProxyService {
     this.activeExclusions = structuredClone(this.exclusions);
   }
   async isExclusionConfiguration(): Promise<boolean> {
-    return (
-      !this.active || JSON.stringify(this.activeExclusions) === JSON.stringify(this.exclusions)
-    );
+    return this.level === "controllable_by_this_extension" || (await this.isGuardedConfiguration());
   }
   level: ProxyControlLevel = "controllable_by_this_extension";
   active: ProxySession | null = null;
@@ -499,7 +494,11 @@ export class FakeProxy implements ProxyService {
   }
 
   async isActiveConfiguration(session: ProxySession): Promise<boolean> {
-    return this.active?.id === session.id && this.level === "controlled_by_this_extension";
+    return (
+      this.active !== null &&
+      sameEndpoint(this.active, session) &&
+      (await this.isGuardedConfiguration())
+    );
   }
 
   async isConfiguredProxyChallenge(challenger: ProxyChallenger): Promise<boolean> {
@@ -551,7 +550,13 @@ export class FakeSafety implements NetworkSafetyService {
     entries: import("../../src/core/shared/site-exclusions").SiteExclusion[] | null,
   ): Promise<void> {
     this.exclusionGuard = structuredClone(entries);
+    this.withdrawAllowance();
   }
+  hasExclusionGuard(): boolean {
+    return this.exclusionGuard !== null;
+  }
+  async assertExclusionControl(): Promise<void> {}
+  async validateExclusions(): Promise<void> {}
   exclusions: import("../../src/core/shared/site-exclusions").SiteExclusion[] = [];
   configureExclusions(
     entries: import("../../src/core/shared/site-exclusions").SiteExclusion[],
@@ -560,21 +565,32 @@ export class FakeSafety implements NetworkSafetyService {
   }
   status: SecurityStatus = { trafficBlocked: false, webRtcProtected: false, filterActive: false };
   events: string[] = [];
+  /** The rule of the kill switch, which blocks whenever the allowance is withdrawn. */
+  private baseline = false;
+  private withdrawAllowance(): void {
+    if (this.status.filterActive)
+      this.status.trafficBlocked = this.baseline || this.exclusionGuard !== null;
+  }
   async suspend(): Promise<void> {
     this.events.push("suspend");
+    this.withdrawAllowance();
   }
   async block(kill: boolean): Promise<void> {
     this.events.push("block");
-    this.status.trafficBlocked = kill;
+    this.baseline = kill;
+    this.status.trafficBlocked = kill || this.exclusionGuard !== null;
     this.status.filterActive = true;
   }
   async allow(): Promise<void> {
     this.events.push("allow");
+    if (this.exclusionGuard !== null || !this.status.filterActive)
+      throw new SafetyError("traffic_guard_failed");
     this.status.trafficBlocked = false;
   }
   async release(): Promise<void> {
     this.exclusionGuard = null;
     this.events.push("release");
+    this.baseline = false;
     this.status.trafficBlocked = false;
     this.status.filterActive = false;
   }
@@ -610,15 +626,7 @@ export class FakeSecurityStorage implements SecurityStorage {
   async writeStopOrder(order: StopOrder | null): Promise<void> {
     this.stopOrder = order;
   }
-  async read(
-    legacyAutoConnect: boolean,
-    selectedLocationId: string | null,
-  ): Promise<SecurityState> {
-    this.state ??= {
-      ...DEFAULT_SECURITY_STATE,
-      protectionRequested: legacyAutoConnect,
-      selectedLocationId,
-    };
+  async read(): Promise<SecurityState | null> {
     return structuredClone(this.state);
   }
   async write(state: SecurityState, commit?: LocalCommit): Promise<void> {

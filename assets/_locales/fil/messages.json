@@ -38,9 +38,6 @@
   "email": {
     "message": "Email address"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Password"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Nagsa-sign in…"
-  },
-  "forgotPassword": {
-    "message": "Nakalimutan ang password?"
-  },
-  "createAccount": {
-    "message": "Gumawa ng account"
   },
   "settings": {
     "message": "Mga setting"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN device"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy ng browser"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "wala"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Tanggalin ang device"
   },
-  "deleteDeviceNamed": {
-    "message": "Tanggalin ang device na $1"
-  },
   "confirmDeleteDevice": {
     "message": "Alisin ang “$1”? Hihinto ang mga koneksyon nito sa VPN at aalisin ang mga profile nito."
-  },
-  "resetDevice": {
-    "message": "I-reset ang device"
-  },
-  "confirmResetDevice": {
-    "message": "I-reset ang extension na ito? Irerehistro ito bilang bagong device sa susunod na gamitin mo ito."
   },
   "signOutAccount": {
     "message": "Mag-sign out sa account"

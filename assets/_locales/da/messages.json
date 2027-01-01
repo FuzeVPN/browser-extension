@@ -38,9 +38,6 @@
   "email": {
     "message": "E-mailadresse"
   },
-  "emailPlaceholder": {
-    "message": "dig@eksempel.dk"
-  },
   "password": {
     "message": "Adgangskode"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Logger ind…"
-  },
-  "forgotPassword": {
-    "message": "Glemt adgangskoden?"
-  },
-  "createAccount": {
-    "message": "Opret en konto"
   },
   "settings": {
     "message": "Indstillinger"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN-enhed"
   },
-  "profile_browser_proxy": {
-    "message": "Browserproxy"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "ingen"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Slet enhed"
   },
-  "deleteDeviceNamed": {
-    "message": "Slet enheden $1"
-  },
   "confirmDeleteDevice": {
     "message": "Fjern ”$1”? VPN-forbindelserne afbrydes, og profilerne fjernes."
-  },
-  "resetDevice": {
-    "message": "Nulstil enhed"
-  },
-  "confirmResetDevice": {
-    "message": "Nulstil denne udvidelse? Den registreres som en ny enhed, næste gang du bruger den."
   },
   "signOutAccount": {
     "message": "Log ud af kontoen"

@@ -29,7 +29,7 @@ async function settleBackground() {
 }
 
 function tracedHarness(
-  onConnectionEvent: NonNullable<ControllerDependencies["onConnectionEvent"]>,
+  onConnectionEvent: ReturnType<NonNullable<ControllerDependencies["captureConnectionEvents"]>>,
   resolveAutomaticLocation?: ControllerDependencies["resolveAutomaticLocation"],
 ) {
   const h = createHarness({ persisted: authenticatedState() });
@@ -43,7 +43,7 @@ function tracedHarness(
     safety: h.safety,
     now: () => NOW,
     onStateChanged: (snapshot) => h.snapshots.push(snapshot),
-    onConnectionEvent,
+    captureConnectionEvents: () => onConnectionEvent,
     resolveAutomaticLocation,
   });
   return h;

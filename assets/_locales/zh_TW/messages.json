@@ -38,9 +38,6 @@
   "email": {
     "message": "電子郵件地址"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "密碼"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "正在登入..."
-  },
-  "forgotPassword": {
-    "message": "忘記密碼？"
-  },
-  "createAccount": {
-    "message": "建立帳戶"
   },
   "settings": {
     "message": "設定"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN設備"
   },
-  "profile_browser_proxy": {
-    "message": "瀏覽器代理"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "無"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "刪除設備"
   },
-  "deleteDeviceNamed": {
-    "message": "刪除裝置「$1」"
-  },
   "confirmDeleteDevice": {
     "message": "刪除“$1”？其 VPN 連線將停止，其設定檔將被刪除。"
-  },
-  "resetDevice": {
-    "message": "重置裝置"
-  },
-  "confirmResetDevice": {
-    "message": "重置此擴充功能？下次使用時，它將被註冊為新設備。"
   },
   "signOutAccount": {
     "message": "登出帳戶"

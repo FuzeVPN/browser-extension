@@ -38,9 +38,6 @@
   "email": {
     "message": "E-postadresse"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Passord"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Logger på …"
-  },
-  "forgotPassword": {
-    "message": "Glemt passord?"
-  },
-  "createAccount": {
-    "message": "Opprett en konto"
   },
   "settings": {
     "message": "Innstillinger"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN-enhet"
   },
-  "profile_browser_proxy": {
-    "message": "Nettleserproxy"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "ingen"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Slett enhet"
   },
-  "deleteDeviceNamed": {
-    "message": "Slett enheten $1"
-  },
   "confirmDeleteDevice": {
     "message": "Vil du fjerne «$1»? VPN-tilkoblingene vil stoppe og profilene vil bli fjernet."
-  },
-  "resetDevice": {
-    "message": "Tilbakestill enheten"
-  },
-  "confirmResetDevice": {
-    "message": "Vil du tilbakestille denne utvidelsen? Den vil bli registrert som en ny enhet neste gang du bruker den."
   },
   "signOutAccount": {
     "message": "Logg av kontoen"

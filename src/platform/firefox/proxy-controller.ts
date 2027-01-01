@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { ProxySession } from "../../core/api/types";
-import { API_BASE_URL, STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../core/shared/config";
+import { API_BASE_URL } from "../../core/shared/config";
 import {
-  boundedCall,
   boundedRead,
   helpfulRead,
   nativeRead,
   unlessSilent,
-  withReadDeadline,
 } from "../../core/shared/read-deadline";
-import {
-  MAX_SITE_EXCLUSIONS,
-  validateSiteExclusionPolicy,
-  type SiteExclusion,
-} from "../../core/shared/site-exclusions";
+import type { SiteExclusion } from "../../core/shared/site-exclusions";
+import { assertExclusions, ProxyEndpointHistory } from "../contracts/proxy-endpoints";
+import { validEndpoint } from "./proxy-endpoint";
 
 export const PROXY_BYPASS_LIST = [`${API_BASE_URL}:443`] as const;
 export const BLOCKING_PROXY_ENDPOINT = { host: "127.0.0.1", port: 9 } as const;
@@ -25,6 +21,7 @@ export { ProxyControlError } from "../contracts/proxy";
 export type { ProxyControlLevel, ProxyChallenger, ProxyService } from "../contracts/proxy";
 import {
   ProxyControlError,
+  sameEndpoint,
   type ProxyControlLevel,
   type ProxyChallenger,
   type ProxyService,
@@ -47,9 +44,7 @@ export async function protectedBrowserContexts(): Promise<boolean[]> {
 }
 
 export class PlatformProxyService implements ProxyService {
-  private readonly usedEndpoints = new Map<string, ProxyChallenger>();
-  private endpointStorage: Promise<void> = Promise.resolve();
-  private endpointRead?: Promise<void>;
+  private readonly history = new ProxyEndpointHistory(() => browser.storage.session);
   private exclusions: SiteExclusion[] = [];
 
   configureExclusions(entries: SiteExclusion[]): void {
@@ -140,7 +135,7 @@ export class PlatformProxyService implements ProxyService {
     ).saved;
     // A request may receive its first 407 after this proxy is cleared. Keep only
     // its endpoint (never credentials) for canceling those late challenges.
-    await this.rememberEndpoint(session);
+    await this.history.remember(session);
     await browser.proxy.settings.set({
       scope: "regular",
       value,
@@ -158,7 +153,7 @@ export class PlatformProxyService implements ProxyService {
       current.levelOfControl === "controlled_by_this_extension" &&
       readProxyConfiguration(current.value);
     const endpoint = configuration ? configuration.endpoint : BLOCKING_PROXY_ENDPOINT;
-    this.usedEndpoints.set(endpointKey(endpoint), endpoint);
+    this.history.add(endpoint);
     await browser.proxy.settings.set({
       scope: "regular",
       value: proxyConfig(endpoint, this.exclusions),
@@ -187,7 +182,7 @@ export class PlatformProxyService implements ProxyService {
       // Also covers a configuration created before endpoint tracking existed.
       // Failure to persist this cancel-only history must not prevent the change.
       return {
-        saved: boundedRead(this.rememberEndpoint(configuration.endpoint)).catch(() => undefined),
+        saved: boundedRead(this.history.remember(configuration.endpoint)).catch(() => undefined),
       };
     }
     return { saved: Promise.resolve() };
@@ -242,67 +237,9 @@ export class PlatformProxyService implements ProxyService {
     }
   }
 
-  async wasUsedProxyChallenge(challenger: ProxyChallenger): Promise<boolean> {
-    const key = endpointKey(challenger);
-    if (this.usedEndpoints.has(key)) return true;
-    // Lookups only merge into memory. They must never hold the write queue during removal.
-    this.endpointRead ??= this.loadEndpoints().finally(() => {
-      this.endpointRead = undefined;
-    });
-    await this.endpointRead;
-    return this.usedEndpoints.has(key);
+  wasUsedProxyChallenge(challenger: ProxyChallenger): Promise<boolean> {
+    return this.history.has(challenger);
   }
-
-  private async rememberEndpoint(endpoint: ProxyChallenger): Promise<void> {
-    const safe = { host: endpoint.host.toLowerCase(), port: endpoint.port };
-    this.usedEndpoints.set(endpointKey(safe), safe);
-    await this.withEndpointStorage(async () => {
-      await this.loadEndpoints();
-      // Memory-backed session storage survives background suspension, never a browser restart.
-      // Bounded, or one write which does not answer would refuse every later connection.
-      await boundedCall(
-        browser.storage.session.set({
-          [PROXY_ENDPOINTS_KEY]: [...this.usedEndpoints.values()],
-        }),
-      );
-    });
-  }
-
-  private async loadEndpoints(): Promise<void> {
-    const stored = await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) =>
-      wait(browser.storage.session.get(PROXY_ENDPOINTS_KEY)),
-    );
-    const values: unknown = stored[PROXY_ENDPOINTS_KEY];
-    if (!Array.isArray(values)) return;
-    for (const value of values as unknown[]) {
-      if (!value || typeof value !== "object") continue;
-      const item = value as Record<string, unknown>;
-      if (
-        typeof item.host !== "string" ||
-        !item.host ||
-        item.host.length > 253 ||
-        typeof item.port !== "number" ||
-        !Number.isInteger(item.port) ||
-        item.port < 1 ||
-        item.port > 65535
-      )
-        continue;
-      const endpoint = { host: item.host.toLowerCase(), port: item.port };
-      this.usedEndpoints.set(endpointKey(endpoint), endpoint);
-    }
-  }
-
-  private async withEndpointStorage(operation: () => Promise<void>): Promise<void> {
-    const pending = this.endpointStorage.then(operation);
-    this.endpointStorage = pending.catch(() => undefined);
-    await pending;
-  }
-}
-
-const PROXY_ENDPOINTS_KEY = "fuzevpnProxyEndpoints";
-
-function endpointKey(endpoint: ProxyChallenger): string {
-  return JSON.stringify([endpoint.host.toLowerCase(), endpoint.port]);
 }
 
 export function proxyConfig(
@@ -357,13 +294,6 @@ export function readProxyConfiguration(value: unknown): FirefoxProxyConfiguratio
   }
 }
 
-/** Inspect Firefox's effective request route instead of merely its configured PAC URL. */
-export function requestUsesProxy(proxyInfo: unknown, endpoint: ProxyChallenger): boolean {
-  if (!proxyInfo || typeof proxyInfo !== "object") return false;
-  const route = proxyInfo as { type?: unknown; host?: unknown; port?: unknown };
-  return route.type === "https" && validEndpoint(route) && sameEndpoint(route, endpoint);
-}
-
 function pacScript(configuration: FirefoxProxyConfiguration): string {
   // URL/host comparisons avoid PAC functions which trigger local DNS queries.
   // DIRECT is limited to the exact HTTPS control API and the user's excluded destinations.
@@ -393,46 +323,7 @@ function matches(value: unknown, session: ProxyChallenger, exclusions: SiteExclu
   );
 }
 
-function assertExclusions(entries: SiteExclusion[]): void {
-  // Internal route intersections may exceed a single user policy's 100 entries.
-  if (
-    !Array.isArray(entries) ||
-    entries.length > MAX_SITE_EXCLUSIONS * 2 ||
-    !validateSiteExclusionPolicy({
-      revision: 0,
-      enabled: true,
-      entries: entries.slice(0, MAX_SITE_EXCLUSIONS),
-    }) ||
-    !validateSiteExclusionPolicy({
-      revision: 0,
-      enabled: true,
-      entries: entries.slice(MAX_SITE_EXCLUSIONS),
-    }) ||
-    new Set(entries.map((entry) => entry.domain)).size !== entries.length
-  ) {
-    throw new ProxyControlError("configuration_rejected");
-  }
-}
-
-function validEndpoint(value: unknown): value is ProxyChallenger {
-  if (!value || typeof value !== "object") return false;
-  const endpoint = value as ProxyChallenger;
-  return (
-    typeof endpoint.host === "string" &&
-    endpoint.host.length <= 253 &&
-    /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(endpoint.host) &&
-    !endpoint.host.includes("..") &&
-    Number.isInteger(endpoint.port) &&
-    endpoint.port >= 1 &&
-    endpoint.port <= 65535
-  );
-}
-
 function matchesChallenger(value: browser.proxy.ProxyConfig, challenger: ProxyChallenger): boolean {
   const configuration = readProxyConfiguration(value);
   return !!configuration && sameEndpoint(configuration.endpoint, challenger);
-}
-
-function sameEndpoint(left: ProxyChallenger, right: ProxyChallenger): boolean {
-  return left.host.toLowerCase() === right.host.toLowerCase() && left.port === right.port;
 }

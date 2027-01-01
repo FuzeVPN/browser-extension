@@ -3,25 +3,7 @@
 import type { ProxySession } from "../../api/types";
 import type { AppErrorCode } from "../../shared/state";
 import { LocalError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "assertNoProxyRefusal"
-  | "authorizedSessionId"
-  | "credentialsAllowed"
-  | "hasProxyRefusal"
-  | "isProxyExpired"
-  | "isRetainedSession"
-  | "persisted"
-  | "proxyRefusal"
-  | "security"
-  | "sessionProxyRefusals"
-  | "startupGeneration"
-  | "startupProxyErrorCode"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
->;
+import type { Context } from "./context";
 
 /**
  * A startup failure of its endpoint or a current TLS refusal of the session itself
@@ -54,9 +36,7 @@ export function assertNoProxyRefusal(this: Context, session: ProxySession): void
   if (refusal) throw new LocalError(refusal);
 }
 
-export function clearStartupProxyFailures(
-  this: Scope<"startupProxyFailureOverflow" | "startupProxyFailures">,
-): void {
+export function clearStartupProxyFailures(this: Context): void {
   this.startupProxyFailures.length = 0;
   this.startupProxyFailureOverflow = false;
 }
@@ -65,10 +45,7 @@ export function startupProxyErrorCode(this: Context, session: ProxySession): App
   if (this.startupProxyFailureOverflow) return "proxy_unavailable";
   return (
     this.startupProxyFailures.find(
-      (failure) =>
-        failure.generation === (this.startupGeneration || 1) &&
-        failure.host === session.host.toLowerCase() &&
-        failure.port === session.port,
+      (failure) => failure.host === session.host.toLowerCase() && failure.port === session.port,
     )?.error ?? null
   );
 }

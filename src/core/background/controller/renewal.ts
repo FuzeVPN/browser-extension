@@ -24,59 +24,7 @@ import {
   isUndatedProofRefusal,
   persistently,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "allowExplicitDeviceRecovery"
-  | "assertCurrent"
-  | "assertServerReachable"
-  | "assertSessionLocation"
-  | "authorizeSession"
-  | "authorizedSessionId"
-  | "captureConnectionObserver"
-  | "captureConnectionTrace"
-  | "clearCapacityBlock"
-  | "commitCreationMarker"
-  | "createSignedProxySession"
-  | "credentialsAllowed"
-  | "deviceSessionRevision"
-  | "discardSupersededSession"
-  | "enterFailure"
-  | "expireSession"
-  | "expiryReconnection"
-  | "followSessionClock"
-  | "forgetCompletedToken"
-  | "handleOperationError"
-  | "hasProxyRefusal"
-  | "hastenAccount"
-  | "installRenewal"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "operationId"
-  | "pendingSessions"
-  | "persisted"
-  | "publish"
-  | "reconnectDueAt"
-  | "refreshResumeAt"
-  | "renewal"
-  | "retainAfterRenewalFailure"
-  | "retiredSessions"
-  | "safeRevoke"
-  | "scheduleSession"
-  | "security"
-  | "serverDelayRemaining"
-  | "serverRetryDeadline"
-  | "sessionActivatedAt"
-  | "sessionRenewals"
-  | "settleAbandonedCreation"
-  | "settleFailedCreation"
-  | "snapshot"
-  | "startOperation"
-  | "withStateMutation"
-  | "writeTransient",
-  "alarms" | "now" | "proxy" | "storage"
->;
+import type { Context } from "./context";
 
 /** Capture the session and its owner before any asynchronous check. */
 function renewalSource(context: Context) {
@@ -137,8 +85,8 @@ function finishRenewal(
 
 export async function refreshProxySession(
   this: Context,
-  manual = false,
-  observer = this.captureConnectionObserver(),
+  manual: boolean,
+  observer: ConnectionRecorder,
 ): Promise<CommandResult> {
   const source = renewalSource(this);
   if (!source) return supersededCommand();
@@ -147,10 +95,8 @@ export async function refreshProxySession(
     await this.expireSession();
     return { ok: false, commandError: "session_expired" };
   }
-  let operation: { id: number; signal?: AbortSignal; trace: ConnectionRecorder } = {
-    id: this.operationId,
-    trace: this.captureConnectionTrace(this.operationId, observer),
-  };
+  // The operation found in place, until the renewal starts its own.
+  let id = this.operationId;
   const retiredBefore = this.retiredSessions.filter(
     ({ expiresAt }) => Date.parse(expiresAt) > this.dependencies.now(),
   );
@@ -158,18 +104,19 @@ export async function refreshProxySession(
   let attempts = initialAttempts(this, previous, manual);
   try {
     await this.dependencies.proxy.assertControllable();
-    this.assertCurrent(operation.id);
+    this.assertCurrent(id);
     const transient = await fromStorage(boundedRead(this.dependencies.storage.readTransient()));
     attempts = manual ? 0 : transient.refreshAttempts;
-    this.assertCurrent(operation.id);
+    this.assertCurrent(id);
     // An earlier renewal may have installed its session, with an alarm of its own.
     if (this.activeSession !== previous) return supersededCommand();
     // A deferred or exhausted retry only maintains its alarm. It must not
     // supersede an exclusion transaction that will restore this live session.
-    const deferral = deferRenewalIfNeeded(this, operation.id, previous, transient, manual);
+    const deferral = deferRenewalIfNeeded(this, id, previous, transient, manual);
     if (deferral) return deferredRenewalResult(this, await deferral);
-    operation = this.startOperation(observer);
-    this.renewal = operation.id;
+    const operation = this.startOperation(observer);
+    id = operation.id;
+    this.renewal = id;
     this.publish({
       status: "refreshing",
       protected: !this.hasProxyRefusal(previous),
@@ -200,7 +147,7 @@ export async function refreshProxySession(
     await this.installRenewal(operation.id, previous, replacement, retiredBefore);
     return { ok: true };
   } catch (error) {
-    if (!this.isCurrent(operation.id)) {
+    if (!this.isCurrent(id)) {
       if (replacement) {
         await this.discardSupersededSession(replacement, token);
         await this.settleAbandonedCreation(token, { session: replacement });
@@ -218,7 +165,7 @@ export async function refreshProxySession(
     }
     const retain = () =>
       this.retainAfterRenewalFailure({
-        id: operation.id,
+        id,
         previous,
         replacement,
         retiredBefore,
@@ -232,10 +179,10 @@ export async function refreshProxySession(
     } catch {
       /* Any unverifiable fallback is handled by the persistent guard below. */
     }
-    if (!retained && this.isCurrent(operation.id)) await this.enterFailure(error, operation.id);
+    if (!retained && this.isCurrent(id)) await this.enterFailure(error, id);
     return failedCommand(error);
   } finally {
-    finishRenewal(this, operation.id, replacement, token);
+    finishRenewal(this, id, replacement, token);
   }
 }
 

@@ -53,7 +53,6 @@ import {
   DIAGNOSTIC_HISTORY_ALARM,
 } from "../diagnostics/service";
 import { isDiagnosticRequest } from "../shared/diagnostics-ui";
-import type { DiagnosticReadModel } from "../diagnostics/collector";
 import { readDiagnosticProbe } from "../diagnostics/probe";
 import { canSendDiagnostics } from "../shared/data-consent";
 
@@ -108,36 +107,12 @@ let routeGuardRead: Promise<RouteGuardState> | null = null;
 const proxy = new PlatformProxyService();
 const safety = new PlatformNetworkSafetyService();
 const siteExclusionStorage = new ExtensionSiteExclusionStorage();
-const CONNECTION_JOURNAL_KEY = "fuzevpnConnectionJournal";
 const connectionJournal = new ConnectionJournal({
-  storage: {
-    async read() {
-      return (await extensionApi.storage.session.get(CONNECTION_JOURNAL_KEY))[
-        CONNECTION_JOURNAL_KEY
-      ];
-    },
-    async write(events) {
-      await extensionApi.storage.session.set({ [CONNECTION_JOURNAL_KEY]: events });
-    },
-  },
   now: Date.now,
-  onChanged: () => diagnosticObserver.current?.connectionHistoryChanged(),
+  onChanged: () => diagnostics.connectionHistoryChanged(),
 });
 let lastConnectionState = "";
 let connectionHistoryOwnerEstablished = false;
-/** When this worker's script started: an alarm due before it is what started the worker. */
-const workerStartedAt = Date.now();
-/**
- * True while this worker has only served the history purge alarm which started it.
- * Technical history is retained ten minutes and purged by that alarm. Whatever the
- * start-up of such a worker recorded would need a purge of its own ten minutes later,
- * which would start the next worker, and so on for as long as the browser stays open.
- * This start-up therefore records nothing; history is kept again from the first event
- * which is not the purge itself.
- */
-let purgeOnlyWorker = false;
-let workerActivity = false;
-const diagnosticObserver: { current: DiagnosticService | null } = { current: null };
 let signalDiagnosticReady: () => void = () => undefined;
 const diagnosticReady = new Promise<void>((resolve) => {
   signalDiagnosticReady = resolve;
@@ -192,13 +167,7 @@ const controller = new AppController({
   // A connection made after a restoration is a real attempt: its outcome is recorded
   // as its own event, whatever started the worker.
   onStartupConnection: (ended) => runBackgroundEvent("startup_connection", () => ended),
-  onConnectionEvent: recordConnectionEvent,
-  captureConnectionEvents: () => {
-    const record = connectionJournal.capture();
-    return (event) => {
-      if (!purgeOnlyWorker) record(event);
-    };
-  },
+  captureConnectionEvents: () => connectionJournal.capture(),
   onDiagnosticAccountChanged: () => {
     // A replacement session can have the same owner, including A → B → A.
     viewGeneration++;
@@ -207,8 +176,7 @@ const controller = new AppController({
     // replaced nothing: its failure belongs to the history which it found.
     const replaced =
       !connectionHistoryOwnerEstablished || controller.getSnapshot().profile !== null;
-    if (diagnosticObserver.current) diagnosticObserver.current.syncAccount(replaced);
-    else connectionJournal.clear();
+    diagnostics.syncAccount(replaced);
   },
   resolveAutomaticLocation: async (catalog, requestedMode) => {
     await locations.initialize();
@@ -228,10 +196,7 @@ const silentAlarms = ALARMS_CAN_BE_SILENT
         },
       },
       inUse: () => controller.isSessionInUse(),
-      relieve: () => {
-        noteWorkerActivity();
-        return controller.relieveSilentAlarms();
-      },
+      relieve: () => controller.relieveSilentAlarms(),
       now: Date.now,
     })
   : null;
@@ -357,32 +322,24 @@ function exclusionReset(
   };
 }
 
-const diagnosticController: Partial<
-  Pick<AppController, "getDiagnosticAccount" | "getDiagnosticReadState" | "verifyDiagnosticProxy">
-> = controller;
 const diagnostics = new DiagnosticService({
   whenReady: () => diagnosticReady,
   connectionHistory: {
-    initialize: () => connectionJournal.initialize(),
     clear: () => connectionJournal.clear(),
-    confirmPersistence: () => connectionJournal.confirmPersistence(),
-    establish: () => connectionJournal.establish(),
-    // A restored journal has no trusted owner until account restoration and purge finish.
+    // No owner is known until the account is restored.
     count: () =>
       connectionHistoryOwnerEstablished && controller.hasRestoredAccount()
         ? connectionJournal.count()
         : 0,
-    pruneExpired: () => connectionJournal.pruneExpired(),
-    nextExpiry: () => connectionJournal.nextExpiry(),
   },
-  read: diagnosticReadState,
-  getAccount: () => diagnosticController.getDiagnosticAccount?.() ?? null,
+  read: () => controller.getDiagnosticReadState(),
+  getAccount: () => controller.getDiagnosticAccount(),
   fetch: accountSessions.fetcher(globalThis.fetch.bind(globalThis)),
   canSendDiagnostics,
   inspectSafety: () => safety.inspect(),
   inspectWebRtc,
   getProxyControl: () => proxy.getControlLevel(),
-  verifyProxy: () => diagnosticController.verifyDiagnosticProxy?.() ?? Promise.resolve(null),
+  verifyProxy: () => controller.verifyDiagnosticProxy(),
   probe: () =>
     readDiagnosticProbe({
       getSnapshot: () => controller.getSnapshot(),
@@ -398,16 +355,13 @@ const diagnostics = new DiagnosticService({
       .catch(() => undefined);
   },
 });
-diagnosticObserver.current = diagnostics;
 void diagnostics.initialize().catch(() => undefined);
 
 /** The popup is in the foreground: the access token its account needs next is renewed. */
 function renewAccountSession(): void {
-  const account = diagnosticController.getDiagnosticAccount?.();
+  const account = controller.getDiagnosticAccount();
   if (account) accountSessions.touch(account.token);
 }
-
-const actionIconCache = new Map<string, ImageData>();
 
 new ProxyAuthHandler({
   getSession: () => controller.getActiveSession(),
@@ -415,7 +369,6 @@ new ProxyAuthHandler({
   wasUsedProxyChallenge: (challenger) => proxy.wasUsedProxyChallenge(challenger),
   isSessionCurrent: (session) => controller.isSessionCurrentForProxyAuth(session),
   onAuthenticationFailure: async (session) => {
-    noteWorkerActivity();
     const record = diagnostics.capture("proxy_authentication");
     const started = Date.now();
     try {
@@ -428,7 +381,7 @@ new ProxyAuthHandler({
     }
   },
   onRequest: () => {
-    if (controller.noteRequest()) noteWorkerActivity();
+    controller.noteRequest();
     // The clock may just have been set back.
     silentAlarms?.check();
   },
@@ -442,7 +395,6 @@ extensionApi.runtime.onMessage.addListener((message: unknown, sender, sendRespon
     !sender.url?.startsWith(extensionApi.runtime.getURL(""))
   )
     return false;
-  noteWorkerActivity();
   if (
     message &&
     typeof message === "object" &&
@@ -509,12 +461,6 @@ function carryOut(
 extensionApi.alarms.onAlarm.addListener((alarm) => {
   silentAlarms?.delivered();
   if (alarm.name === DIAGNOSTIC_HISTORY_ALARM) {
-    // Due before this worker existed: the purge started it, and nothing else has.
-    if (alarm.scheduledTime <= workerStartedAt && !workerActivity && !purgeOnlyWorker) {
-      purgeOnlyWorker = true;
-      // What this start-up has already recorded is dropped with the rest.
-      connectionJournal.clear();
-    }
     void diagnostics.historyAlarm().catch(() => undefined);
     return;
   }
@@ -575,10 +521,9 @@ runBackgroundEvent("initialize", async () => {
 function establishConnectionHistoryOwner(): boolean {
   if (!controller.hasRestoredAccount()) return false;
   if (!connectionHistoryOwnerEstablished) {
-    // Restored arrays have no owner. Start a known account/guest boundary before
-    // publishing or exporting them, including after an unread-storage recovery.
-    if (diagnosticObserver.current) diagnosticObserver.current.establishAccount();
-    else connectionJournal.establish();
+    // A restored history has no owner. Start a known account/guest boundary before
+    // publishing or exporting one, including after an unread-storage recovery.
+    diagnostics.establishAccount();
     connectionHistoryOwnerEstablished = true;
     lastConnectionState = "";
   }
@@ -596,22 +541,12 @@ async function readConnectionJournal() {
       journal: {
         schemaVersion: 1,
         extensionVersion: extensionApi.runtime.getManifest().version,
-        events: await connectionJournal.snapshot(),
+        events: connectionJournal.snapshot(),
       },
     };
   } catch {
     return { ok: false, error: "storage_unavailable" };
   }
-}
-
-/** Anything but the purge alarm and the start-up it caused: history is kept again. */
-function noteWorkerActivity(): void {
-  workerActivity = true;
-  if (!purgeOnlyWorker) return;
-  purgeOnlyWorker = false;
-  // The journal starts from the state this activity found.
-  lastConnectionState = "";
-  if (connectionHistoryOwnerEstablished) recordConnectionState(controller.getSnapshot());
 }
 
 /**
@@ -643,17 +578,13 @@ function recordStartup(result: CommandResult, elapsed: number): void {
   void diagnostics
     .startupNews(outcome)
     .then((news) => {
-      if (!news) return;
-      // History is kept from here on, starting from the state this start-up left.
-      noteWorkerActivity();
-      record(result, elapsed);
+      if (news) record(result, elapsed);
     })
     .catch(() => undefined);
 }
 
 function runBackgroundEvent(event: string, operation: () => Promise<unknown>): void {
   const startup = event === "initialize";
-  if (!startup && event !== "state_publication") noteWorkerActivity();
   const started = Date.now();
   const capturedDiagnostic = diagnostics.capture(event);
   const recordDiagnostic: typeof capturedDiagnostic = (result, elapsed) => {
@@ -662,15 +593,14 @@ function runBackgroundEvent(event: string, operation: () => Promise<unknown>): v
   };
   const readSignature = () => {
     try {
-      const model = diagnosticController.getDiagnosticReadState?.();
-      const snapshot = model?.snapshot ?? controller.getSnapshot();
+      const { snapshot, reconnectAttempts } = controller.getDiagnosticReadState();
       return {
         error: snapshot.error,
         value: JSON.stringify([
           snapshot.error,
           snapshot.status,
           snapshot.nextRetryAt,
-          model?.reconnectAttempts ?? null,
+          reconnectAttempts,
         ]),
       };
     } catch {
@@ -1035,7 +965,6 @@ function assertAvailableLocation(
 }
 
 function recordConnectionEvent(event: ConnectionTrace): void {
-  if (purgeOnlyWorker) return;
   try {
     connectionJournal.record(event);
   } catch {
@@ -1156,8 +1085,8 @@ function publishSnapshot(snapshot: AppSnapshot): void {
   }
   recordConnectionState(snapshot);
   try {
-    diagnosticObserver.current?.syncAccount();
-    diagnosticObserver.current?.observeRecovery();
+    diagnostics.syncAccount();
+    diagnostics.observeRecovery();
   } catch {
     /* Diagnostics cannot interrupt state publication. */
   }
@@ -1283,23 +1212,6 @@ function queuePublication(): void {
   });
 }
 
-function diagnosticReadState(): DiagnosticReadModel {
-  if (diagnosticController.getDiagnosticReadState)
-    return diagnosticController.getDiagnosticReadState();
-  return {
-    snapshot: structuredClone(EMPTY_SNAPSHOT),
-    safety: {
-      trafficBlocked: false,
-      webRtcProtected: false,
-      filterActive: false,
-      blockingScope: "unverified",
-    },
-    reconnectAttempts: 0,
-    proxyCreationUncertain: false,
-    proxyCleanupUncertain: false,
-  };
-}
-
 async function verifyDiagnosticRoute(mode: "direct" | "vpn"): Promise<boolean> {
   const snapshot = controller.getSnapshot();
   if (snapshot.siteExclusions.pending || snapshot.siteExclusions.error || snapshot.trafficBlocked)
@@ -1313,7 +1225,7 @@ async function verifyDiagnosticRoute(mode: "direct" | "vpn"): Promise<boolean> {
   }
   if (!snapshot.protected || !status.filterActive) return false;
   return (
-    (await diagnosticController.verifyDiagnosticProxy?.()) === true &&
+    (await controller.verifyDiagnosticProxy()) === true &&
     (!snapshot.securityPreferences.webRtcProtectionEnabled || status.webRtcProtected)
   );
 }
@@ -1347,7 +1259,7 @@ async function verifyObservationRoute(mode: "direct" | "vpn"): Promise<boolean> 
  * Skip duplicate writes, including pending ones. A late native write may have
  * replaced a more recent one, so reapply the current value when that happens.
  */
-function toolbarField(write: (value: string, current: () => boolean) => Promise<boolean>) {
+function toolbarField(write: (value: string) => Promise<void>) {
   let latest: string;
   let issued: { value: string } | undefined;
   const update = (value: string): void => {
@@ -1355,9 +1267,9 @@ function toolbarField(write: (value: string, current: () => boolean) => Promise<
     latest = value;
     const request = { value };
     issued = request;
-    void write(value, () => issued === request).then(
-      (applied) => {
-        if (!applied || value === latest) return;
+    void write(value).then(
+      () => {
+        if (value === latest) return;
         issued = undefined;
         update(latest);
       },
@@ -1370,10 +1282,14 @@ function toolbarField(write: (value: string, current: () => boolean) => Promise<
   return update;
 }
 
-const showIcon = toolbarField(updateActionIcon);
+const showIcon = toolbarField(async (name) => {
+  // A relative path would start from this script, which is not at the root of the package.
+  await extensionApi.action.setIcon({
+    path: { 16: `/icons/${name}-16.png`, 32: `/icons/${name}-32.png` },
+  });
+});
 const showTitle = toolbarField(async (title) => {
   await extensionApi.action.setTitle({ title });
-  return true;
 });
 
 // The status indicator is built into the local icon. Chrome's own badge
@@ -1402,40 +1318,6 @@ function updateAction(snapshot: AppSnapshot): void {
     !snapshot.protected &&
     snapshot.blockingScope === "none";
   showTitle(language.message(exposed ? "statusProtectionUnavailable" : visual.titleKey));
-}
-
-async function updateActionIcon(name: string, current: () => boolean): Promise<boolean> {
-  const imageData: Record<number, ImageData> = {};
-  for (const size of [16, 32]) {
-    const cacheKey = `${name}-${String(size)}`;
-    let icon = actionIconCache.get(cacheKey);
-    if (!icon) {
-      icon = await loadActionIcon(name, size);
-      actionIconCache.set(cacheKey, icon);
-      if (!current()) return false;
-    }
-    imageData[size] = icon;
-  }
-  await extensionApi.action.setIcon({ imageData });
-  return true;
-}
-
-async function loadActionIcon(name: string, size: number): Promise<ImageData> {
-  const response = await globalThis.fetch(
-    extensionApi.runtime.getURL(`icons/${name}-${String(size)}.png`),
-    { cache: "force-cache" },
-  );
-  if (!response.ok) throw new Error("action_icon_unavailable");
-  const bitmap = await createImageBitmap(await response.blob());
-  try {
-    const canvas = new OffscreenCanvas(size, size);
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("action_icon_context_unavailable");
-    context.drawImage(bitmap, 0, 0, size, size);
-    return context.getImageData(0, 0, size, size);
-  } finally {
-    bitmap.close();
-  }
 }
 
 function statusVisual(status: MachineState): {

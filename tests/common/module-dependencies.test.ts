@@ -53,6 +53,10 @@ function importsFor(platform: string): Graph {
   return graph;
 }
 
+// A domain receives the controller under one of these names, reads its members directly
+// or passes it on. An alias or a destructuring would hide a member from the graph.
+const receivers = new Set(["this", "context", "controller"]);
+
 // Count the methods a domain requests, even when it only passes them to a callback.
 // Constructor subscriptions and helpers are part of the graph too.
 function controllerGraph(): Graph {
@@ -63,18 +67,21 @@ function controllerGraph(): Graph {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const names = new Set<string>();
     function visit(node: ts.Node): void {
-      if (ts.isTypeReferenceNode(node) && node.typeName.getText() === "Scope") {
-        const members = node.typeArguments?.[0];
-        if (!members) throw new Error("Missing controller scope in " + file);
-        for (const member of ts.isUnionTypeNode(members) ? members.types : [members]) {
-          if (member.kind === ts.SyntaxKind.NeverKeyword) continue;
-          if (!ts.isLiteralTypeNode(member) || !ts.isStringLiteral(member.literal))
-            throw new Error("Expected explicit controller members in " + file);
-          names.add(member.literal.text);
-        }
+      const { parent } = node;
+      if (ts.isTypeReferenceNode(node) && node.typeName.getText() === "Context") {
+        const named = ts.isParameter(parent) && receivers.has(parent.name.getText());
+        if (!named && !ts.isIndexedAccessTypeNode(parent))
+          throw new Error("Unexpected controller name in " + file + ": " + parent.getText());
       }
-      if (ts.isPropertyAccessExpression(node) && node.expression.kind === ts.SyntaxKind.ThisKeyword)
-        names.add(node.name.text);
+      if (receivers.has(node.getText())) {
+        if (ts.isPropertyAccessExpression(parent) && parent.expression === node)
+          names.add(parent.name.text);
+        else if (
+          !(ts.isParameter(parent) && parent.name === node) &&
+          !(ts.isCallExpression(parent) && parent.arguments.some((argument) => argument === node))
+        )
+          throw new Error("Hidden access to the controller in " + file + ": " + parent.getText());
+      }
       ts.forEachChild(node, visit);
     }
     for (const node of source.statements) {
@@ -111,6 +118,13 @@ describe("module dependencies", () => {
     checkAcyclic(graph);
   });
 
+  // The pages load the bridge: through that import, they also loaded the public suffix list.
+  it("keeps the Firefox proxy controller out of the bridge", () => {
+    const imports = importsFor("firefox").get("platform/firefox/bridge.ts");
+    expect(imports).toContain("platform/contracts/extension-api.ts");
+    expect(imports).not.toContain("platform/firefox/proxy-controller.ts");
+  });
+
   it("keeps the dependencies between controller domains acyclic", () => {
     const graph = controllerGraph();
     expect(graph.get(directory + "exclusions.ts")).toContain(directory + "operations.ts");
@@ -125,6 +139,6 @@ describe("module dependencies", () => {
       expect(targets.size, file + " -> " + [...targets].join(", ")).toBeLessThanOrEqual(15);
       total += targets.size;
     }
-    expect(total).toBeLessThanOrEqual(382);
+    expect(total).toBeLessThanOrEqual(381);
   });
 });

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import type { AppErrorCode, MachineState } from "../shared/state";
-import { withReadDeadline } from "../shared/read-deadline";
 
 const ACTIONS = [
   "connect",
@@ -99,41 +98,18 @@ export interface ConnectionEvent extends ConnectionTrace {
 const LIMIT = 200;
 const WINDOW_MS = 600_000;
 const MAX_SEQUENCE = 1_000_000_000;
-const RESTORE_TIMEOUT_MS = 1_000;
 
-/** Local, bounded observations only. Storage failures never reach VPN operations. */
+/**
+ * Local, bounded observations, kept in the memory of this worker only. Nothing would tell
+ * a later worker whose stored entries are, so none is stored.
+ */
 export class ConnectionJournal {
   private events: ConnectionEvent[] = [];
-  private pending: Omit<ConnectionEvent, "sequence">[] = [];
   private sequence = 0;
   private commandSequence = 0;
-  private initialized = false;
-  private cleared = false;
-  private writes: Promise<void> = Promise.resolve();
-  private writeQueued = false;
-  private revision = 0;
-  private persistedRevision = -1;
   private generation = 0;
-  /** The last sequence which storage restored: what follows was recorded by this worker. */
-  private restoredSequence = 0;
-  private readonly ready: Promise<void>;
 
-  constructor(
-    private readonly options: {
-      storage: {
-        read(): Promise<unknown>;
-        write(events: ConnectionEvent[]): Promise<void>;
-      };
-      now(): number;
-      onChanged?(): void;
-    },
-  ) {
-    this.ready = this.restore();
-  }
-
-  initialize(): Promise<void> {
-    return this.ready;
-  }
+  constructor(private readonly options: { now(): number; onChanged?(): void }) {}
 
   nextCommandId(): number {
     this.commandSequence = (this.commandSequence % MAX_SEQUENCE) + 1;
@@ -156,164 +132,44 @@ export class ConnectionJournal {
     try {
       if (generation !== this.generation) return;
       const safe = sanitize(event);
-      if (!safe) return;
-      const entry = { ...safe, at: this.options.now() };
-      if (!integer(entry.at, 0, 8_640_000_000_000_000)) return;
-      if (!this.initialized) {
-        this.pending.push(entry);
-        this.pending = this.pending.slice(-LIMIT);
-        this.changed();
-        return;
-      }
-      this.append(entry);
-      this.persist();
+      const at = this.options.now();
+      if (!safe || !integer(at, 0, 8_640_000_000_000_000)) return;
+      this.events.push({ ...safe, at, sequence: ++this.sequence });
+      this.prune();
       this.changed();
     } catch {
       /* Logging is optional, including malformed runtime input. */
     }
   }
 
-  async snapshot(): Promise<ConnectionEvent[]> {
-    await this.ready;
-    if (this.prune()) this.persist();
+  snapshot(): ConnectionEvent[] {
+    this.prune();
     return structuredClone(this.events);
   }
 
   clear(): void {
     this.generation++;
-    this.cleared = true;
     this.events = [];
-    this.pending = [];
-    this.revision++;
-    if (this.initialized) this.persist();
-    this.changed();
-  }
-
-  /** Automatic recording is best effort. A user-initiated purge needs a durable result. */
-  async confirmPersistence(): Promise<void> {
-    const revision = this.revision;
-    if (!this.initialized) await this.ready;
-    await this.writes;
-    // A coalesced write may include later events but still confirm the requested purge.
-    if (this.persistedRevision < revision) throw new Error("journal_write_unconfirmed");
-  }
-
-  /**
-   * Starts the history of the owner which a worker has just established. What storage
-   * restored is dropped, as nothing says whose it was. What this worker has recorded
-   * since it started is kept, and so are the recorders it has given: the command which
-   * starts a worker arrives before any owner is known, and belongs to that owner.
-   */
-  establish(): void {
-    // A restoration still reading storage keeps nothing of it either.
-    this.cleared = true;
-    this.events = this.events.filter((event) => event.sequence > this.restoredSequence);
-    this.revision++;
-    if (this.initialized) this.persist();
     this.changed();
   }
 
   count(): number {
-    if (this.prune()) this.persist();
-    return this.events.length + this.pending.length;
-  }
-
-  /** Maintenance is separate from VPN commands and also retries a failed durable purge. */
-  async pruneExpired(): Promise<void> {
-    await this.ready;
     this.prune();
-    if (this.revision !== this.persistedRevision) this.persist();
-    await this.writes;
+    return this.events.length;
   }
 
-  nextExpiry(): number | null {
-    const deadlines = [...this.events, ...this.pending].map((event) => event.at + WINDOW_MS + 1);
-    if (this.revision !== this.persistedRevision) deadlines.push(this.options.now() + 60_000);
-    return deadlines.length ? Math.min(...deadlines) : null;
-  }
-
-  private async restore(): Promise<void> {
-    try {
-      const stored = await withReadDeadline(RESTORE_TIMEOUT_MS, (wait) =>
-        wait(this.options.storage.read()),
-      );
-      if (!this.cleared && Array.isArray(stored)) {
-        const now = this.options.now();
-        for (const candidate of stored.slice(-LIMIT) as unknown[]) {
-          try {
-            const safe = sanitize(candidate);
-            const value = candidate as Record<string, unknown>;
-            if (
-              !safe ||
-              !integer(value.at, 0, 8_640_000_000_000_000) ||
-              value.at < now - WINDOW_MS ||
-              value.at > now ||
-              !integer(value.sequence, 1, MAX_SEQUENCE) ||
-              value.sequence <= this.sequence
-            )
-              continue;
-            this.events.push({ ...safe, at: value.at, sequence: value.sequence });
-            this.sequence = value.sequence;
-          } catch {
-            /* Ignore corrupt stored entries. */
-          }
-        }
-      }
-    } catch {
-      /* In-memory recording and export still work without session storage. */
-    }
-    this.restoredSequence = this.sequence;
-    this.initialized = true;
-    for (const entry of this.pending) this.append(entry);
-    this.pending = [];
-    this.prune();
-    this.revision++;
-    this.persist();
-    this.changed();
-  }
-
-  private append(entry: Omit<ConnectionEvent, "sequence">): void {
-    if (this.sequence >= MAX_SEQUENCE) {
-      this.events = this.events.map((event, index) => ({ ...event, sequence: index + 1 }));
-      this.sequence = this.events.length;
-    }
-    this.events.push({ ...entry, sequence: ++this.sequence });
-    this.revision++;
-    this.prune();
-  }
-
-  private prune(): boolean {
+  private prune(): void {
     const now = this.options.now();
-    const retained = this.events
+    this.events = this.events
       .filter((event) => event.at >= now - WINDOW_MS && event.at <= now)
       .slice(-LIMIT);
-    const changed = retained.length !== this.events.length;
-    this.events = retained;
-    if (changed) this.revision++;
-    return changed;
-  }
-
-  private persist(): void {
-    // Coalesce waiting writes and take their snapshot when they start. An old
-    // queued snapshot must never repopulate storage after an account/history purge.
-    if (this.writeQueued) return;
-    this.writeQueued = true;
-    this.writes = this.writes
-      .then(async () => {
-        this.writeQueued = false;
-        const revision = this.revision;
-        await this.options.storage.write(structuredClone(this.events));
-        this.persistedRevision = revision;
-      })
-      .catch(() => undefined)
-      .finally(() => this.changed());
   }
 
   private changed(): void {
     try {
       this.options.onChanged?.();
     } catch {
-      /* Maintenance and observers cannot interrupt VPN operations. */
+      /* Observers cannot interrupt VPN operations. */
     }
   }
 }

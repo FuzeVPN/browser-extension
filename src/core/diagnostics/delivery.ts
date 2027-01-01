@@ -2,8 +2,8 @@
 
 import {
   isDiagnosticId,
+  isDiagnosticTimestamp,
   parseDiagnosticReport,
-  serializeDiagnosticReport,
   type DiagnosticReport,
 } from "../shared/diagnostic-report";
 import type {
@@ -12,11 +12,13 @@ import type {
   DiagnosticReportSummary,
   DiagnosticUiError,
 } from "../shared/diagnostics-ui";
+import { API_BASE_URL } from "../shared/config";
 import { canSendDiagnostics } from "../shared/data-consent";
+import { httpDate } from "../shared/http-date";
+import { isRecord } from "../shared/is-record";
 import { withReadDeadline } from "../shared/read-deadline";
 
-export const DIAGNOSTIC_DELIVERY_STORAGE_KEY = "fuzevpnDiagnosticDelivery";
-const ENDPOINT = "https://api.fuzevpn.com/v1/diagnostics";
+const ENDPOINT = `${API_BASE_URL}/v1/diagnostics`;
 const HOUR = 60 * 60_000;
 const TTL = 24 * HOUR;
 const MAX_REPORTS = 20;
@@ -130,12 +132,6 @@ export class DiagnosticDeliveryError extends Error {
  * Of a token the server refused, only a digest is: enough to recognize it later. */
 export class DiagnosticDelivery {
   private state: StoredDelivery = { version: 1, accounts: [], reports: [] };
-  // Only immutable display fields. Every committed change replaces entries with
-  // fresh objects, even if an identifier is later reused for another report.
-  private readonly reportLabels = new WeakMap<
-    Entry,
-    Pick<DiagnosticReportSummary, "type" | "createdAt">
-  >();
   private initialization: Promise<void> | null = null;
   private initialized = false;
   private changes: Promise<void> = Promise.resolve();
@@ -159,11 +155,9 @@ export class DiagnosticDelivery {
   private permissionRevision = 0;
   private readonly cancelled = new Set<string>();
   private readonly withdrawals = new Map<string, symbol>();
-  private readonly observedAccounts = new Map<string, DiagnosticAccount>();
   private readonly rejectedTokens = new Map<string, Set<string>>();
   /** Tokens already compared with the stored digests and found to be none of them. */
   private readonly comparedTokens = new Set<string>();
-  private readonly resumeAccounts = new Set<string>();
   private readonly waitingAccounts = new Set<string>();
   private readonly fetcher: DiagnosticFetch;
 
@@ -218,18 +212,8 @@ export class DiagnosticDelivery {
     this.account = next;
     this.generation++;
     this.active?.abort.abort();
-    if (next) {
-      const previous = this.observedAccounts.get(next.ownerId);
-      this.observedAccounts.set(next.ownerId, { ...next });
-      if (this.rejectedTokens.get(next.ownerId)?.has(next.token)) {
-        this.waitingAccounts.add(next.ownerId);
-        this.resumeAccounts.delete(next.ownerId);
-      } else if (
-        previous &&
-        (previous.token !== next.token || previous.generation !== next.generation)
-      )
-        this.resumeAccounts.add(next.ownerId);
-    }
+    if (next && this.rejectedTokens.get(next.ownerId)?.has(next.token))
+      this.waitingAccounts.add(next.ownerId);
     this.notify();
     this.kick();
   }
@@ -302,13 +286,13 @@ export class DiagnosticDelivery {
     assertContext: () => void = () => undefined,
   ): Promise<void> {
     assertContext();
-    let body: string;
+    let prepared: DiagnosticReport;
     try {
-      body = serializeDiagnosticReport(report);
+      prepared = parseDiagnosticReport(report);
     } catch {
       throw new DiagnosticDeliveryError("invalid_report");
     }
-    const prepared = parseDiagnosticReport(body);
+    const body = JSON.stringify(prepared);
     await this.initialize();
     assertContext();
     this.requireOwner(ownerId);
@@ -383,17 +367,13 @@ export class DiagnosticDelivery {
         this.cancelled.has(entryKey(entry))
       )
         return false;
-      try {
-        const report = parseDiagnosticReport(entry.body);
-        return (
-          report.report_type === "simple" &&
-          report.consent.mode === "automatic_opt_in" &&
-          report.error?.code === code &&
-          report.error.operation === operation
-        );
-      } catch {
-        return false;
-      }
+      const report = contents(entry);
+      return (
+        report.report_type === "simple" &&
+        report.consent.mode === "automatic_opt_in" &&
+        report.error?.code === code &&
+        report.error.operation === operation
+      );
     });
   }
 
@@ -401,12 +381,7 @@ export class DiagnosticDelivery {
     return this.state.reports
       .filter((entry) => entry.ownerId === ownerId && entry.expiresAt > this.options.now())
       .map((entry) => {
-        let label = this.reportLabels.get(entry);
-        if (!label) {
-          const report = parseDiagnosticReport(entry.body);
-          label = { type: report.report_type, createdAt: report.created_at };
-          this.reportLabels.set(entry, label);
-        }
+        const report = contents(entry);
         const status = this.cancelled.has(entryKey(entry))
           ? "cancelled"
           : entry.status === "pending" &&
@@ -415,7 +390,8 @@ export class DiagnosticDelivery {
             : entry.status;
         return {
           id: entry.id,
-          ...label,
+          type: report.report_type,
+          createdAt: report.created_at,
           status,
           attempts: entry.attempts,
           nextAttemptAt:
@@ -436,7 +412,7 @@ export class DiagnosticDelivery {
       (value) =>
         value.id === id && value.ownerId === ownerId && value.expiresAt > this.options.now(),
     );
-    return entry ? parseDiagnosticReport(entry.body) : null;
+    return entry ? contents(entry) : null;
   }
 
   async cancel(id: string, ownerId: string): Promise<void> {
@@ -580,62 +556,57 @@ export class DiagnosticDelivery {
   }
 
   /**
-   * What an earlier worker stored of a refusal, for the account this one finds. The
-   * refused token is recognized by its digest and stays refused. Any other token is
+   * Whether the account waits and its token is worth an attempt. A token which an earlier
+   * worker saw refused is recognized by its digest and stays refused. Any other token is
    * worth one attempt: the refusal was not its own. So is the current one when the
    * state dates from a version which kept no digest, since nothing says which token
    * was refused; a refusal of that attempt is then stored with its digest.
    */
-  private async recallRejection(account: DiagnosticAccount): Promise<void> {
+  private async mayResume(account: DiagnosticAccount): Promise<boolean> {
     const owner = account.ownerId;
-    if (this.rejectedTokens.get(owner)?.has(account.token)) return;
+    if (this.rejectedTokens.get(owner)?.has(account.token)) return false;
     const known = this.state.accounts.find((value) => value.ownerId === owner)?.rejected;
     const compared = key(owner, account.token);
     if (known?.length && !this.comparedTokens.has(compared)) {
       const digest = await rejectionDigest(account).catch(() => null);
-      if (!sameAccount(account, this.account)) return;
+      if (!sameAccount(account, this.account)) return false;
       // Without a digest nothing is known: the account waits, as it did.
-      if (digest === null) return;
+      if (digest === null) return false;
       if (known.includes(digest)) {
         const rejected = this.rejectedTokens.get(owner) ?? new Set<string>();
         rejected.add(account.token);
         this.rejectedTokens.set(owner, rejected);
         this.waitingAccounts.add(owner);
-        this.resumeAccounts.delete(owner);
-        return;
+        return false;
       }
       this.comparedTokens.add(compared);
     }
-    if (this.waitingAccounts.has(owner)) this.resumeAccounts.add(owner);
+    return this.waitingAccounts.has(owner);
   }
 
   private async resumeWaiting(): Promise<void> {
     const account = this.account;
-    const owner = account?.ownerId;
-    if (account) await this.recallRejection(account);
-    if (owner && this.rejectedTokens.get(owner)?.has(account.token)) {
+    if (!account) return;
+    const owner = account.ownerId;
+    const resume = await this.mayResume(account);
+    if (this.rejectedTokens.get(owner)?.has(account.token)) {
       await this.change((next) => {
         settings(next, owner).sessionRequired = true;
       });
       return;
     }
-    if (!owner || !this.resumeAccounts.delete(owner)) return;
-    try {
-      await this.change((next) => {
-        if (!sameAccount(account, this.currentAccount())) return;
-        settings(next, owner).sessionRequired = false;
-        for (const entry of next.reports) {
-          if (entry.ownerId !== owner || entry.status !== "session_required") continue;
-          entry.status = entry.attempts >= DELAYS.length ? "failed" : "pending";
-          entry.nextAttemptAt = entry.status === "pending" ? this.options.now() : null;
-          delete entry.error;
-        }
-      });
-      if (sameAccount(account, this.currentAccount())) this.waitingAccounts.delete(owner);
-    } catch (error) {
-      this.resumeAccounts.add(owner);
-      throw error;
-    }
+    if (!resume) return;
+    await this.change((next) => {
+      if (!sameAccount(account, this.currentAccount())) return;
+      settings(next, owner).sessionRequired = false;
+      for (const entry of next.reports) {
+        if (entry.ownerId !== owner || entry.status !== "session_required") continue;
+        entry.status = entry.attempts >= DELAYS.length ? "failed" : "pending";
+        entry.nextAttemptAt = entry.status === "pending" ? this.options.now() : null;
+        delete entry.error;
+      }
+    });
+    if (sameAccount(account, this.currentAccount())) this.waitingAccounts.delete(owner);
   }
 
   private async claim(): Promise<{ entry: Entry; active: ActiveDelivery } | null> {
@@ -733,7 +704,6 @@ export class DiagnosticDelivery {
         rejected.add(active.account.token);
         this.rejectedTokens.set(entry.ownerId, rejected);
         this.waitingAccounts.add(entry.ownerId);
-        this.resumeAccounts.delete(entry.ownerId);
         refused = await rejectionDigest(active.account).catch(() => null);
       }
       await this.change((next) => {
@@ -910,7 +880,8 @@ export class DiagnosticDelivery {
       }
       await update(next);
       // Old versions recorded even owners who never enabled or sent anything.
-      // Keep only an explicit preference, a report, a refusal or a live quota.
+      // Keep only an explicit preference, a report or a live quota. A refusal alone would
+      // keep its owner for good: a later report makes one attempt, which stores it again.
       next.accounts = next.accounts.filter(
         (account) =>
           hasDeliveryState(next, account) ||
@@ -1074,12 +1045,7 @@ export class DiagnosticDelivery {
 }
 
 function hasDeliveryState(state: StoredDelivery, account: AccountSettings): boolean {
-  return (
-    account.automatic ||
-    account.sessionRequired ||
-    (account.rejected?.length ?? 0) > 0 ||
-    state.reports.some((entry) => entry.ownerId === account.ownerId)
-  );
+  return account.automatic || state.reports.some((entry) => entry.ownerId === account.ownerId);
 }
 
 function settings(state: StoredDelivery, ownerId: string): AccountSettings {
@@ -1134,8 +1100,12 @@ function entryKey(entry: Entry): string {
 function isQueued(entry: Entry): boolean {
   return ["pending", "sending", "session_required"].includes(entry.status);
 }
+/** A body is validated when it is queued or restored, and never changes afterwards. */
+function contents(entry: Entry): DiagnosticReport {
+  return JSON.parse(entry.body) as DiagnosticReport;
+}
 function isAutomatic(entry: Entry): boolean {
-  return parseDiagnosticReport(entry.body).consent.mode === "automatic_opt_in";
+  return contents(entry).consent.mode === "automatic_opt_in";
 }
 function sameAccount(left: DiagnosticAccount | null, right: DiagnosticAccount | null): boolean {
   return left === null || right === null
@@ -1151,9 +1121,6 @@ function validOwner(value: unknown): value is string {
 function byteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function timestamp(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
@@ -1161,7 +1128,7 @@ function timestamp(value: unknown): value is number {
 function decodeStored(value: unknown): StoredDelivery {
   if (value === undefined || value === null) return { version: 1, accounts: [], reports: [] };
   if (
-    !object(value) ||
+    !isRecord(value) ||
     value.version !== 1 ||
     !Array.isArray(value.accounts) ||
     !Array.isArray(value.reports) ||
@@ -1178,7 +1145,7 @@ function decodeStored(value: unknown): StoredDelivery {
 
 function appendStoredAccount(item: unknown, accounts: AccountSettings[]): void {
   if (
-    !object(item) ||
+    !isRecord(item) ||
     !validOwner(item.ownerId) ||
     typeof item.automatic !== "boolean" ||
     !(item.sessionRequired === undefined || typeof item.sessionRequired === "boolean") ||
@@ -1211,7 +1178,7 @@ type StoredReportFields = Record<string, unknown> &
 
 function hasStoredReportFields(item: unknown): item is StoredReportFields {
   if (
-    !object(item) ||
+    !isRecord(item) ||
     !validOwner(item.ownerId) ||
     !isDiagnosticId(item.id) ||
     typeof item.body !== "string" ||
@@ -1243,8 +1210,9 @@ function appendStoredReport(item: unknown, reports: Entry[]): void {
     reports.some((other) => other.ownerId === item.ownerId && other.id === item.id)
   )
     throw new Error("invalid_delivery_storage");
-  const report = parseDiagnosticReport(item.body);
-  if (report.report_id !== item.id || serializeDiagnosticReport(report) !== item.body)
+  const report = parseDiagnosticReport(JSON.parse(item.body));
+  // Only the exact text which is stored here: no duplicate key, other order or spacing.
+  if (report.report_id !== item.id || JSON.stringify(report) !== item.body)
     throw new Error("invalid_delivery_storage");
   const receipt = item.status === "received" ? decodeReceipt(item.receipt, item.id) : undefined;
   if (item.status === "received" && !receipt) throw new Error("invalid_delivery_storage");
@@ -1350,7 +1318,7 @@ function classifyResponse(response: Response, payload: unknown, id: string, now:
     return { kind: "stop", error: "delivery_failed" };
   if (
     response.status === 503 &&
-    object(payload) &&
+    isRecord(payload) &&
     payload.error === "diagnostic_content_unavailable"
   )
     return { kind: "stop", error: "content_unavailable" };
@@ -1394,14 +1362,14 @@ function decodeReceipt(value: unknown, id: string): DiagnosticReceipt | undefine
   // A field which this version does not know is ignored, and never kept: a server
   // which says more has received the report all the same.
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !isDiagnosticId(value.report_id) ||
     value.report_id === id ||
     value.client_report_id !== id ||
     value.status !== "received" ||
     typeof value.duplicate !== "boolean" ||
-    !date(value.received_at) ||
-    !date(value.expires_at) ||
+    !isDiagnosticTimestamp(value.received_at) ||
+    !isDiagnosticTimestamp(value.expires_at) ||
     Date.parse(value.expires_at) <= Date.parse(value.received_at)
   )
     return undefined;
@@ -1415,48 +1383,13 @@ function decodeReceipt(value: unknown, id: string): DiagnosticReceipt | undefine
   };
 }
 
-function date(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > 35) return false;
-  const parts =
-    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(
-      value,
-    );
-  if (!parts) return false;
-  const year = Number(parts[1]);
-  const month = Number(parts[2]);
-  const day = Number(parts[3]);
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return (
-    month >= 1 &&
-    month <= 12 &&
-    day >= 1 &&
-    day <= (days[month - 1] ?? 0) &&
-    Number(parts[4]) <= 23 &&
-    Number(parts[5]) <= 59 &&
-    Number(parts[6]) <= 59 &&
-    Number(parts[7] ?? 0) <= 23 &&
-    Number(parts[8] ?? 0) <= 59 &&
-    Number.isFinite(Date.parse(value))
-  );
-}
-
 function retryDeadline(header: string | null, now: number): number | undefined {
   const value = header?.trim();
   if (!value) return undefined;
-  let deadline: number;
-  if (/^\d+$/.test(value)) {
-    // Values beyond local retention can never be retried. Saturation also
-    // avoids ignoring an otherwise valid, very large server delay.
-    deadline = now + Math.min(Number(value) * 1000, TTL);
-  } else if (
-    /^(?:[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT|[A-Za-z]+, \d{2}-[A-Za-z]{3}-\d{2} \d{2}:\d{2}:\d{2} GMT|[A-Za-z]{3} [A-Za-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})$/.test(
-      value,
-    )
-  )
-    deadline = Date.parse(value);
-  else return undefined;
-  return Number.isSafeInteger(deadline) && Number.isFinite(new Date(deadline).getTime())
-    ? Math.max(now, deadline)
-    : undefined;
+  // Values beyond local retention can never be retried. Saturation also
+  // avoids ignoring an otherwise valid, very large server delay.
+  const deadline = /^\d+$/.test(value)
+    ? now + Math.min(Number(value) * 1000, TTL)
+    : httpDate(value, now);
+  return deadline === undefined ? undefined : Math.max(now, deadline);
 }

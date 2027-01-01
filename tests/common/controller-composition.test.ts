@@ -170,7 +170,7 @@ describe("controller composition", () => {
   it("keeps a diagnostic account hidden during overlapping changes without a controller", () => {
     const persisted = authenticatedState();
     const snapshot = { ...EMPTY_SNAPSHOT, profile: persisted.profile };
-    const context = {
+    const members = {
       ...diagnostics,
       dependencies: { proxy: new FakeProxy() },
       persisted,
@@ -185,6 +185,7 @@ describe("controller composition", () => {
       security: DEFAULT_SECURITY_STATE,
       safetyStatus: { trafficBlocked: false, webRtcProtected: false, filterActive: false },
     };
+    const context = members as unknown as ControllerInstance;
     expect(context.getDiagnosticAccount()?.generation).toBe(0);
     const earlier = context.beginDiagnosticAccountChange();
     const latest = context.beginDiagnosticAccountChange();
@@ -198,7 +199,8 @@ describe("controller composition", () => {
     const refusal = new ApiError("rate_limited", 429, 5);
     const creationDelay = new WeakMap<ApiError, number>();
     let now = 100;
-    const context = { creationDelay, monotonicNow: () => now, serverDelayRemaining };
+    const members = { creationDelay, monotonicNow: () => now, serverDelayRemaining };
+    const context = members as unknown as ControllerInstance;
     expect(context.serverDelayRemaining(refusal)).toBe(5_000);
     creationDelay.set(refusal, now + 5_000);
     now += 1_500;

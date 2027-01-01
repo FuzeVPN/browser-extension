@@ -15,61 +15,10 @@ import {
   securityKey,
   isLocalFault,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountRefreshedAt"
-  | "activeSession"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "cleanup"
-  | "credentialsAllowed"
-  | "deviceDatabaseOpened"
-  | "deviceIdForDisplay"
-  | "exclusions"
-  | "forfeitAllowance"
-  | "inspectSafety"
-  | "isTrafficAllowed"
-  | "persisted"
-  | "prepareExclusionGuard"
-  | "preparePreferences"
-  | "publish"
-  | "readStopOrder"
-  | "receivedCatalog"
-  | "recordCleanupUncertainty"
-  | "refuseForGuard"
-  | "releaseExclusionGuard"
-  | "restorationRetryAt"
-  | "restoreAccountCache"
-  | "restoreCleanupForAccount"
-  | "restoreHistoricalCleanup"
-  | "restoreStartupIntent"
-  | "restoring"
-  | "retiredSessions"
-  | "safetyStatus"
-  | "scheduleRestoration"
-  | "security"
-  | "sessionRenewals"
-  | "snapshot"
-  | "startOperation"
-  | "startupGeneration"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupProxyFailures"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "startupStorageLoaded"
-  | "startupStorageRecovery"
-  | "storedSecurityKey"
-  | "temporaryGuardRecorded"
-  | "withStateMutation"
-  | "writeSecurity",
-  "alarms" | "identity" | "now" | "preferences" | "proxy" | "safety" | "securityStorage" | "storage"
->;
+import type { Context } from "./context";
 
 export function beginStartup(this: Context, observer?: ConnectionRecorder): StartupAttempt {
   const startup: StartupAttempt = {
-    generation: ++this.startupGeneration,
     observer,
     recoveringUnreadStorage: this.startupStorageRecovery,
     repairingGuardFailure: this.startupGuardFailure,
@@ -83,7 +32,6 @@ export function beginStartup(this: Context, observer?: ConnectionRecorder): Star
     },
   };
   this.startupInProgress = true;
-  for (const failure of this.startupProxyFailures) failure.generation = startup.generation;
   this.startupSecondaryStorageLoaded = false;
   this.startupGuardFailure = null;
   this.restorationRetryAt = null;
@@ -159,10 +107,7 @@ export async function readStartupStorage(this: Context, startup: StartupAttempt)
   );
   const { autoConnect, selectedLocationId } = this.persisted;
   const [stored] = await boundedRead(
-    Promise.all([
-      this.dependencies.securityStorage.read(autoConnect, selectedLocationId, false),
-      this.readStopOrder(),
-    ]),
+    Promise.all([this.dependencies.securityStorage.read(), this.readStopOrder()]),
   );
   // Migration is a write. Start it only after the read succeeded, and await it
   // to completion before another command can change the stored intent.
@@ -233,8 +178,8 @@ function needsPreferenceVerification(context: Context): boolean {
 }
 
 function blockUnverifiedExclusions(context: Context, startup: StartupAttempt): Promise<void> {
-  context.dependencies.proxy.configureExclusions?.([]);
-  context.dependencies.safety.configureExclusions?.([]);
+  context.dependencies.proxy.configureExclusions([]);
+  context.dependencies.safety.configureExclusions([]);
   return context.blockSafety(true).catch(startup.noteGuardFailure);
 }
 
@@ -244,7 +189,7 @@ function needsExclusionRecovery(context: Context, unverified: boolean): boolean 
   const guardLeft =
     context.security.protectionRequested &&
     !unverified &&
-    context.dependencies.safety.hasExclusionGuard?.() === true;
+    context.dependencies.safety.hasExclusionGuard();
   return context.exclusions.pending || guardLeft;
 }
 

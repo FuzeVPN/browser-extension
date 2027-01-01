@@ -38,9 +38,6 @@
   "email": {
     "message": "ඊමේල් ලිපිනය"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "මුරපදය"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "පුරනය වෙමින්…"
-  },
-  "forgotPassword": {
-    "message": "මුරපදය අමතකද?"
-  },
-  "createAccount": {
-    "message": "ගිණුමක් සාදන්න"
   },
   "settings": {
     "message": "සැකසීම්"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN උපාංගය"
   },
-  "profile_browser_proxy": {
-    "message": "බ්‍රවුසර ප්‍රොක්සිය"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "කිසිවක් නැත"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "උපාංගය මකන්න"
   },
-  "deleteDeviceNamed": {
-    "message": "උපාංගය මකන්න: $1"
-  },
   "confirmDeleteDevice": {
     "message": "“$1” ඉවත් කරන්නද? එහි VPN සම්බන්ධතා නතර වන අතර එහි පැතිකඩ ඉවත් කෙරේ."
-  },
-  "resetDevice": {
-    "message": "උපාංගය යළි සකසන්න"
-  },
-  "confirmResetDevice": {
-    "message": "මෙම දිගුව යළි සකසන්නද? ඊළඟ වතාවේ ඔබ එය භාවිතා කරන විට එය නව උපාංගයක් ලෙස ලියාපදිංචි වේ."
   },
   "signOutAccount": {
     "message": "ගිණුමෙන් වරන්න"

@@ -38,9 +38,6 @@
   "email": {
     "message": "ای میل ایڈریس"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "پاس ورڈ"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "سائن ان ہو رہا ہے…"
-  },
-  "forgotPassword": {
-    "message": "پاس ورڈ بھول گئے؟"
-  },
-  "createAccount": {
-    "message": "ایک اکاؤنٹ بنائیں"
   },
   "settings": {
     "message": "ترتیبات"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN ڈیوائس"
   },
-  "profile_browser_proxy": {
-    "message": "براؤزر پراکسی"
-  },
-  "profile_wireguard": {
-    "message": "وائر گارڈ"
-  },
-  "profile_openvpn": {
-    "message": "اوپن وی پی این"
-  },
   "none": {
     "message": "کوئی نہیں"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "ڈیوائس کو حذف کریں۔"
   },
-  "deleteDeviceNamed": {
-    "message": "ڈیوائس $1 حذف کریں"
-  },
   "confirmDeleteDevice": {
     "message": "\"$1\" کو ہٹائیں؟ اس کے VPN کنکشن بند ہو جائیں گے اور اس کے پروفائلز کو ہٹا دیا جائے گا۔"
-  },
-  "resetDevice": {
-    "message": "ڈیوائس کو ری سیٹ کریں۔"
-  },
-  "confirmResetDevice": {
-    "message": "اس ایکسٹینشن کو ری سیٹ کریں؟ اگلی بار جب آپ اسے استعمال کریں گے تو اسے ایک نئے آلے کے طور پر رجسٹر کیا جائے گا۔"
   },
   "signOutAccount": {
     "message": "اکاؤنٹ سے سائن آؤٹ کریں۔"

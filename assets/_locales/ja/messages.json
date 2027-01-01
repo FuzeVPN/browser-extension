@@ -38,9 +38,6 @@
   "email": {
     "message": "メールアドレス"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "パスワード"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "サインイン中…"
-  },
-  "forgotPassword": {
-    "message": "パスワードをお忘れですか?"
-  },
-  "createAccount": {
-    "message": "アカウントを作成する"
   },
   "settings": {
     "message": "設定"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPNデバイス"
   },
-  "profile_browser_proxy": {
-    "message": "ブラウザプロキシ"
-  },
-  "profile_wireguard": {
-    "message": "ワイヤーガード"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "なし"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "デバイスの削除"
   },
-  "deleteDeviceNamed": {
-    "message": "デバイス「$1」を削除"
-  },
   "confirmDeleteDevice": {
     "message": "「$1」を削除しますか? VPN 接続が停止し、プロファイルが削除されます。"
-  },
-  "resetDevice": {
-    "message": "デバイスをリセットする"
-  },
-  "confirmResetDevice": {
-    "message": "この拡張機能をリセットしますか?次回使用時に新しいデバイスとして登録されます。"
   },
   "signOutAccount": {
     "message": "アカウントからサインアウトする"

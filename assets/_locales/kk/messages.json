@@ -38,9 +38,6 @@
   "email": {
     "message": "Электрондық пошта мекенжайы"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Құпиясөз"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Кіру орындалуда…"
-  },
-  "forgotPassword": {
-    "message": "Құпиясөзді ұмыттыңыз ба?"
-  },
-  "createAccount": {
-    "message": "Тіркелгі жасау"
   },
   "settings": {
     "message": "Параметрлер"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN құрылғысы"
   },
-  "profile_browser_proxy": {
-    "message": "Браузер проксиі"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "жоқ"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Құрылғыны жою"
   },
-  "deleteDeviceNamed": {
-    "message": "Құрылғыны жою: $1"
-  },
   "confirmDeleteDevice": {
     "message": "«$1» жойылсын ба? Оның VPN қосылымдары тоқтап, профильдері жойылады."
-  },
-  "resetDevice": {
-    "message": "Құрылғыны ысыру"
-  },
-  "confirmResetDevice": {
-    "message": "Бұл кеңейтім ысырылсын ба? Келесі жолы пайдаланғанда ол жаңа құрылғы ретінде тіркеледі."
   },
   "signOutAccount": {
     "message": "Тіркелгіден шығу"

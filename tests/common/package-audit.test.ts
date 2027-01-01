@@ -4,6 +4,8 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
+import { FALLBACK_IP_ENDPOINT, IP_ENDPOINT } from "../../src/core/background/network-observer";
+import { API_BASE_URL } from "../../src/core/shared/config";
 
 const root = resolve(import.meta.dirname, "../..");
 // A single basic tab read disambiguates normal/private request provenance. The
@@ -98,6 +100,35 @@ describe("source package audit", () => {
       version: string;
     };
     expect(manifest.version).toBe(packageInfo.version);
+  });
+
+  it("limits the extension pages and the worker to the services they contact", async () => {
+    const targets = (await import(pathToFileURL(resolve(root, "scripts/targets.mjs")).href)) as {
+      TARGETS: string[];
+      manifestFor(
+        target: string,
+      ): Promise<{ content_security_policy: { extension_pages: string } }>;
+    };
+    for (const target of targets.TARGETS) {
+      const policy = (await targets.manifestFor(target)).content_security_policy.extension_pages;
+      const directives = Object.fromEntries(
+        policy.split(";").map((directive) => {
+          const [name = "", ...sources] = directive.trim().split(/\s+/);
+          return [name, sources.sort()];
+        }),
+      );
+      expect(directives).toEqual({
+        "script-src": ["'self'"],
+        "object-src": ["'none'"],
+        "base-uri": ["'none'"],
+        "form-action": ["'none'"],
+        "frame-ancestors": ["'none'"],
+        "connect-src": [
+          "'self'",
+          ...[API_BASE_URL, IP_ENDPOINT, FALLBACK_IP_ENDPOINT].map((url) => new URL(url).origin),
+        ].sort(),
+      });
+    }
   });
 
   it("ships seventy complete catalogs with preserved substitutions and localized descriptions", async () => {
@@ -228,6 +259,12 @@ describe("source package audit", () => {
       (match) => match[1],
     );
     for (const key of keys) expect(fr).toHaveProperty(key ?? "");
+  });
+
+  it("points to the source archive without a version number that goes stale", async () => {
+    const notice = await readFile(resolve(root, "assets/SOURCE_NOTICE.txt"), "utf8");
+    expect(notice).toContain("fuzevpn-extensions-v<version>-sources.zip");
+    expect(notice).not.toMatch(/\d+\.\d+\.\d+/);
   });
 
   it("contains no remote runtime code, forbidden brand or prohibited Chrome APIs", async () => {

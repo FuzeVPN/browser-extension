@@ -9,8 +9,8 @@ import { formatCount, setContent, setText } from "../../src/ui/popup/dom";
 import * as recovery from "../../src/ui/popup/recovery";
 import * as replies from "../../src/ui/popup/reply";
 
-// The VM fixtures load just the declarations they exercise, without popup startup.
-// Keep each set of collaborators together when a handler is split into helpers.
+// The VM fixtures run the functions of the popup without its startup. These lists name the
+// ones a suite needs for real, even when its context holds a stand-in of the same name.
 export const popupRequestFunctions = [
   "request",
   "beginPopupRequest",
@@ -44,6 +44,7 @@ export const popupEventFunctions = [
   "bindRecoveryEvents",
   "bindExclusionEvents",
   "bindAccountEvents",
+  "bindDeviceEvents",
 ];
 
 /**

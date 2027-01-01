@@ -456,7 +456,7 @@ describe("the stored deadline of an unanswered creation", () => {
       proxyCreationUncertainUntil: DEADLINE,
     };
     await storage.write(state);
-    await expect(storage.read(false, null)).resolves.toEqual(state);
+    await expect(storage.read()).resolves.toEqual(state);
   });
 
   it.each([
@@ -469,9 +469,9 @@ describe("the stored deadline of an unanswered creation", () => {
       protectionRequested: true,
       ...stored,
     };
-    const read = await new ExtensionSecurityStorage().read(false, null);
+    const read = await new ExtensionSecurityStorage().read();
     expect(read).not.toHaveProperty("proxyCreationUncertainUntil");
-    expect(read.proxyCreationUncertain).toBe(stored.proxyCreationUncertain);
+    expect(read?.proxyCreationUncertain).toBe(stored.proxyCreationUncertain);
   });
 });
 

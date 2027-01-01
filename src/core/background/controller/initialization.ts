@@ -14,78 +14,11 @@ import {
   mapError,
   isUnauthorized,
 } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import { hurryNativeReads } from "../../shared/read-deadline";
 import { ALARM_EXPIRY, REFRESH_RETRY_MS } from "../../shared/config";
 import type { AppErrorCode } from "../../shared/state";
 import { AlarmNotScheduledError } from "../session-refresh";
-
-type Context = Scope<
-  | "accountRefusalPending"
-  | "activeSession"
-  | "allowanceStandsAtStartup"
-  | "answersNow"
-  | "assertExclusionControl"
-  | "authorizedSessionId"
-  | "beginStartup"
-  | "beginStartupConnection"
-  | "blockSafety"
-  | "clearStartupProxyFailures"
-  | "connectInitialized"
-  | "credentialsAllowed"
-  | "doInitialize"
-  | "enterFailure"
-  | "establishStartupGuard"
-  | "expireSession"
-  | "handleStartupFailure"
-  | "hasProxyRefusal"
-  | "hasValidApiSession"
-  | "hydrateAccountBestEffort"
-  | "hydrateWaitingAccount"
-  | "initialization"
-  | "initialize"
-  | "inspectSafety"
-  | "isProxyExpired"
-  | "localStops"
-  | "logoutInProgress"
-  | "logoutLocalCleanupPending"
-  | "logoutUnmigratedAccount"
-  | "openStartupDevice"
-  | "operationId"
-  | "persisted"
-  | "publish"
-  | "readStartupSessions"
-  | "readStartupStorage"
-  | "readStopOrder"
-  | "recordTemporaryGuard"
-  | "recoverUnreadStartupStorage"
-  | "refusalLifted"
-  | "refusedAccountRead"
-  | "repeatingStartup"
-  | "restoreStartupAccount"
-  | "restoreStartupPolicy"
-  | "restoring"
-  | "resumeStartup"
-  | "safetyStatus"
-  | "scheduleRestoration"
-  | "security"
-  | "settleStartupRoute"
-  | "snapshot"
-  | "startupConnection"
-  | "startupConnectionEnd"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupRecoveryCommands"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "startupStorageLoaded"
-  | "startupStorageRecovery"
-  | "takeExpiryReconnection"
-  | "unfinishedStop"
-  | "unsettledRestoration"
-  | "webLoginAttempt",
-  "alarms" | "now" | "onStartupConnection" | "proxy" | "safety"
->;
 
 export function initialize(this: Context, observer?: ConnectionRecorder): Promise<void> {
   // An explicit logout disabled credentials, but its only legacy cleanup
@@ -469,7 +402,7 @@ export async function recoverUnreadStartupStorage(
   else {
     try {
       // A policy not yet read cannot permit exclusions in the recovery guard.
-      this.dependencies.safety.configureExclusions?.([]);
+      this.dependencies.safety.configureExclusions([]);
       await this.blockSafety(true);
     } catch {
       reported = "traffic_guard_failed";

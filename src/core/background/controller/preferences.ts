@@ -10,67 +10,8 @@ import {
   isSilence,
   isLocalFault,
 } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import type { ConnectionRecorder } from "./contracts";
-
-type Context = Scope<
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "authorizeSession"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "captureConnectionObserver"
-  | "commandRevision"
-  | "connectInitialized"
-  | "connectionAttempt"
-  | "credentialsAllowed"
-  | "enterFailure"
-  | "exclusions"
-  | "exclusionsInterrupted"
-  | "followRequestedLocation"
-  | "guardRetainedSession"
-  | "guardWithoutSession"
-  | "hasValidApiSession"
-  | "initialization"
-  | "initialize"
-  | "initializeAfterChange"
-  | "inspectSafety"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "isRetainedSession"
-  | "lapseCreationUncertainty"
-  | "leaveSecurityPreferences"
-  | "liftPermissionSuspension"
-  | "locationChange"
-  | "locationChangeOf"
-  | "operationId"
-  | "outcomePending"
-  | "overtakenAfterOutcomes"
-  | "permissionRevision"
-  | "persisted"
-  | "preferencesRevision"
-  | "proxyControlRevision"
-  | "publish"
-  | "reauthorizeRetainedSession"
-  | "reconnectionDue"
-  | "requiresBlockingGuard"
-  | "resumeAfterHold"
-  | "scheduleCreationDeadline"
-  | "scheduleRetainedSession"
-  | "security"
-  | "startOperation"
-  | "startRecovery"
-  | "startupGuardFailure"
-  | "startupGuardRefused"
-  | "startupRecoveryResult"
-  | "startupSecondaryStorageLoaded"
-  | "updateSecurityPreferences"
-  | "withStateMutation"
-  | "writeSecurity"
-  | "writeSecurityPreferences",
-  "proxy" | "safety"
->;
 
 interface PreferenceChange {
   killSwitchEnabled: boolean;
@@ -147,7 +88,7 @@ async function applyPreferences(
       (await context.dependencies.proxy.isActiveConfiguration(context.activeSession))
     ) {
       context.assertCurrent(id);
-      if (!context.exclusionsInterrupted()) {
+      if (!context.exclusions.interrupted) {
         await context.authorizeSession(context.activeSession, id);
         await context.scheduleRetainedSession(context.activeSession, id);
       }
@@ -156,7 +97,7 @@ async function applyPreferences(
       context.credentialsAllowed = false;
       if (!context.requiresBlockingGuard()) await context.dependencies.proxy.clear();
     }
-  } else if (context.exclusions.pending || context.exclusions.getState().error) {
+  } else if (context.exclusions.interrupted) {
     await context.blockSafety(true);
   } else {
     await context.dependencies.safety.setWebRtc(false);
@@ -291,7 +232,7 @@ export async function guardRetainedSession(
     !session ||
     !this.security.protectionRequested ||
     !this.isRetainedSession(session) ||
-    this.exclusionsInterrupted()
+    this.exclusions.interrupted
   )
     return null;
   try {

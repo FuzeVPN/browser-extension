@@ -20,53 +20,7 @@ import {
   persistently,
   twice,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountRefusalPending"
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "assertNoStartupStop"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "commitActiveSelection"
-  | "creationMarkerOwner"
-  | "creationVerifiable"
-  | "deviceQuotaError"
-  | "exclusions"
-  | "followSessionClock"
-  | "forgetTemporaryGuard"
-  | "inspectSafety"
-  | "isProxyExpired"
-  | "isTrafficAllowed"
-  | "persisted"
-  | "preferencesReady"
-  | "prepareAuthorizationRecord"
-  | "proxyControlRevision"
-  | "releasedSecurity"
-  | "requireToken"
-  | "requireUserId"
-  | "retiredSessions"
-  | "retriesSuspended"
-  | "retryAllowedAt"
-  | "retryClock"
-  | "retrySuspendingTokens"
-  | "safetyStatus"
-  | "scheduleCreationCheck"
-  | "security"
-  | "startupGuardFailure"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
-  | "startupStorageRecovery"
-  | "stopOrder"
-  | "storedSecurity"
-  | "storedSecurityKey"
-  | "temporaryGuardRecorded"
-  | "unrecordedFailure"
-  | "withdrawUnwrittenExclusions"
-  | "writeSecurity",
-  "alarms" | "identity" | "now" | "proxy" | "safety" | "storage"
->;
+import type { Context } from "./context";
 
 /**
  * Caller holds stateMutation. Explicit release restores Chrome's underlying settings.
@@ -90,7 +44,7 @@ export async function releaseProtection(
   ]);
   try {
     await step(() => this.dependencies.proxy.clear());
-    if (this.exclusions.pending || this.exclusions.getState().error) {
+    if (this.exclusions.interrupted) {
       await step(() => this.exclusions.rollback()).catch(async (error: unknown) => {
         // A list which storage refuses to settle keeps nobody from stopping.
         if (!(await step(() => this.withdrawUnwrittenExclusions(error)))) throw error;
@@ -117,8 +71,7 @@ export async function releaseProtection(
   await this.inspectSafety();
   this.startupStorageRecovery = "none";
   this.startupGuardFailure = null;
-  this.startupProxyFailures.splice(0, this.startupProxyFailures.length);
-  this.startupProxyFailureOverflow = false;
+  this.clearStartupProxyFailures();
   const refused = (await erasing).find(
     (result) => result.status === "rejected" && !isSilence(result.reason),
   );
@@ -176,8 +129,7 @@ export async function nothingInPlace(this: Context, transient: TransientState): 
   if (
     !safety.verifyReleased ||
     this.security.protectionRequested ||
-    this.exclusions.pending ||
-    this.exclusions.getState().error ||
+    this.exclusions.interrupted ||
     transient.proxySession !== null ||
     transient.retiredSessions.length > 0 ||
     transient.refreshAttempts !== 0 ||
@@ -210,8 +162,7 @@ export function forgetReleasedProtection(this: Context): void {
   this.retiredSessions = [];
   this.startupStorageRecovery = "none";
   this.startupGuardFailure = null;
-  this.startupProxyFailures.splice(0, this.startupProxyFailures.length);
-  this.startupProxyFailureOverflow = false;
+  this.clearStartupProxyFailures();
 }
 
 /** Only called under stateMutation, after transient credentials have been installed. */
@@ -225,8 +176,7 @@ export async function authorizeSession(
   this.assertCurrent(id);
   this.assertNoStartupStop();
   this.assertNoProxyRefusal(session);
-  if (this.exclusions.pending || this.exclusions.getState().error)
-    throw new SafetyError("traffic_guard_failed");
+  if (this.exclusions.interrupted) throw new SafetyError("traffic_guard_failed");
   this.requireToken();
   this.followSessionClock(session);
   if (!this.security.protectionRequested || this.isProxyExpired(session))
@@ -336,36 +286,14 @@ export async function prepareAuthorizationRecord(
   return confirmed;
 }
 
-type RetainedSessionContext = Scope<
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "authorizeSession"
-  | "authorizedSessionId"
-  | "canUseCredentials"
-  | "credentialsAllowed"
-  | "exclusionsInterrupted"
-  | "inspectSafety"
-  | "isProxyExpired"
-  | "locationChangeOf"
-  | "refreshResumeAt"
-  | "retiredSessions"
-  | "scheduleRetainedSession"
-  | "scheduleSession"
-  | "security"
-  | "sessionRenewals"
-  | "writeTransient",
-  "now" | "storage"
->;
-
 /** Caller holds stateMutation: authorizes the active session again with its renewal. */
 export async function reauthorizeRetainedSession(
-  this: RetainedSessionContext,
+  this: Context,
   session: ProxySession,
   id: number,
 ): Promise<void> {
   // A location chosen meanwhile is not that of this session: its reconnection follows it.
-  if (this.exclusionsInterrupted() && !this.locationChangeOf(id)) return this.inspectSafety();
+  if (this.exclusions.interrupted && !this.locationChangeOf(id)) return this.inspectSafety();
   await persistently(() => this.authorizeSession(session, id));
   await this.scheduleRetainedSession(session, id);
   // A TLS refusal received after authorization still forbids protection.
@@ -374,7 +302,7 @@ export async function reauthorizeRetainedSession(
 
 /** Caller holds stateMutation; retaining credentials also retains their renewal budget. */
 export async function scheduleRetainedSession(
-  this: RetainedSessionContext,
+  this: Context,
   session: ProxySession,
   expectedId: number,
   deferUntil = 0,

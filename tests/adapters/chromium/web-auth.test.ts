@@ -281,6 +281,10 @@ describe("web authentication return validation", () => {
     `${REDIRECT_URI}?state=predefined`,
     `${REDIRECT_URI}#`,
     `https://${"x".repeat(32)}.chromiumapp.org/auth`,
+    REDIRECT_URI.replace("https:", "http:"),
+    REDIRECT_URI.replace("/auth", ":8443/auth"),
+    REDIRECT_URI.replace("https://", "https://user@"),
+    REDIRECT_URI.replace("https://", "https://:password@"),
   ])("rejects an unexpected identity redirect URL %s", async (redirect) => {
     const context = fixture();
     context.getRedirectURL.mockReturnValue(redirect);

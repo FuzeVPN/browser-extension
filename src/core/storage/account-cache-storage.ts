@@ -3,6 +3,7 @@
 import { extensionApi } from "@platform/bridge";
 import type { Location } from "../api/types";
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
+import { isRecord } from "../shared/is-record";
 import { isLocationId } from "../shared/location-preferences";
 import { withReadDeadline } from "../shared/read-deadline";
 
@@ -104,8 +105,4 @@ export function decodeAccountCache(value: unknown, owner: string): AccountCache 
     });
   }
   return { locations: decoded, refreshedAt };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

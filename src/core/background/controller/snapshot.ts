@@ -2,55 +2,9 @@
 
 import { MAX_REFRESH_ATTEMPTS } from "../../shared/config";
 import { EMPTY_AD_BLOCKING, EMPTY_SNAPSHOT, type AppSnapshot } from "../../shared/state";
-import type { ConnectionTrace } from "../connection-journal";
 import type { ConnectionRecorder } from "./contracts";
 import { isDeviceQuota } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountReadDue"
-  | "accountRefusalPending"
-  | "activeSession"
-  | "adBlockingUserId"
-  | "applySnapshotDeadlines"
-  | "applySnapshotStatus"
-  | "captureConnectionObserver"
-  | "deviceSlotAvailable"
-  | "emit"
-  | "exclusions"
-  | "exclusionsApplying"
-  | "getSnapshot"
-  | "isProxyExpired"
-  | "isTrafficAllowed"
-  | "locationMetadata"
-  | "logoutLocalCleanupPending"
-  | "logoutUnmigratedAccount"
-  | "monotonicNow"
-  | "operationId"
-  | "pendingProfile"
-  | "pendingSessions"
-  | "persisted"
-  | "proxyCreations"
-  | "reconnectDueAt"
-  | "restorationRetryAt"
-  | "retryAfterSince"
-  | "retryAllowedAt"
-  | "safetyStatus"
-  | "security"
-  | "sessionRenewals"
-  | "snapshot"
-  | "standingFailure"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupSecondaryStorageLoaded"
-  | "startupStorageLoaded"
-  | "statusOperation"
-  | "suspendedFailure"
-  | "verificationCooldownId"
-  | "webLoginAttempt"
-  | "webLoginCancel",
-  "captureConnectionEvents" | "now" | "onConnectionEvent" | "onStateChanged" | "preferences"
->;
+import type { Context } from "./context";
 
 function projectSession(context: Context, snapshot: AppSnapshot): void {
   // A read can wake the worker before either alarm is delivered. Never report
@@ -204,9 +158,7 @@ export function isSignedOut(this: Context): boolean {
 export function captureConnectionObserver(this: Context): ConnectionRecorder {
   let record: ConnectionRecorder | undefined;
   try {
-    record =
-      this.dependencies.captureConnectionEvents?.() ??
-      ((event) => this.dependencies.onConnectionEvent?.(event));
+    record = this.dependencies.captureConnectionEvents?.();
   } catch {
     /* Local observation cannot affect connection behavior. */
   }
@@ -225,14 +177,6 @@ export function captureConnectionTrace(
   observer = this.captureConnectionObserver(),
 ): ConnectionRecorder {
   return (event) => observer({ ...event, operation });
-}
-
-export function traceConnection(
-  this: Context,
-  event: ConnectionTrace,
-  trace: ConnectionRecorder,
-): void {
-  trace(event);
 }
 
 export function publish(this: Context, changes: Partial<AppSnapshot>): void {

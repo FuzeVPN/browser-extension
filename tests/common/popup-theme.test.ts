@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { readFileSync } from "node:fs";
 import {
   THEME_STORAGE_KEY,
   isThemePreference,
@@ -68,6 +69,23 @@ describe("popup theme preference", () => {
     expect(toggledTheme("system", false)).toBe("dark");
     expect(toggledTheme("dark", false)).toBe("light");
     expect(toggledTheme("light", true)).toBe("dark");
+  });
+
+  it("opens a dark system on the colors of the dark theme, before its script has run", () => {
+    const css = readFileSync(new URL("../../src/ui/popup/popup.css", import.meta.url), "utf8");
+    const declarations = (rule: RegExp) =>
+      new Map(
+        [...(rule.exec(css)?.[1] ?? "").matchAll(/([\w-]+): ([^;]+);/g)].map(([, name, value]) => [
+          name,
+          value,
+        ]),
+      );
+    const opening = declarations(
+      /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme\]\) \{([^}]*)\}/,
+    );
+    const dark = declarations(/^:root\[data-theme="dark"\] \{([^}]*)\}/m);
+    expect([...opening.keys()]).toEqual(["color-scheme", "--ink", "--paper"]);
+    for (const [name, value] of opening) expect(dark.get(name), name).toBe(value);
   });
 
   it("accepts only the three preferences", () => {

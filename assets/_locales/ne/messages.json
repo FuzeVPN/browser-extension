@@ -38,9 +38,6 @@
   "email": {
     "message": "इमेल ठेगाना"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "पासवर्ड"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "साइन इन हुँदै…"
-  },
-  "forgotPassword": {
-    "message": "पासवर्ड बिर्सनुभयो?"
-  },
-  "createAccount": {
-    "message": "खाता बनाउनुहोस्"
   },
   "settings": {
     "message": "सेटिङहरू"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN यन्त्र"
   },
-  "profile_browser_proxy": {
-    "message": "ब्राउजर प्रोक्सी"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "कुनै पनि छैन"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "यन्त्र मेटाउनुहोस्"
   },
-  "deleteDeviceNamed": {
-    "message": "यन्त्र मेटाउनुहोस्: $1"
-  },
   "confirmDeleteDevice": {
     "message": "“$1” हटाउने? यसका VPN जडानहरू रोकिनेछन् र यसका प्रोफाइलहरू हटाइनेछन्।"
-  },
-  "resetDevice": {
-    "message": "यन्त्र रिसेट गर्नुहोस्"
-  },
-  "confirmResetDevice": {
-    "message": "यो एक्सटेन्सन रिसेट गर्ने? अर्को पटक प्रयोग गर्दा यो नयाँ यन्त्रको रूपमा दर्ता हुनेछ।"
   },
   "signOutAccount": {
     "message": "खाताबाट साइन आउट गर्नुहोस्"

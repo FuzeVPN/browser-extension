@@ -13,31 +13,8 @@ import {
   asError,
   isPermissionError,
 } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import { withSuspensionCause } from "../../shared/security";
-
-type Context = Scope<
-  | "activeSession"
-  | "authorizedSessionId"
-  | "clearestFailure"
-  | "credentialsAllowed"
-  | "exclusions"
-  | "failureSuspendedRetries"
-  | "isTrafficAllowed"
-  | "preferencesReady"
-  | "requiresBlockingGuard"
-  | "requiresTemporaryWebRtcProtection"
-  | "requiresWebRtc"
-  | "retriesSuspended"
-  | "routeMayStand"
-  | "safetyStatus"
-  | "security"
-  | "sessionActivatedAt"
-  | "settingHeld"
-  | "startupGuardFailure"
-  | "startupSecondaryStorageLoaded",
-  "proxy" | "safety"
->;
 
 export function isTrafficAllowed(this: Context): boolean {
   return (
@@ -46,14 +23,6 @@ export function isTrafficAllowed(this: Context): boolean {
     this.safetyStatus.blockingScope !== "unverified" &&
     !this.exclusions.pending
   );
-}
-
-/**
- * The browser stays blocked, and the session in place waits: whatever finishes that
- * change authorizes it again. No one else can meanwhile, nor has to give it up for that.
- */
-export function exclusionsInterrupted(this: Scope<"exclusions">): boolean {
-  return this.exclusions.pending || this.exclusions.getState().error;
 }
 
 /** After inspectSafety: whether an authorization would change nothing of the guard. */
@@ -121,8 +90,7 @@ export function requiresBlockingGuard(
 ): boolean {
   return (
     killSwitchEnabled ||
-    this.exclusions.pending ||
-    this.exclusions.getState().error ||
+    this.exclusions.interrupted ||
     (this.security.protectionRequested && !this.preferencesReady())
   );
 }
@@ -136,8 +104,7 @@ export function requiresWebRtc(this: Context): boolean {
 
 export function requiresTemporaryWebRtcProtection(this: Context): boolean {
   return (
-    this.exclusions.pending ||
-    this.exclusions.getState().error ||
+    this.exclusions.interrupted ||
     (this.security.protectionRequested &&
       this.security.killSwitchEnabled &&
       (this.activeSession?.id !== this.authorizedSessionId ||
@@ -191,9 +158,8 @@ export async function inspectSafety(this: Context): Promise<void> {
   }
   if (
     this.safetyStatus.blockingScope === "except_excluded" &&
-    (this.exclusions.pending ||
-      this.exclusions.getState().error ||
-      !(await this.dependencies.proxy.isExclusionConfiguration?.().catch(() => false)))
+    (this.exclusions.interrupted ||
+      !(await this.dependencies.proxy.isExclusionConfiguration().catch(() => false)))
   ) {
     this.safetyStatus.blockingScope = "unverified";
   }

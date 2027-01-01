@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { popupDom, popupRequestFunctions } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import type { Device } from "../../src/core/api/types";
 import type { ExtensionRequest, ExtensionResponse } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
@@ -43,17 +41,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const names = new Set([...popupRequestFunctions, "refreshAccount"]);
-const executable = ts.transpileModule(
-  ast.statements
-    .filter(ts.isFunctionDeclaration)
-    .filter((node) => names.has(node.name?.text ?? ""))
-    .map((node) => node.getText(ast))
-    .join("\n"),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-).outputText;
+const real = [...popupRequestFunctions, "refreshAccount"];
 
 function state(revision = 1, patch: Partial<AppSnapshot> = {}): AppSnapshot {
   return {
@@ -110,7 +98,7 @@ function setup(initial = state()) {
       ++context.failures;
     },
   };
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   return { subject: context as unknown as Harness, pending };
 }
 

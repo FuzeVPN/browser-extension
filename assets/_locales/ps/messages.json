@@ -38,9 +38,6 @@
   "email": {
     "message": "برېښنالیک پته"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "پټنوم"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "ننوتل روان دي…"
-  },
-  "forgotPassword": {
-    "message": "پټنوم مو هېر شوی؟"
-  },
-  "createAccount": {
-    "message": "حساب جوړ کړئ"
   },
   "settings": {
     "message": "امستنې"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN وسیله"
   },
-  "profile_browser_proxy": {
-    "message": "د براوزر پراکسي"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "هېڅ"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "وسیله ړنګه کړئ"
   },
-  "deleteDeviceNamed": {
-    "message": "وسیله ړنګه کړئ: $1"
-  },
   "confirmDeleteDevice": {
     "message": "«$1» لرې شي؟ د هغې VPN اتصالونه به ودرېږي او پروفایلونه به یې لرې شي."
-  },
-  "resetDevice": {
-    "message": "وسیله بیا تنظیم کړئ"
-  },
-  "confirmResetDevice": {
-    "message": "دا غځونه بیا تنظیم شي؟ بل ځل چې یې وکاروئ، د یوې نوې وسیلې په توګه به ثبت شي."
   },
   "signOutAccount": {
     "message": "له حساب څخه وتل"

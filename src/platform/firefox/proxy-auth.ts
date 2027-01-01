@@ -3,12 +3,13 @@
 import { localExpiry, type ProxySession } from "../../core/api/types";
 import { PROXY_AUTH_RESTORE_TIMEOUT_MS, PROXY_EXPIRY_MARGIN_MS } from "../../core/shared/config";
 import { withReadDeadline, type WaitForRead } from "../../core/shared/read-deadline";
+import { sameEndpoint } from "../contracts/proxy";
 import {
   protectedBrowserContexts,
   readProxyConfiguration,
-  requestUsesProxy,
   type ProxyChallenger,
 } from "./proxy-controller";
+import { requestUsesProxy } from "./proxy-endpoint";
 
 export type ProxyAuthDetails = browser.webRequest._OnAuthRequiredDetails & { proxyInfo?: unknown };
 
@@ -140,7 +141,7 @@ export class ProxyAuthHandler {
     if (!requestUsesProxy(details.proxyInfo, details.challenger)) return { cancel: true };
     const session = await wait(this.dependencies.getSession());
     if (!session || !this.canSendCredentials(session)) return { cancel: true };
-    if (!challengerMatches(details.challenger, session)) return { cancel: true };
+    if (!sameEndpoint(details.challenger, session)) return { cancel: true };
     if (!(await wait(this.dependencies.isConfiguredProxyChallenge(details.challenger))))
       return { cancel: true };
     // The final ownership read is asynchronous: never emit credentials captured
@@ -302,17 +303,4 @@ async function readRequestRoutes(wait: WaitForRead): Promise<RequestRoutes> {
     // Unknown global settings are never evidence of foreign ownership.
   }
   return routes;
-}
-
-function sameEndpoint(left: ProxyChallenger, right: ProxyChallenger): boolean {
-  return left.host.toLowerCase() === right.host.toLowerCase() && left.port === right.port;
-}
-
-export function challengerMatches(
-  challenger: browser.webRequest._OnAuthRequiredDetails["challenger"],
-  session: ProxySession,
-): boolean {
-  return (
-    challenger.host.toLowerCase() === session.host.toLowerCase() && challenger.port === session.port
-  );
 }

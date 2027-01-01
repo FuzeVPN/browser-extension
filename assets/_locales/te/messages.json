@@ -38,9 +38,6 @@
   "email": {
     "message": "ఈమెయిల్ అడ్రస్"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "పాస్‌వర్డ్"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "సైన్ ఇన్ చేస్తోంది…"
-  },
-  "forgotPassword": {
-    "message": "పాస్‌వర్డ్ మర్చిపోయారా?"
-  },
-  "createAccount": {
-    "message": "ఖాతాను క్రియేట్ చేయండి"
   },
   "settings": {
     "message": "సెట్టింగ్‌లు"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN పరికరం"
   },
-  "profile_browser_proxy": {
-    "message": "బ్రౌజర్ ప్రాక్సీ"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "ఏదీ లేదు"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "పరికరాన్ని తొలగించండి"
   },
-  "deleteDeviceNamed": {
-    "message": "పరికరాన్ని తొలగించండి: $1"
-  },
   "confirmDeleteDevice": {
     "message": "“$1”ను తీసివేయాలా? దాని VPN కనెక్షన్‌లు ఆగిపోతాయి, దాని ప్రొఫైల్‌లు తీసివేయబడతాయి."
-  },
-  "resetDevice": {
-    "message": "పరికరాన్ని రీసెట్ చేయండి"
-  },
-  "confirmResetDevice": {
-    "message": "ఈ ఎక్స్‌టెన్షన్‌ను రీసెట్ చేయాలా? తదుపరిసారి మీరు దీన్ని ఉపయోగించినప్పుడు ఇది కొత్త పరికరంగా రిజిస్టర్ అవుతుంది."
   },
   "signOutAccount": {
     "message": "ఖాతా నుండి సైన్ అవుట్ చేయండి"

@@ -3,42 +3,8 @@
 import { ApiError } from "../../api/client";
 import type { ProxySession } from "../../api/types";
 import { LocalError, mapError, isProxyControlError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "assertSelectionOwner"
-  | "authorizeSession"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "captureConnectionTrace"
-  | "commitActiveSelection"
-  | "guardMatchesPreferences"
-  | "inspectSafety"
-  | "isProxyExpired"
-  | "isSelectionSuperseded"
-  | "loadLocations"
-  | "locationMetadata"
-  | "locationsRequest"
-  | "locationsRevision"
-  | "operationId"
-  | "persisted"
-  | "publish"
-  | "retiredSessions"
-  | "scheduleRetainedSession"
-  | "scheduleSession"
-  | "security"
-  | "selectionRevision"
-  | "serverDelayRemaining"
-  | "serverRetryDeadline"
-  | "snapshot"
-  | "withStateMutation"
-  | "writeSecurity"
-  | "writeTransient",
-  "alarms" | "storage"
->;
+import type { ConnectionRecorder } from "./contracts";
+import type { Context } from "./context";
 
 export async function selectRetainedLocation(
   this: Context,
@@ -128,7 +94,7 @@ export async function handleCapacityRejection(
   error: ApiError,
   locationId: string,
   expectedId: number,
-  trace = this.captureConnectionTrace(expectedId),
+  trace: ConnectionRecorder,
   selectionRevision?: number,
   requestedMode?: boolean,
 ): Promise<boolean> {
@@ -188,11 +154,9 @@ export async function handleCapacityRejection(
   });
   this.assertCurrent(expectedId);
   // A failed GET must leave the original refusal visible and the other locations usable.
-  await this.loadLocations(
-    false,
-    error.code === "server_full" ? locationId : undefined,
-    trace,
-  ).catch(() => undefined);
+  await this.loadLocations(trace, error.code === "server_full" ? locationId : undefined).catch(
+    () => undefined,
+  );
   this.assertCurrent(expectedId);
   return replaced;
 }

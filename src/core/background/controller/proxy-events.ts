@@ -11,56 +11,8 @@ import {
   isProxyCertificateError,
   isOverOnceClockIsRight,
 } from "./support";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import { type ProxyControlLevel, ProxyControlError } from "../proxy-controller";
-
-type Context = Scope<
-  | "activeSession"
-  | "announcedLevel"
-  | "assertCurrent"
-  | "authorizedSessionId"
-  | "blockSafety"
-  | "canUseCredentials"
-  | "enterFailure"
-  | "expireSession"
-  | "failActiveSession"
-  | "followSessionClock"
-  | "hasProxyRefusal"
-  | "initialize"
-  | "initializeAfterChange"
-  | "isCurrent"
-  | "isHistoricalProxyError"
-  | "isProxyExpired"
-  | "isSessionCurrentForProxyAuth"
-  | "isTrafficAllowed"
-  | "locationChange"
-  | "locationChangeOf"
-  | "operationId"
-  | "permissionRevision"
-  | "persisted"
-  | "preferencesReady"
-  | "proxyControlRevision"
-  | "publish"
-  | "ready"
-  | "reauthorizeRetainedSession"
-  | "reconnectAfterExpiry"
-  | "reverifyGuardRoute"
-  | "safeRevoke"
-  | "security"
-  | "sessionProxyRefusals"
-  | "snapshot"
-  | "startRecovery"
-  | "startupConnectionSettled"
-  | "startupGeneration"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupProxyErrorCode"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
-  | "startupSecondaryStorageLoaded"
-  | "withStateMutation",
-  "identity" | "now" | "preferences" | "proxy" | "safety" | "storage"
->;
 
 function isTlsFailure(error: string): boolean {
   return error === "proxy_tls_error" || isProxyCertificateError(error);
@@ -100,7 +52,6 @@ function recordStartupFailure(
     return;
   }
   controller.startupProxyFailures.push({
-    generation: controller.startupGeneration || 1,
     error: tlsFailureCode(error),
     host,
     port: provenance.port,
@@ -187,32 +138,7 @@ export async function handleProxyAuthenticationFailure(
   void this.safeRevoke(session.id, token);
 }
 
-type PrivacyContext = Scope<
-  | "assertCurrent"
-  | "clearestFailure"
-  | "credentialsAllowed"
-  | "enterFailure"
-  | "exclusions"
-  | "initializeAfterChange"
-  | "inspectSafety"
-  | "isCurrent"
-  | "operationId"
-  | "privacyFailure"
-  | "publish"
-  | "requiresWebRtc"
-  | "resumeAfterHold"
-  | "safetyStatus"
-  | "security"
-  | "snapshot"
-  | "standingFailure"
-  | "startupGuardFailure"
-  | "startupSecondaryStorageLoaded"
-  | "stillHeld"
-  | "withStateMutation",
-  "safety"
->;
-
-export async function handlePrivacyChange(this: PrivacyContext): Promise<void> {
+export async function handlePrivacyChange(this: Context): Promise<void> {
   await this.initializeAfterChange();
   if (!this.startupSecondaryStorageLoaded) return;
   if (this.startupGuardFailure) return;
@@ -222,10 +148,7 @@ export async function handlePrivacyChange(this: PrivacyContext): Promise<void> {
     this.assertCurrent(id);
     await this.inspectSafety();
     this.assertCurrent(id);
-    const guardRequired =
-      this.security.protectionRequested ||
-      this.exclusions.pending ||
-      this.exclusions.getState().error;
+    const guardRequired = this.security.protectionRequested || this.exclusions.interrupted;
     const webRtcRequired = this.requiresWebRtc();
     if (webRtcRequired && !this.safetyStatus.webRtcProtected) {
       // A temporary blocked route needs RTC confinement even when the user's

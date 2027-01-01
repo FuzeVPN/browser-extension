@@ -3,28 +3,7 @@
 import type { StopOrder } from "../../storage/security-storage";
 import { boundedRead } from "../../shared/read-deadline";
 import { fromStorage, twice } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "commandRevision"
-  | "failureRecords"
-  | "latestStop"
-  | "localStops"
-  | "logoutInProgress"
-  | "outcomePending"
-  | "persisted"
-  | "readStopOrder"
-  | "setStopOrder"
-  | "startupInProgress"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "stopOrder"
-  | "stopOrderRead"
-  | "stopOrderStored"
-  | "stopOrderWrites"
-  | "storedStopOrder",
-  "securityStorage"
->;
+import type { Context } from "./context";
 
 /** Recorded at once, and never waited for: what stops the VPN goes on meanwhile. */
 export function orderStop(this: Context, order: StopOrder): void {
@@ -62,7 +41,7 @@ export async function stopOrderStored(this: Context): Promise<void> {
     if (order === this.storedStopOrder) return;
     this.stopOrderRead = true;
     this.storedStopOrder = undefined;
-    await twice(async () => this.dependencies.securityStorage.writeStopOrder?.(order));
+    await twice(() => this.dependencies.securityStorage.writeStopOrder(order));
     this.storedStopOrder = order;
   });
   this.stopOrderWrites = write.catch(() => undefined);
@@ -80,7 +59,7 @@ export function stopCarriedOut(this: Context): void {
  * neither a disconnection nor a connection takes its place.
  */
 export async function readStopOrder(this: Context): Promise<void> {
-  const stored = (await this.dependencies.securityStorage.readStopOrder?.()) ?? null;
+  const stored = await this.dependencies.securityStorage.readStopOrder();
   // The start-up and the first write both read it: this worker may have written since.
   if (this.stopOrderRead) return;
   this.stopOrderRead = true;

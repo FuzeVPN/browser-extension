@@ -405,11 +405,11 @@ describe("a security state stored by an earlier version", () => {
       storage: { local: { get: async () => structuredClone(local) } },
     });
     try {
-      const read = await new ExtensionSecurityStorage().read(false, null);
+      const read = await new ExtensionSecurityStorage().read();
       expect(read).toMatchObject({ protectionRequested: true });
       expect(read).not.toHaveProperty("suspensionCause");
       expect(read).not.toHaveProperty("retryCause");
-      const h = createHarness({ persisted: authenticatedState(), security: read });
+      const h = createHarness({ persisted: authenticatedState(), security: read! });
       await h.controller.initialize();
       expect(h.controller.getSnapshot()).toMatchObject({ status: "blocked", trafficBlocked: true });
     } finally {

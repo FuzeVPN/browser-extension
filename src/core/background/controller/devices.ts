@@ -10,49 +10,7 @@ import {
   supersededCommand,
   isDeviceQuota,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "accountGeneration"
-  | "activeSession"
-  | "assertCurrent"
-  | "captureConnectionObserver"
-  | "clearDeletedDevice"
-  | "commitDeviceRemoval"
-  | "connectInitialized"
-  | "connectionErrorToKeep"
-  | "connectionIntentRevision"
-  | "deviceDeletionCommands"
-  | "deviceDeletions"
-  | "deviceListRevision"
-  | "deviceQuotaError"
-  | "deviceQuotaRecovery"
-  | "deviceSessionRevision"
-  | "disconnect"
-  | "findBrowserDevice"
-  | "finishDeviceRemoval"
-  | "handleOperationError"
-  | "initialize"
-  | "isCurrent"
-  | "operationId"
-  | "performDeleteDevice"
-  | "persisted"
-  | "publish"
-  | "publishDeviceList"
-  | "requireToken"
-  | "requireUserId"
-  | "security"
-  | "siblingQuotaRecovery"
-  | "snapshot"
-  | "standingFailure"
-  | "startOperation"
-  | "startupSecondaryStorageLoaded"
-  | "stopOvertaken"
-  | "waitingForDeviceSlot"
-  | "withStateMutation",
-  "api" | "identity"
->;
+import type { Context } from "./context";
 
 /** A newer operation owns the displayed error, but cannot undo an account refusal. */
 function shouldHandleDeviceError(ownsStatus: boolean, error: unknown): boolean {

@@ -75,3 +75,14 @@ describe("the popup in the colors which the system imposes", () => {
     }
   });
 });
+
+it("styles every message which the popup announces as an alert", () => {
+  const html = readFileSync(new URL("../../src/ui/popup/popup.html", import.meta.url), "utf8");
+  const alerts = html.match(/<[^>]*\brole="alert"[^>]*>/g) ?? [];
+  expect(alerts).not.toHaveLength(0);
+  for (const alert of alerts) {
+    const names = (/\bclass="([^"]*)"/.exec(alert)?.[1] ?? "").split(/\s+/);
+    for (const name of names.filter((name) => name !== "hidden"))
+      expect.soft(declared(`.${name}`, false), alert).not.toEqual([]);
+  }
+});

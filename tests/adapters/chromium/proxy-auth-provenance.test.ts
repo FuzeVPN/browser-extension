@@ -274,6 +274,17 @@ describe("request-bound proxy authentication ownership", () => {
     await expect(f.challenge("unknown-route")).resolves.toEqual({ cancel: true });
   });
 
+  // Null would say that the route is another extension's, and leave the challenge to Chrome.
+  it("keeps a setting without a value unknown, even under another extension", async () => {
+    const f = fixture();
+    const { levelOfControl } = f.foreign;
+    f.state.regular = { levelOfControl } as ProxySetting;
+    f.state.private = f.state.regular;
+    f.changed.emit(f.foreign);
+    f.start("valueless-route");
+    await expect(f.challenge("valueless-route")).resolves.toEqual({ cancel: true });
+  });
+
   it.each([
     {
       mode: "pac_script",
@@ -297,6 +308,21 @@ describe("request-bound proxy authentication ownership", () => {
       await expect(f.challenge("unfamiliar-owned-route")).resolves.toEqual({ cancel: true });
     },
   );
+
+  it("keeps an invalid owned configuration unknown when its replacement is not reported yet", async () => {
+    const f = fixture();
+    const value: chrome.proxy.ProxyConfig = {
+      mode: "fixed_servers",
+      rules: { singleProxy: { scheme: "https", host: "proxy.example.com", port: 0 } },
+    };
+    f.state.regular = { levelOfControl: "controlled_by_this_extension", value };
+    f.state.private = f.state.regular;
+    f.start("invalid-owned-route");
+    await f.settle();
+    f.state.regular = f.foreign;
+    f.state.private = f.foreign;
+    await expect(f.challenge("invalid-owned-route")).resolves.toEqual({ cancel: true });
+  });
 
   it("does not classify a failed incognito read as an absent private scope", async () => {
     const f = fixture();

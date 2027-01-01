@@ -31,6 +31,13 @@ describe("site exclusion domains", () => {
     expect(normalizeSiteExclusion(input, false)).toEqual(entry(expected, false));
   });
 
+  it.each(["www.ck", "city.kawasaki.jp"])(
+    "accepts the subdomains of %s, which an exception takes out of the public suffixes",
+    (domain) => {
+      expect(normalizeSiteExclusion(domain, true)).toEqual(entry(domain, true));
+    },
+  );
+
   it.each([
     "",
     "localhost",

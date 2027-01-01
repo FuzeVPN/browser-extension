@@ -16,59 +16,7 @@ import {
 import { boundedRead } from "../../shared/read-deadline";
 import type { ThrottledCreation, AbandonedCreation, KnownRemoteSession } from "./contracts";
 import { isProxyControlError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountAbort"
-  | "activeSession"
-  | "assertCurrent"
-  | "assertNoRetainedRefusal"
-  | "cleanupUncertain"
-  | "clearCreationMarker"
-  | "creationMarkerOwner"
-  | "creationMarkerPrevious"
-  | "earlierCreationDeadline"
-  | "enterFailure"
-  | "failureSuspendedRetries"
-  | "forgetCreation"
-  | "handleCapacityRejection"
-  | "hasValidApiSession"
-  | "isCurrent"
-  | "isRetainedSession"
-  | "isSelectionSuperseded"
-  | "localStops"
-  | "operationId"
-  | "ownsBusyStatus"
-  | "pendingSessions"
-  | "persisted"
-  | "proxyCreations"
-  | "publish"
-  | "reconnectDueAt"
-  | "recordCreationDelay"
-  | "refreshResumeAt"
-  | "remoteSessions"
-  | "resolveCleanupMarker"
-  | "resumeReconnection"
-  | "resumeSelection"
-  | "retiredSessions"
-  | "retriesSuspended"
-  | "retrySuspendingTokens"
-  | "scheduleCreationDeadline"
-  | "scheduleSession"
-  | "security"
-  | "serverDelayRemaining"
-  | "serverRetryDeadline"
-  | "sessionRenewals"
-  | "settleCreationMarker"
-  | "settleCreationWithoutSession"
-  | "settleDiscardedCreation"
-  | "snapshot"
-  | "startupStopRequests"
-  | "withStateMutation"
-  | "writeSecurity"
-  | "writeTransient",
-  "now" | "storage"
->;
+import type { Context } from "./context";
 
 export async function clearCreationMarker(
   this: Context,

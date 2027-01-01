@@ -15,41 +15,16 @@ import {
   isServerFailure,
   assertOnline,
 } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "assertCreationDue"
-  | "assertServiceNotDown"
-  | "cleanupUncertain"
-  | "creationCleanupUntil"
-  | "creationMarkerOwner"
-  | "creationMarkerPrevious"
-  | "creationRetryAt"
-  | "creationVerifiable"
-  | "failureSuspendedRetries"
-  | "historicalCleanupUncertain"
-  | "persisted"
-  | "proxyCreations"
-  | "reconnectDueAt"
-  | "retryAllowedAt"
-  | "retrySuspendingTokens"
-  | "scheduleCreationAlarm"
-  | "scheduleCreationCheck"
-  | "security"
-  | "serverDelayRemaining"
-  | "withStateMutation"
-  | "writeSecurity",
-  "alarms" | "api" | "now"
->;
+import type { Context } from "./context";
 
 export function persistCreationIntent(
   this: Context,
   sequence: number,
   signedAt: number,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<void> {
   return this.withStateMutation(async () => {
-    if (signal) assertNotAborted(signal);
+    assertNotAborted(signal);
     // A previous POST can report a delay while this attempt prepares its proof.
     this.assertCreationDue();
     this.creationMarkerOwner = sequence;
@@ -199,7 +174,7 @@ export async function scheduleCreationCheck(this: Context): Promise<void> {
  * write resolving its refusal: pendingSessions adds no unknown.
  */
 export function cleanupUncertain(this: Context): boolean {
-  return this.historicalCleanupUncertain || this.proxyCreations.size > 0;
+  return this.historicalCleanupUntil !== null || this.proxyCreations.size > 0;
 }
 
 /**
@@ -243,7 +218,7 @@ export async function assertServerReachable(
   this: Context,
   lastStart: number | null,
   attempts: number,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<void> {
   const canWait = (delay: number) =>
     lastStart !== null && this.dependencies.now() + delay < lastStart;
@@ -263,7 +238,7 @@ export async function assertServerReachable(
   if (trustsBrowser) assertOnline();
 }
 
-export async function assertServiceNotDown(this: Context, signal?: AbortSignal): Promise<void> {
+export async function assertServiceNotDown(this: Context, signal: AbortSignal): Promise<void> {
   const token = this.persisted.auth?.accessToken;
   if (!token) return;
   try {

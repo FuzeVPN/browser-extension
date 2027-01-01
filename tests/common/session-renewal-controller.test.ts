@@ -562,6 +562,24 @@ describe("an account whose session is renewable", () => {
     expect(f.server.accepts(f.presented.at(-1) ?? "")).toBe(true);
   });
 
+  it("sends again, as a worker starts, a request left unanswered while its session is still valid", async () => {
+    const f = setup();
+    const first = f.worker(true, true);
+    await first.controller.initialize();
+    f.server.faults.push("lost");
+    await first.sessions.credential(AUTH.accessToken);
+    expect(first.sessions.status(AUTH).kind).toBe("pending");
+
+    f.clock.now += MINUTE;
+    // The account is read from the cache: no request of its own renews the session.
+    const next = f.worker(true, true);
+    await next.controller.initialize();
+    await vi.waitFor(() => expect(next.sessions.status(AUTH).kind).toBe("renewable"));
+    expect(f.presented).toEqual([]);
+    expect(f.server.rotations).toHaveLength(2);
+    expect(f.server.rotations[1]).toEqual(f.server.rotations[0]);
+  });
+
   it("would be signed out at its sign-in expiry without the renewable expiry", async () => {
     const f = setup();
     const first = f.worker();

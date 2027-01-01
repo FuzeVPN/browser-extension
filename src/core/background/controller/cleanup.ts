@@ -5,53 +5,25 @@ import { CLOCK_TOLERANCE_MS, PROXY_CREATION_UNCERTAINTY_MS } from "../../shared/
 import { boundedRead } from "../../shared/read-deadline";
 import type { TransientState } from "../../storage/storage";
 import type { RemoteResult } from "./contracts";
-import type { Scope } from "./context";
+import type { Context } from "./context";
 import { LocalError } from "./support";
-
-type RevocationContext = Scope<
-  | "activeRemoteCleanups"
-  | "cleanup"
-  | "cleanupRequestedTokens"
-  | "forgetCompletedToken"
-  | "historicalCleanupUncertain"
-  | "historicalCleanupUntil"
-  | "pendingSessions"
-  | "persisted"
-  | "proxyCreations"
-  | "raiseHistoricalCleanup"
-  | "rememberRemoteSession"
-  | "remoteSessions"
-  | "retiredSessions"
-  | "retrySuspendingTokens"
-  | "revokeRemoteSession"
-  | "safeRevoke"
-  | "security"
-  | "uncertainCreationTokens"
-  | "writeSecurity",
-  "api" | "now"
->;
-
-export async function recordCleanupUncertainty(this: RevocationContext): Promise<void> {
-  this.raiseHistoricalCleanup();
-  this.security = { ...this.security, proxyCleanupUncertain: true };
-  await this.writeSecurity();
-}
 
 /**
  * A session nobody can name may exist from now on. The server issues sessions which
  * last less than PROXY_CREATION_UNCERTAINTY_MS, sending included: past that time it
  * has expired, and the marker has nothing left to report.
  */
-export function raiseHistoricalCleanup(this: RevocationContext): void {
-  this.historicalCleanupUncertain = true;
+export async function recordCleanupUncertainty(this: Context): Promise<void> {
   this.historicalCleanupUntil = Math.max(
     this.historicalCleanupUntil ?? 0,
     this.dependencies.now() + PROXY_CREATION_UNCERTAINTY_MS,
   );
+  this.security = { ...this.security, proxyCleanupUncertain: true };
+  await this.writeSecurity();
 }
 
 export async function safeRevoke(
-  this: RevocationContext,
+  this: Context,
   sessionId: string,
   token = this.persisted.auth?.accessToken,
 ): Promise<void> {
@@ -60,7 +32,7 @@ export async function safeRevoke(
 }
 
 export function rememberRemoteSession(
-  this: RevocationContext,
+  this: Context,
   token: string,
   session: Pick<ProxySession, "id" | "expiresAt">,
   sequence: number,
@@ -87,7 +59,7 @@ export function rememberRemoteSession(
   }
 }
 
-export function restoreCleanupForAccount(this: RevocationContext): void {
+export function restoreCleanupForAccount(this: Context): void {
   const token = this.persisted.auth?.accessToken;
   const owner = this.persisted.profile?.userId;
   if (!token || !owner) return;
@@ -101,7 +73,7 @@ export function restoreCleanupForAccount(this: RevocationContext): void {
 }
 
 export function revokeRemoteSession(
-  this: RevocationContext,
+  this: Context,
   token: string,
   sessionId: string,
 ): Promise<RemoteResult> {
@@ -144,7 +116,7 @@ export function revokeRemoteSession(
   return revocation;
 }
 
-export function forgetCompletedToken(this: RevocationContext, token: string): void {
+export function forgetCompletedToken(this: Context, token: string): void {
   if (
     !this.cleanupRequestedTokens.has(token) ||
     this.persisted.auth?.accessToken === token ||
@@ -164,7 +136,7 @@ export function forgetCompletedToken(this: RevocationContext, token: string): vo
 }
 
 export async function safeRevokeMany(
-  this: RevocationContext,
+  this: Context,
   sessionIds: string[],
   token = this.persisted.auth?.accessToken,
 ): Promise<void> {
@@ -173,7 +145,7 @@ export async function safeRevokeMany(
   );
 }
 
-export function retiredSessionIds(this: RevocationContext): string[] {
+export function retiredSessionIds(this: Context): string[] {
   return [
     ...new Set(
       this.retiredSessions
@@ -183,34 +155,10 @@ export function retiredSessionIds(this: RevocationContext): string[] {
   ];
 }
 
-type Context = Scope<
-  | "assertCurrent"
-  | "cleanup"
-  | "cleanupUncertain"
-  | "historicalCleanupUncertain"
-  | "historicalCleanupUntil"
-  | "lapseHistoricalCleanup"
-  | "localDelay"
-  | "logoutUnmigratedAccount"
-  | "monotonicNow"
-  | "persistSecurity"
-  | "persisted"
-  | "recordCleanupUncertainty"
-  | "rememberRemoteSession"
-  | "rememberSessionsBeforeStop"
-  | "restoreCleanupForAccount"
-  | "retryClock"
-  | "security"
-  | "startupSecondaryStorageLoaded"
-  | "uncertainCreationTokens",
-  "now" | "storage"
->;
-
 /** Ends the unknown cleanup whose sessions have all expired; storage follows the next write. */
 export function lapseHistoricalCleanup(this: Context): boolean {
   const now = this.dependencies.now();
   if (
-    !this.historicalCleanupUncertain ||
     this.historicalCleanupUntil === null ||
     this.historicalCleanupUntil > now ||
     // An unanswered creation which still suspends retries until a later time may
@@ -218,7 +166,6 @@ export function lapseHistoricalCleanup(this: Context): boolean {
     (this.security.proxyCreationUncertain && (this.security.proxyCreationUncertainUntil ?? 0) > now)
   )
     return false;
-  this.historicalCleanupUncertain = false;
   this.historicalCleanupUntil = null;
   // What these tokens left unknown has expired with the rest.
   this.uncertainCreationTokens.clear();
@@ -304,9 +251,8 @@ export async function restoreHistoricalCleanup(this: Context): Promise<void> {
     changed = true;
   }
   if (restoreRetryDelay(this)) changed = true;
-  this.historicalCleanupUncertain = this.security.proxyCleanupUncertain;
   this.historicalCleanupUntil = null;
-  if (this.historicalCleanupUncertain) {
+  if (this.security.proxyCleanupUncertain) {
     const recorded = this.security.proxyCleanupUncertainUntil;
     this.historicalCleanupUntil = Math.min(recorded ?? latest, latest);
     changed =

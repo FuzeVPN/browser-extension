@@ -38,9 +38,6 @@
   "email": {
     "message": "电子邮件地址"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "密码"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "正在登录..."
-  },
-  "forgotPassword": {
-    "message": "忘记密码？"
-  },
-  "createAccount": {
-    "message": "创建帐户"
   },
   "settings": {
     "message": "设置"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN设备"
   },
-  "profile_browser_proxy": {
-    "message": "浏览器代理"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "无"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "删除设备"
   },
-  "deleteDeviceNamed": {
-    "message": "删除设备“$1”"
-  },
   "confirmDeleteDevice": {
     "message": "删除“$1”？其 VPN 连接将停止，其配置文件将被删除。"
-  },
-  "resetDevice": {
-    "message": "重置设备"
-  },
-  "confirmResetDevice": {
-    "message": "重置此扩展程序？下次使用时，它将被注册为新设备。"
   },
   "signOutAccount": {
     "message": "退出帐户"

@@ -4,32 +4,7 @@ import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../../shared/config";
 import { MAX_LIMITED_RETRIES } from "../../shared/security";
 import { withReadDeadline, type WaitForRead } from "../../shared/read-deadline";
 import { persistently } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "apiSessionExpiry"
-  | "exclusions"
-  | "isProxyExpired"
-  | "readStandingAllowance"
-  | "restorationRetryAt"
-  | "retryDelay"
-  | "security"
-  | "startupProxyFailureOverflow"
-  | "startupProxyFailures"
-  | "startupStopRequests"
-  | "startupStorageLoaded"
-  | "startupStorageRecovery"
-  | "stopOrder"
-  | "writeRetryRecord",
-  | "alarms"
-  | "now"
-  | "preferences"
-  | "proxy"
-  | "safety"
-  | "securityStorage"
-  | "startupPreflightTimeoutMs"
-  | "storage"
->;
+import type { Context } from "./context";
 
 /** Whether it has answered, or does within a second when no stop waits for it. */
 export async function answersNow(this: Context, late: Promise<void>): Promise<boolean> {
@@ -96,7 +71,7 @@ function hasStartupConflict(controller: Context): boolean {
 }
 
 function hasStableExclusions(controller: Context): boolean {
-  return !controller.exclusions.pending && !controller.exclusions.getState().error;
+  return !controller.exclusions.interrupted;
 }
 
 export async function readStandingAllowance(this: Context, wait: WaitForRead): Promise<boolean> {
@@ -118,16 +93,12 @@ export async function readStandingAllowance(this: Context, wait: WaitForRead): P
       this.apiSessionExpiry(persisted.auth) <= this.dependencies.now()
     )
       return false;
-    // A stored session implies a stored security state: this read migrates nothing.
+    // A stored session implies a stored security state.
     const [security, ownsPreferences, stopOrder] = await wait(
       Promise.all([
-        this.dependencies.securityStorage.read(
-          persisted.autoConnect,
-          persisted.selectedLocationId,
-          false,
-        ),
+        this.dependencies.securityStorage.read(),
         this.dependencies.preferences?.matches(persisted.profile.userId) ?? true,
-        this.dependencies.securityStorage.readStopOrder?.() ?? null,
+        this.dependencies.securityStorage.readStopOrder(),
         // Restoration joins any policy read already in flight if this stage expires.
         this.exclusions.initialize(),
       ]),

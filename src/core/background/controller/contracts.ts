@@ -49,7 +49,6 @@ export interface ControllerDependencies {
   /** Elapsed time in this worker, independent of changes to the system clock. */
   monotonicNow?(): number;
   onStateChanged(snapshot: AppSnapshot): void;
-  onConnectionEvent?(event: ConnectionTrace): void;
   /** Capture the journal generation before asynchronous work starts. */
   captureConnectionEvents?(): (event: ConnectionTrace) => void;
   /** Optional observer; diagnostic failures must never affect account/VPN operations. */
@@ -84,7 +83,6 @@ export type StorageRecovery = "none" | "temporary_guard" | "preserve_guard";
 
 /** State private to one restoration. A late disk read may trigger another attempt. */
 export interface StartupAttempt {
-  readonly generation: number;
   readonly repairingGuardFailure: AppErrorCode | null;
   readonly scheduledRetryAt: number | null;
   readonly observer?: ConnectionRecorder;

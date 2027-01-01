@@ -38,9 +38,6 @@
   "email": {
     "message": "E-mail-cím"
   },
-  "emailPlaceholder": {
-    "message": "nev@example.com"
-  },
   "password": {
     "message": "Jelszó"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Bejelentkezés…"
-  },
-  "forgotPassword": {
-    "message": "Elfelejtette a jelszavát?"
-  },
-  "createAccount": {
-    "message": "Fiók létrehozása"
   },
   "settings": {
     "message": "Beállítások"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN-eszköz"
   },
-  "profile_browser_proxy": {
-    "message": "Böngészőproxy"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "nincs"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Eszköz törlése"
   },
-  "deleteDeviceNamed": {
-    "message": "Eszköz törlése: $1"
-  },
   "confirmDeleteDevice": {
     "message": "Eltávolítja ezt: „$1”? A VPN-kapcsolatai megszakadnak, és a profiljai törlődnek."
-  },
-  "resetDevice": {
-    "message": "Eszköz alaphelyzetbe állítása"
-  },
-  "confirmResetDevice": {
-    "message": "Alaphelyzetbe állítja ezt a bővítményt? A következő használatkor új eszközként lesz regisztrálva."
   },
   "signOutAccount": {
     "message": "Kijelentkezés a fiókból"

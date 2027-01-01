@@ -38,9 +38,6 @@
   "email": {
     "message": "Alamat email"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Kata sandi"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Masuk…"
-  },
-  "forgotPassword": {
-    "message": "Lupa kata sandi?"
-  },
-  "createAccount": {
-    "message": "Buat akun"
   },
   "settings": {
     "message": "Pengaturan"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "perangkat VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proksi peramban"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "tidak ada"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Hapus perangkat"
   },
-  "deleteDeviceNamed": {
-    "message": "Hapus perangkat $1"
-  },
   "confirmDeleteDevice": {
     "message": "Hapus “$1”? Koneksi VPN-nya akan berhenti dan profilnya akan dihapus."
-  },
-  "resetDevice": {
-    "message": "Setel ulang perangkat"
-  },
-  "confirmResetDevice": {
-    "message": "Setel ulang ekstensi ini? Ini akan didaftarkan sebagai perangkat baru saat Anda menggunakannya lagi."
   },
   "signOutAccount": {
     "message": "Keluar dari akun"

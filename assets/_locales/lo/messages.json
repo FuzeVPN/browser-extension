@@ -38,9 +38,6 @@
   "email": {
     "message": "ທີ່ຢູ່ອີເມວ"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "ລະຫັດຜ່ານ"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "ກຳລັງເຂົ້າສູ່ລະບົບ…"
-  },
-  "forgotPassword": {
-    "message": "ລືມລະຫັດຜ່ານ?"
-  },
-  "createAccount": {
-    "message": "ສ້າງບັນຊີ"
   },
   "settings": {
     "message": "ການຕັ້ງຄ່າ"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "ອຸປະກອນ VPN"
   },
-  "profile_browser_proxy": {
-    "message": "ພຣັອກຊີບຣາວເຊີ"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "ບໍ່ມີ"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "ລຶບອຸປະກອນ"
   },
-  "deleteDeviceNamed": {
-    "message": "ລຶບອຸປະກອນ $1"
-  },
   "confirmDeleteDevice": {
     "message": "ລຶບ “$1” ອອກບໍ? ການເຊື່ອມຕໍ່ VPN ຂອງມັນຈະຢຸດ ແລະ ໂປຣໄຟລ໌ຂອງມັນຈະຖືກລຶບອອກ."
-  },
-  "resetDevice": {
-    "message": "ຣີເຊັດອຸປະກອນ"
-  },
-  "confirmResetDevice": {
-    "message": "ຣີເຊັດສ່ວນຂະຫຍາຍນີ້ບໍ? ມັນຈະຖືກລົງທະບຽນເປັນອຸປະກອນໃໝ່ໃນຄັ້ງຕໍ່ໄປທີ່ທ່ານໃຊ້."
   },
   "signOutAccount": {
     "message": "ອອກຈາກລະບົບບັນຊີ"

@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { Script } from "node:vm";
-import ts from "typescript";
 import { ApiError } from "../../src/core/api/client";
 import {
   ALARM_EXPIRY,
@@ -13,6 +10,7 @@ import {
 import type { AppSnapshot } from "../../src/core/shared/state";
 import { appliesExclusions } from "../../src/ui/popup/recovery";
 import { authenticatedState, createHarness, proxySession } from "./helpers";
+import { runPopup } from "./popup-source";
 
 /** A session the server issues at that time, valid for ten minutes. */
 function sessionIssuedAt(time: number, id = "proxy-session-after-expiry") {
@@ -174,22 +172,6 @@ describe("a session which expires while protection is requested", () => {
   });
 });
 
-function popupStatusScript() {
-  const input = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-  const tree = ts.createSourceFile("popup.ts", input, ts.ScriptTarget.Latest, true);
-  const names = new Set(["isConnectionProgress", "statusKey", "isBusy"]);
-  const pane = tree.statements
-    .filter(ts.isFunctionDeclaration)
-    .filter((f) => f.name && names.has(f.name.text))
-    .map((f) => f.getText(tree));
-  expect(pane).toHaveLength(names.size);
-  const script = ts.transpileModule(pane.join("\n"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  return new Script(script);
-}
-
-let popupStatus: Script | undefined;
 function readPopupState(snapshot: AppSnapshot) {
   const view: {
     communicationFailed: boolean;
@@ -197,8 +179,7 @@ function readPopupState(snapshot: AppSnapshot) {
     statusKey?: (state: AppSnapshot) => string;
     appliesExclusions: typeof appliesExclusions;
   } = { communicationFailed: false, appliesExclusions };
-  popupStatus ??= popupStatusScript();
-  popupStatus.runInNewContext(view);
+  runPopup(view, ["isConnectionProgress", "statusKey", "isBusy"]);
   if (!view.isBusy || !view.statusKey) throw new Error("Missing popup status functions");
   return { busy: view.isBusy(snapshot.status), title: view.statusKey(snapshot) };
 }

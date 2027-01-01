@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { extensionApi } from "@platform/bridge";
+import { isRecord } from "../shared/is-record";
 import { boundedRead } from "../shared/read-deadline";
 
 export interface PendingProxyRevocation {
@@ -58,10 +59,6 @@ export class ExtensionProxyCleanupStorage implements ProxyCleanupStorage {
     if (JSON.stringify(await boundedRead(this.read())) !== JSON.stringify(sessions))
       throw new Error("proxy_cleanup_storage_unverified");
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isSessionList(value: unknown): value is PendingProxyRevocation[] {

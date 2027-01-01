@@ -7,7 +7,6 @@ import {
   isDiagnosticCode,
   isDiagnosticOperation,
   parseDiagnosticReport,
-  serializeDiagnosticReport,
   type DiagnosticReport,
   type DiagnosticEnvironment,
   type DiagnosticError,
@@ -128,14 +127,8 @@ interface ServiceDependencies extends CollectorDependencies {
   /** Sends reports; the worker supplies one which presents the current account token. */
   fetch?: DiagnosticFetch;
   connectionHistory?: {
-    initialize(): Promise<void>;
     clear(): void;
-    confirmPersistence(): Promise<void>;
-    /** Drops what was restored without an owner, and keeps what this worker recorded. */
-    establish?(): void;
     count(): number;
-    pruneExpired(): Promise<void>;
-    nextExpiry(): number | null;
   };
 }
 
@@ -250,7 +243,6 @@ export class DiagnosticService {
 
   private async load(): Promise<void> {
     await this.dependencies.whenReady?.();
-    await this.dependencies.connectionHistory?.initialize();
     // Without an answer nothing is read or written, as after a refusal.
     await confirmed(configureTrustedStorage());
     // Firefox does not expose setAccessLevel. Session storage is trusted-only;
@@ -271,7 +263,7 @@ export class DiagnosticService {
       const alreadySent = ({ owner, report }: Draft) => {
         if (!ready || owner === null) return false;
         const queued = this.delivery.getReport(report.report_id, owner);
-        return !!queued && serializeDiagnosticReport(queued) === serializeDiagnosticReport(report);
+        return !!queued && JSON.stringify(queued) === JSON.stringify(report);
       };
       if (!this.draftsLoaded) {
         const [primary, backup] = await boundedRead(
@@ -446,9 +438,7 @@ export class DiagnosticService {
       this.ownerSinceEpoch = this.epoch;
       this.historyClearPending = false;
       this.incidents = [];
-      const history = this.dependencies.connectionHistory;
-      if (establishing && history?.establish) history.establish();
-      else history?.clear();
+      if (!establishing) this.dependencies.connectionHistory?.clear();
       if (this.loaded) {
         void this.history
           .clear(owner)
@@ -472,7 +462,6 @@ export class DiagnosticService {
 
   connectionHistoryChanged(): void {
     if (!this.loaded) return;
-    void this.scheduleHousekeeping().catch(() => undefined);
     this.changed(true);
   }
 
@@ -734,10 +723,7 @@ export class DiagnosticService {
     try {
       // Only bound the wait for confirmation. Keep the writes serialized even if
       // a storage operation finishes late, so it cannot overwrite a later purge.
-      const writes = confirmWrites([
-        this.history.clear(this.owner),
-        this.dependencies.connectionHistory?.confirmPersistence(),
-      ]).then(() => this.historyCleared(epoch));
+      const writes = this.history.clear(this.owner).then(() => this.historyCleared(epoch));
       await confirmed(writes, HISTORY_CONFIRMATION_MS);
     } catch {
       if (this.epoch === epoch) {
@@ -769,15 +755,7 @@ export class DiagnosticService {
     this.housekeepingAlarm = undefined;
     const epoch = this.epoch;
     try {
-      const writes = confirmWrites([
-        this.dependencies.connectionHistory?.pruneExpired(),
-        this.pruneDiagnosticHistory(),
-      ]).then(async () => {
-        if (!this.historyClearPending) return;
-        // Unlike the purge above, this one tells whether the journal reached storage.
-        await this.dependencies.connectionHistory?.confirmPersistence();
-        this.historyCleared(epoch);
-      });
+      const writes = this.pruneDiagnosticHistory().then(() => this.historyCleared(epoch));
       await confirmed(writes, HISTORY_CONFIRMATION_MS);
     } finally {
       await this.scheduleHousekeeping();
@@ -919,7 +897,6 @@ export class DiagnosticService {
       const report = await collectDiagnostic(this.dependencies, base, this.history.snapshot());
       assertCurrent();
       this.pruneDrafts();
-      serializeDiagnosticReport(report);
       this.draftStarts.set(report, started);
       if (!this.isFresh(report)) throw new DiagnosticDeliveryError("expired");
       const draft = { owner, report };
@@ -1239,14 +1216,11 @@ export class DiagnosticService {
           this.housekeepingRetry = undefined;
         }
         const historyExpiry = this.history.nextExpiry();
-        const connectionExpiry = this.dependencies.connectionHistory?.nextExpiry();
         const now = this.dependencies.now();
         const deadlines = this.drafts.map(({ report }) => this.draftExpiry(report));
         for (const incident of this.incidents)
           deadlines.push(incident.first + INCIDENT_WINDOW_MS + 1);
         if (historyExpiry !== null) deadlines.push(historyExpiry);
-        if (connectionExpiry !== null && connectionExpiry !== undefined)
-          deadlines.push(connectionExpiry);
         if (!this.draftsLoaded || this.draftRevision !== this.persistedDraftRevision)
           // Repeated reads during an outage cannot push an existing retry back.
           deadlines.push(Math.min(this.housekeepingAlarm ?? Infinity, now + 60_000));

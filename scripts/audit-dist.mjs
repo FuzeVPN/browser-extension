@@ -36,7 +36,9 @@ export async function auditDist(target) {
     if (canonical(Object.keys(catalog).sort()) !== canonical(Object.keys(english).sort()))
       throw new Error(`${target}/${language}: locale keys differ`);
     for (const [key, entry] of Object.entries(catalog)) {
+      // The translator only knows $1 to $9: it would show a named placeholder as is.
       if (
+        entry.placeholders !== undefined ||
         typeof entry.message !== "string" ||
         !entry.message.trim() ||
         /chrome/i.test(key + entry.message)

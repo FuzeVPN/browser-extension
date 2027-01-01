@@ -7,7 +7,7 @@ import {
   ExtensionSecurityStorage,
   SECURITY_STORAGE_KEY,
 } from "../../src/core/storage/security-storage";
-import { authenticatedState, createHarness, NOW, proxySession } from "./helpers";
+import { AUTH, authenticatedState, createHarness, NOW, proxySession } from "./helpers";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -15,6 +15,16 @@ const DAY = 24 * 60 * MINUTE;
 const EXPIRED = NOW + PROXY_CREATION_UNCERTAINTY_MS;
 
 type Harness = ReturnType<typeof createHarness>;
+
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((done, failed) => {
+    resolve = done;
+    reject = failed;
+  });
+  return { promise, resolve, reject };
+}
 
 function sessionIssuedAt(time: number, id: string) {
   return proxySession(
@@ -89,6 +99,19 @@ describe("the marker of a session nobody could name", () => {
       proxyCleanupUncertainUntil: EXPIRED,
     });
     expect(await logoutReport(h)).toBe("unconfirmed");
+  });
+
+  it.each([
+    ["charges the account restored while that session may live", EXPIRED - 1, [AUTH.accessToken]],
+    ["charges nothing to the account restored once it has expired", EXPIRED, []],
+  ])("%s", async (_label, at, charged) => {
+    const h = await nextWorker(await incident(), at);
+    // The marker alone already keeps the logout from being confirmed. This second record
+    // has no public reading: only the set shows that the start-up made it.
+    const worker = h.controller as unknown as { uncertainCreationTokens: ReadonlySet<string> };
+
+    expect([...worker.uncertainCreationTokens]).toEqual(charged);
+    expect(await logoutReport(h)).toBe(charged.length ? "unconfirmed" : "confirmed");
   });
 
   it("ends with the worker which starts once that session has expired", async () => {
@@ -254,6 +277,52 @@ describe("a session request which the worker never saw end", () => {
   });
 });
 
+describe("a logout which a session request outlasts", () => {
+  it("stores the time of the failure received before its last write, although one is refused", async () => {
+    const h = createHarness({ persisted: authenticatedState(), remoteCleanupTimeoutMs: 20 });
+    await h.controller.initialize();
+    const request = deferred();
+    h.api.createWait = request.promise;
+    // A privacy event takes the lock before the logout comes to its last write.
+    const reading = deferred();
+    const inspection = deferred();
+    const inspect = h.safety.inspect.bind(h.safety);
+    let changing: Promise<void> | undefined;
+    vi.spyOn(h.api, "logout").mockImplementation(async () => {
+      vi.spyOn(h.safety, "inspect").mockImplementationOnce(async () => {
+        reading.resolve();
+        await inspection.promise;
+        return inspect();
+      });
+      changing = h.controller.handlePrivacyChange();
+      await reading.promise;
+    });
+    const connecting = h.controller.connect("frankfurt-01");
+    await vi.waitFor(() => expect(h.api.proofs).toHaveLength(1));
+    const logout = h.controller.logout();
+    await vi.waitFor(() =>
+      expect(h.controller.getSnapshot().logoutOutcome?.apiSession).toBe("confirmed"),
+    );
+    h.setNow(NOW + 30_000);
+    request.reject(new NetworkError("timeout"));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // The failure is recorded by the logout, then by the request itself: storage keeps the
+    // later time as long as it takes one of these two writes.
+    const refused = vi
+      .spyOn(h.securityStorage, "write")
+      .mockRejectedValueOnce(new Error("storage refused"));
+    inspection.resolve();
+    await Promise.all([changing, logout, connecting]);
+
+    expect(refused).toHaveBeenCalled();
+    expect(h.securityStorage.state).toMatchObject({
+      proxyCleanupUncertain: true,
+      proxyCleanupUncertainUntil: EXPIRED + 30_000,
+    });
+    expect(h.controller.getSnapshot().logoutOutcome?.proxySessions).toBe("unconfirmed");
+  });
+});
+
 describe("an unanswered creation whose retries a refusal keeps suspended", () => {
   /** The creation is left unanswered, then a retry is refused for a cause of its own. */
   async function refused() {
@@ -366,7 +435,7 @@ describe("the stored time at which the cleanup marker ends", () => {
       proxyCleanupUncertainUntil: EXPIRED,
     };
     await storage.write(state);
-    await expect(storage.read(false, null)).resolves.toEqual(state);
+    await expect(storage.read()).resolves.toEqual(state);
   });
 
   it.each([
@@ -376,8 +445,8 @@ describe("the stored time at which the cleanup marker ends", () => {
     ["is no integer", { proxyCleanupUncertain: true, proxyCleanupUncertainUntil: 1.5 }],
   ])("is dropped when it %s", async (_label, stored) => {
     local[SECURITY_STORAGE_KEY] = { ...DEFAULT_SECURITY_STATE, ...stored };
-    const read = await new ExtensionSecurityStorage().read(false, null);
+    const read = await new ExtensionSecurityStorage().read();
     expect(read).not.toHaveProperty("proxyCleanupUncertainUntil");
-    expect(read.proxyCleanupUncertain).toBe(stored.proxyCleanupUncertain);
+    expect(read?.proxyCleanupUncertain).toBe(stored.proxyCleanupUncertain);
   });
 });

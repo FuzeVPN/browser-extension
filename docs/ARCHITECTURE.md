@@ -25,10 +25,9 @@ Cette façade expose les commandes et les lectures publiques du contrôleur. Le 
 | Arrêt et révocation                 | `stop-commands`, `stop-order`, `disconnect`, `logout`, `cleanup`                                                                      |
 | État, commandes et diagnostics      | `operations`, `persistence`, `snapshot`, `diagnostics`                                                                                |
 
-Chaque domaine exporte des fonctions qui reçoivent le contrôleur comme `this`.
-Le type `Scope` de `context.ts` limite les champs, les opérations et les services
-accessibles. Il disparaît à la compilation. Un domaine peut ainsi être testé avec
-ses seules dépendances, comme dans [les tests de composition](../tests/common/controller-composition.test.ts).
+Chaque domaine exporte des fonctions qui reçoivent le contrôleur comme `this`, du type
+`Context` de `context.ts`. Un domaine peut être testé avec ses seules dépendances,
+comme dans [les tests de composition](../tests/common/controller-composition.test.ts).
 Les domaines partagent les types de `contracts.ts` et les fonctions sans état
 de `support.ts`. À l’exécution, ils ne s’importent pas les uns les autres.
 
@@ -43,18 +42,19 @@ Un appel entre domaines passe par le même récepteur, sans promesse intermédia
 
 Le [test des dépendances](../tests/common/module-dependencies.test.ts) vérifie que
 les imports de tout `src`, types inclus, restent acycliques pour chaque résolution
-de `@platform`. Il contrôle aussi les méthodes demandées par les domaines dans
-leur `Scope` et les accès directs sur `this`. Il compte une dépendance par paire
-orientée de fichiers distincts, même si plusieurs méthodes sont demandées.
-Le plafond est de 15 cibles par fichier et de 382 dépendances directes pour
+de `@platform`. Il relève aussi chaque accès d’un domaine au contrôleur, qui n’est
+reçu que sous le nom `this`, `context` ou `controller` : un alias ou une
+déstructuration simple est refusé, car il cacherait une dépendance. Il ne reconnaît pas
+toutes les formes détournées et ne compte ni les champs ni les services utilisés. Il compte une dépendance par
+paire orientée de fichiers distincts, même si plusieurs méthodes sont demandées.
+Le plafond est de 15 cibles par fichier et de 381 dépendances directes pour
 les 49 domaines et `state.ts`. Les appels récursifs pendant la restauration
 restent dans `initialization`.
 
 La réautorisation d’une session conservée et la programmation de son renouvellement
 se trouvent dans `authorization`. Les changements de confidentialité arrivent
 dans `proxy-events`. Le module `cleanup` regroupe les révocations et la reprise
-des nettoyages différés. Les deux groupes conservent des portées distinctes pour
-limiter l’accès aux services de stockage et à l’API.
+des nettoyages différés.
 
 Une échéance de reconnexion peut déclencher une nouvelle commande. Le domaine
 `operations` enregistre l’alarme persistante et demande à `scheduleResume` un
@@ -62,8 +62,7 @@ minuteur court si le worker est encore actif. Dans `state.ts`, le rappel relit
 l’échéance, le droit de réessayer et l’activité de cette instance avant d’appeler
 `retryConnection`. Il ne conserve aucune référence à une commande antérieure.
 
-Pour ajouter une opération interne, limiter son contexte aux collaborateurs
-nécessaires et exporter la fonction dans son domaine. Une nouvelle commande
+Pour ajouter une opération interne, exporter la fonction dans son domaine. Une nouvelle commande
 destinée au worker doit aussi figurer dans `PublicApi`. Les utilitaires locaux
 restent privés au module pour ne pas devenir des méthodes du contrôleur.
 
@@ -165,6 +164,10 @@ Les contrats sous `src/platform/contracts` exposent les promesses de stockage,
 alarmes, identité Web, messagerie, proxy, authentification du proxy, protections et
 informations du navigateur. Les appels natifs `chrome.*` et `browser.*` sont réservés
 aux adaptateurs et aux tests. ESLint et les audits vérifient cette séparation.
+Ce dossier contient aussi le code sans appel natif que les deux adaptateurs partagent :
+`safety-rules.ts` construit et compare les règles réseau. Leurs identifiants et leurs
+priorités ne changent pas, car les règles installées survivent aux mises à jour.
+`proxy-endpoints.ts` garde l’historique des proxys utilisés et valide les exclusions.
 
 Vite résout `@platform/*` vers `chromium` ou `firefox`. Il ne détecte pas le navigateur
 pour choisir le code métier à l'exécution. Chrome et Edge utilisent le même adaptateur,
@@ -203,6 +206,11 @@ la connexion. Le consentement Mozilla des diagnostics reste indépendant de celu
 l'interface. Chromium conserve son proxy fixe, ses règles DNR et la restriction du stockage
 aux contextes de confiance. Les deux plateformes conservent les transactions d'exclusion,
 le coupe-circuit, WebRTC, le renouvellement et la restauration.
+
+La politique de sécurité de `manifests/common.json` s'applique aux pages de l'extension et
+au worker. Ils ne peuvent contacter que l'API et les deux services qui donnent l'adresse IP.
+Toute nouvelle destination s'ajoute à `connect-src` : sans cela, le navigateur la refuse et
+l'échec ressemble à une panne de réseau.
 
 On Chromium too, connecting and changing the exclusions require access to every site
 (`<all_urls>`): without it, the browser no longer asks the extension for the proxy
@@ -900,7 +908,9 @@ lui-même. Un worker qui démarre reconnaît ainsi un jeton déjà refusé et co
 d'attendre ; avec tout autre jeton, que le refus ne concernait pas, il reprend les envois.
 Un état enregistré par une version antérieure indique qu'une session est requise sans dire
 quel jeton a été refusé : une tentative avec le jeton courant le tranche, et son éventuel
-refus est alors enregistré avec son empreinte.
+refus est alors enregistré avec son empreinte. Ces empreintes sont gardées tant qu'un
+rapport du compte est conservé ou que l'envoi automatique est actif. Elles disparaissent
+ensuite avec le compte, une fois son quota horaire écoulé.
 
 ## Journal et rapports
 
@@ -908,8 +918,16 @@ Un worker démarre à la première requête après chaque pause et retrouve ce q
 a laissé : ce n'est pas un événement. Un démarrage n'est donc inscrit dans l'historique que
 si ce qu'il laisse diffère de ce que le démarrage précédent a laissé pour le même compte ;
 ce dernier résultat est gardé pour la session du navigateur. La connexion d'un démarrage
-est un événement à part. Les traces que le worker a écrites avant de connaître son compte
-(la commande qui l'a réveillé) sont conservées quand ce compte est celui du journal.
+est un événement à part.
+
+Le journal de connexion reste dans la mémoire du worker : rien ne dirait au suivant à qui
+appartiennent des traces relues, et il ne les montrerait donc jamais. Il ne coûte ni écriture
+ni alarme, et aucune panne de stockage ne le concerne. Les traces que le worker a prises avant
+de connaître son compte (la commande qui l'a réveillé) appartiennent à ce compte et sont
+conservées ; un changement de compte ou un effacement les supprime. Une trace de plus de dix
+minutes n'est plus comptée ni exportée. Elle quitte la mémoire à la lecture ou à l'écriture
+suivante du journal, ou à l'arrêt du worker. Une page de diagnostic laissée ouverte garde le
+dernier compteur reçu jusqu'à la publication ou à la demande suivante.
 
 Les rapports terminés restent un jour pour leur accusé de réception sans occuper la file :
 le plus ancien cède sa place à un rapport à envoyer, et seuls vingt rapports encore à
@@ -920,8 +938,7 @@ champ inconnu dans un accusé de réception est ignoré.
 
 Un changement de titulaire réinitialise immédiatement les événements et les
 incidents en mémoire. Les lectures lancées pour l’ancien compte ne peuvent plus
-les rétablir. La restauration du journal de connexion est limitée à une seconde.
-Chaque groupe de lectures natives du diagnostic dispose de deux secondes et
+les rétablir. Chaque groupe de lectures natives du diagnostic dispose de deux secondes et
 conserve les résultats déjà disponibles.
 
 Si l’écriture du lot de brouillons échoue, le service tente une écriture plus
@@ -964,8 +981,8 @@ tentatives différées restent en attente, elle tient compte de l’échéance l
 plus proche, avec une vérification de secours au plus tard après cinq minutes.
 La page masquée suspend ces vérifications.
 
-L’effacement explicite de l’historique attend jusqu’à cinq secondes la confirmation
-des écritures des deux journaux. Faute de confirmation, `historyClearPending`
+L’effacement explicite de l’historique vide aussitôt le journal de connexion et attend
+jusqu’à cinq secondes l’écriture de l’historique. Faute de confirmation, `historyClearPending`
 signale qu’il faut pouvoir réessayer même si les compteurs affichent zéro.
 Ce signal tombe dès que la reprise planifiée ou une écriture tardive a vidé le stockage.
 Une lecture automatique ne masque pas un refus de suppression. À réception du
@@ -984,10 +1001,21 @@ redémarrage du worker. Elle ne contient pas les résultats des mesures.
 
 ## Interface du popup
 
+`src/ui/popup/popup.ts` garde le démarrage, l'échange avec le worker, l'ordre des états, la
+vue principale et les réglages, dont la vérification de l'e-mail et le bloqueur de publicité.
+Trois volets ont leur propre fichier, avec leurs variables : `locations.ts` pour les lieux,
+`devices.ts` pour les appareils, `exclusions.ts` pour les sites exclus. `context.ts` porte ce
+que tous lisent (état affiché, compte, langue, commande abandonnée) et qui ne change que par
+ses fonctions. `elements.ts` lit une fois les éléments de la page ; `list-rows.ts` remplace
+les lignes d'une liste sans perdre le focus clavier. Un volet n'importe ni `popup.ts` ni un
+autre volet : il envoie ses commandes et fait afficher leur réponse par `request` et
+`renderSnapshot` de `context.ts`, que `popup.ts` fournit au démarrage. Quand le compte change,
+`popup.ts` appelle la fonction de chaque volet qui oublie ce qui tenait à l'ancien.
+
 Le popup interroge le worker toutes les quelques secondes. À chaque réponse, il réévalue
 l'affichage. Les fonctions de `src/ui/popup/dom.ts` évitent de réécrire un texte identique.
-Le popup ne construit les lignes des listes de lieux et d'appareils que lorsque la liste
-correspondante est ouverte. Certaines mises à jour, comme l'écriture de l'attribut
+Le popup ne construit les lignes des listes de lieux, d'appareils et de sites exclus que
+lorsque la liste correspondante est ouverte. Certaines mises à jour, comme l'écriture de l'attribut
 `aria-busy` des boutons d'actualisation, peuvent avoir lieu même si sa valeur reste identique.
 
 Un contrôle désactivé pendant sa propre action perd le focus clavier, que le navigateur
@@ -1103,9 +1131,11 @@ ancienne. Le bouton de la barre d'outils, lui, ne reçoit son icône et son titr
 lorsqu'ils changent.
 
 La liste des suffixes publics est indexée à la première validation d'un site, et non à
-chaque démarrage. Sa source non modifiée reste livrée avec l'extension, avec sa licence :
-c'est la forme source des règles dérivées embarquées (MPL-2.0). Les drapeaux sont ceux de
-`flag-icons`, copiés sans modification.
+chaque démarrage. Un site enregistré ne demande que le dernier label de chaque règle ; les
+règles entières ne sont indexées que pour un site nouveau. La source non modifiée de la
+liste reste livrée avec l'extension, avec sa licence : c'est la forme source des règles
+dérivées embarquées (MPL-2.0). Les drapeaux sont ceux de `flag-icons`, copiés sans
+modification.
 
 ## Contrats du serveur
 

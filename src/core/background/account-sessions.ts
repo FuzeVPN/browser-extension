@@ -17,6 +17,7 @@ import type {
   RenewableSession,
 } from "../api/types";
 import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
+import { isRecord } from "../shared/is-record";
 import { withReadDeadline } from "../shared/read-deadline";
 import type { AccountSessionStorage } from "../storage/account-session-storage";
 
@@ -323,17 +324,6 @@ export class AccountSessions {
   /** Renews in the background what the account will need next; never throws. */
   touch(handle: string): void {
     void this.credential(handle).catch(() => undefined);
-  }
-
-  /** Sends again the rotations a previous worker left unanswered; never throws. */
-  resume(): void {
-    void this.initialize().then(
-      () => {
-        for (const record of this.records.values())
-          if (record.pending && !record.refused) this.touch(record.handle);
-      },
-      () => undefined,
-    );
   }
 
   /**
@@ -1096,10 +1086,6 @@ function decodePending(value: unknown): PendingRotation | null {
 
 function timestamp(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isDate(value: unknown): value is string {

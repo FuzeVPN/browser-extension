@@ -38,9 +38,6 @@
   "email": {
     "message": "Emailová adresa"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Heslo"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Přihlašování…"
-  },
-  "forgotPassword": {
-    "message": "Zapomněli jste heslo?"
-  },
-  "createAccount": {
-    "message": "Vytvořte si účet"
   },
   "settings": {
     "message": "Nastavení"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "Zařízení VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy prohlížeče"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "žádný"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Smazat zařízení"
   },
-  "deleteDeviceNamed": {
-    "message": "Smazat zařízení $1"
-  },
   "confirmDeleteDevice": {
     "message": "Odebrat „$1“? Jeho připojení VPN se zastaví a jeho profily budou odstraněny."
-  },
-  "resetDevice": {
-    "message": "Resetujte zařízení"
-  },
-  "confirmResetDevice": {
-    "message": "Resetovat toto rozšíření? Při příštím použití bude zaregistrováno jako nové zařízení."
   },
   "signOutAccount": {
     "message": "Odhlaste se z účtu"

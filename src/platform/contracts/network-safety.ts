@@ -48,19 +48,30 @@ export abstract class RouteExclusionPolicy {
   hasExclusionGuard(): boolean {
     return this.exclusionGuard !== null;
   }
+
+  protected verifiedScope(
+    baseline: object | undefined,
+    sessionAllowance: object | undefined,
+    exclusions: readonly object[],
+  ): NonNullable<SecurityStatus["blockingScope"]> {
+    if (this.exclusionGuard !== null)
+      return this.exclusionGuard.length > 0 ? "except_excluded" : "all";
+    if (baseline && !sessionAllowance) return exclusions.length > 0 ? "except_excluded" : "all";
+    return "none";
+  }
 }
 
 export interface NetworkSafetyService {
   /** Read the privacy controls needed for a new exclusion transaction before journaling it. */
-  assertExclusionControl?(): Promise<void>;
+  assertExclusionControl(): Promise<void>;
   /** Reject rules Firefox cannot compile before committing a policy journal. */
-  validateExclusions?(entries: SiteExclusion[]): Promise<void>;
+  validateExclusions(entries: SiteExclusion[]): Promise<void>;
   /** Set the expected policy before block/allow/inspect. Does not write Firefox settings. */
-  configureExclusions?(entries: SiteExclusion[]): void;
+  configureExclusions(entries: SiteExclusion[]): void;
   /** Persist a stricter transaction guard until the definitive policy is committed. */
-  setExclusionGuard?(entries: SiteExclusion[] | null): Promise<void>;
+  setExclusionGuard(entries: SiteExclusion[] | null): Promise<void>;
   /** Whether this worker still holds that guard: allow() is refused until it is lifted. */
-  hasExclusionGuard?(): boolean;
+  hasExclusionGuard(): boolean;
   suspend(): Promise<void>;
   /**
    * Whether the rules in place are exactly those which block() then allow() leave, the

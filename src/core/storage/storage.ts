@@ -10,6 +10,7 @@ import type {
   ProxySession,
 } from "../api/types";
 import { normalizeSubscription } from "../shared/subscription";
+import { isRecord } from "../shared/is-record";
 import { isLocationId } from "../shared/location-preferences";
 import { boundedCall, boundedRead, type WaitForRead } from "../shared/read-deadline";
 
@@ -246,10 +247,6 @@ function sanitizeCleanupMetadata(
   } else if (value.retiredSessions !== null && value.retiredSessions !== undefined)
     cleanupUncertain = true;
   return { retiredSessions: [...retained.values()], cleanupUncertain };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isAuth(value: unknown): value is AuthSession {

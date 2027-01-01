@@ -49,6 +49,7 @@ let popup;
 let cdp;
 let mode = "healthy";
 let proxyReadyAt = 0;
+let refusalsLeft = 0;
 let expectedEpoch = 1;
 let activeSlot = 0;
 const servers = [];
@@ -288,7 +289,9 @@ async function createTlsFixture() {
       const accepted = credential === expected;
       const ipProvider = ["api.ipify.org:443", "ipv4.icanhazip.com:443"].includes(request.url);
       const rejectTunnel =
-        mode === "proxy-rejected" || (mode === "proxy-startup" && Date.now() < proxyReadyAt);
+        mode === "proxy-rejected" ||
+        (mode === "proxy-startup" && Date.now() < proxyReadyAt) ||
+        (mode === "proxy-two-rounds" && accepted && ipProvider && refusalsLeft-- > 0);
       const tunnelStatus = !accepted ? 407 : ipProvider ? (rejectTunnel ? 503 : 200) : null;
       trace("connect", {
         slot,
@@ -492,8 +495,10 @@ async function verify() {
   );
   record("cold worker displays the public IPv4 through authenticated CONNECT");
 
-  mode = "proxy-startup";
-  proxyReadyAt = Number.POSITIVE_INFINITY;
+  // Ready after two rounds of both providers, not at a given time: a pause of the computer
+  // must not let the second round in.
+  mode = "proxy-two-rounds";
+  refusalsLeft = 4;
   let start = report.transport.length;
   const sessionsBeforeStartup = await worker.evaluate(() => {
     globalThis.nativeIpErrors.length = 0;
@@ -502,7 +507,7 @@ async function verify() {
   await reconnect();
   const connectedAt = Date.now();
   const createdAt = await worker.evaluate(() => globalThis.nativeIpCreatedAt);
-  report.startup = { createdAt, connectedAt, proxyReadyAt };
+  report.startup = { createdAt, connectedAt };
   const startupReady = await waitForRead(
     () => message({ type: "refresh_network" }),
     (snapshot) =>
@@ -531,6 +536,14 @@ async function verify() {
     4,
     "Expected two rounds of real CONNECT rejection before proxy readiness",
   );
+  const tunnels = startupConnects.filter((entry) => entry.accepted);
+  // From the last refusal of a round to the next round, less 10 ms for the clocks: a slow
+  // computer only makes these gaps longer.
+  for (const next of [2, 4])
+    assert(
+      tunnels[next].at - tunnels[next - 1].at >= 490,
+      "A provider was tried again before the 500 ms between two rounds",
+    );
   assert(startupElapsedMs < 2500, "Startup recovery fell back to the five-second popup poll");
   assert.equal(startupReady.status, "connected");
   assert.equal(startupReady.protected, true);

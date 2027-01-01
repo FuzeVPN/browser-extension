@@ -1,25 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { popupDom } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import { VpnAddressBook } from "../../src/core/background/vpn-addresses";
 import { NetworkObserver } from "../../src/core/background/network-observer";
 import type { NetworkObservation } from "../../src/core/shared/network";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set(["renderNetwork"]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-const executable = ts.transpileModule(declarations.join("\n"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
+const real = ["renderNetwork"];
 
 const PARIS: NetworkObservation = {
   status: "idle",
@@ -68,7 +56,7 @@ function rendered(next: AppSnapshot, communicationFailed = false, again: AppSnap
       },
     },
   };
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   const render = (context as unknown as { renderNetwork(next: AppSnapshot): void }).renderNetwork;
   for (const state of [next, ...again]) render(state);
   return { line, busy: attributes["aria-busy"], written };

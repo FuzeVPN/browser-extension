@@ -38,9 +38,6 @@
   "email": {
     "message": "E-mailadres"
   },
-  "emailPlaceholder": {
-    "message": "jij@voorbeeld.nl"
-  },
   "password": {
     "message": "Wachtwoord"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Aanmelden…"
-  },
-  "forgotPassword": {
-    "message": "Wachtwoord vergeten?"
-  },
-  "createAccount": {
-    "message": "Account maken"
   },
   "settings": {
     "message": "Instellingen"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN-apparaat"
   },
-  "profile_browser_proxy": {
-    "message": "Browserproxy"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "geen"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Apparaat verwijderen"
   },
-  "deleteDeviceNamed": {
-    "message": "Apparaat $1 verwijderen"
-  },
   "confirmDeleteDevice": {
     "message": "‘$1’ verwijderen? De VPN-verbindingen worden gestopt en de profielen verwijderd."
-  },
-  "resetDevice": {
-    "message": "Apparaat opnieuw instellen"
-  },
-  "confirmResetDevice": {
-    "message": "Deze extensie opnieuw instellen? Bij het volgende gebruik wordt deze als een nieuw apparaat geregistreerd."
   },
   "signOutAccount": {
     "message": "Afmelden bij account"

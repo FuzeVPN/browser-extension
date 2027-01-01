@@ -4,20 +4,7 @@ import { ProxyCreationUncertainError } from "../../api/client";
 import type { ProxySession } from "../../api/types";
 import type { PendingProxyCreation } from "./contracts";
 import { StorageRefusedError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "cleanup"
-  | "clearCreationMarker"
-  | "pendingSessions"
-  | "recordCleanupUncertainty"
-  | "recordUnknownCreation"
-  | "rememberRemoteSession"
-  | "retrySuspendingTokens"
-  | "revokeRemoteSession"
-  | "uncertainCreationTokens"
-  | "withStateMutation"
->;
+import type { Context } from "./context";
 
 export async function trackCreatedSession(
   this: Context,

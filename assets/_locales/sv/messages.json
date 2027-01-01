@@ -38,9 +38,6 @@
   "email": {
     "message": "E-postadress"
   },
-  "emailPlaceholder": {
-    "message": "du@exempel.se"
-  },
   "password": {
     "message": "Lösenord"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Loggar in…"
-  },
-  "forgotPassword": {
-    "message": "Glömt lösenordet?"
-  },
-  "createAccount": {
-    "message": "Skapa ett konto"
   },
   "settings": {
     "message": "Inställningar"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN-enhet"
   },
-  "profile_browser_proxy": {
-    "message": "Webbläsarproxy"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "inga"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Ta bort enhet"
   },
-  "deleteDeviceNamed": {
-    "message": "Ta bort enheten $1"
-  },
   "confirmDeleteDevice": {
     "message": "Ta bort ”$1”? VPN-anslutningarna avslutas och profilerna tas bort."
-  },
-  "resetDevice": {
-    "message": "Återställ enhet"
-  },
-  "confirmResetDevice": {
-    "message": "Återställa det här tillägget? Det registreras som en ny enhet nästa gång du använder det."
   },
   "signOutAccount": {
     "message": "Logga ut från kontot"

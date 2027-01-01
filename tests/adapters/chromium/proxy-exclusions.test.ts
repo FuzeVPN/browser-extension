@@ -139,6 +139,13 @@ describe("proxy site exclusions", () => {
         fallbackProxy: { host: "other.example.com", port: 443, scheme: "https" },
       },
     },
+    ...[{ scheme: "http", port: 443 }, { scheme: "https" }].map((proxy) => ({
+      ...proxyConfig(proxySession(), previous),
+      rules: {
+        ...proxyConfig(proxySession(), previous).rules,
+        singleProxy: { host: proxySession().host, ...proxy },
+      },
+    })),
   ] as chrome.proxy.ProxyConfig[])("rejects unexpected owned configuration %j", async (value) => {
     const { settings } = fixture(value);
     await expect(

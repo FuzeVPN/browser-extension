@@ -58,7 +58,6 @@ vi.mock("../../src/core/storage/security-storage", async (importOriginal) => ({
   },
 }));
 
-const JOURNAL_KEY = "fuzevpnConnectionJournal";
 const EXTENSION_ID = "fuzevpn-firefox@vpn1euro.com";
 const EXTENSION_ROOT = "moz-extension://73d102e4-2b97-4f79-a2ca-c2449b331970/";
 
@@ -180,7 +179,7 @@ async function startWorker(prepare?: (harness: ReturnType<typeof createHarness>)
       );
       if (accepted !== true) reject(new Error("Trusted request was rejected"));
     });
-  return { send, harness, session };
+  return { send, harness };
 }
 
 describe("worker security commands keep the journal generation captured at receipt", () => {
@@ -231,10 +230,6 @@ describe("worker security commands keep the journal generation captured at recei
     const exported = await worker.send<JournalResponse>({ type: "get_connection_journal" });
     expect(exported.ok).toBe(true);
     expect(operationEvents(exported.journal?.events)).toEqual([]);
-    await settle();
-    expect(operationEvents(worker.session[JOURNAL_KEY] as ConnectionEvent[] | undefined)).toEqual(
-      [],
-    );
   });
 
   it("hands the controller the recorder captured when the preference command was received", async () => {
@@ -340,10 +335,6 @@ describe("worker commands keep a retried startup guard repair in their journal g
       const exported = await worker.send<JournalResponse>({ type: "get_connection_journal" });
       expect(exported.ok).toBe(true);
       expect(operationEvents(exported.journal?.events)).toEqual([]);
-      await settle();
-      expect(operationEvents(worker.session[JOURNAL_KEY] as ConnectionEvent[] | undefined)).toEqual(
-        [],
-      );
     },
   );
 

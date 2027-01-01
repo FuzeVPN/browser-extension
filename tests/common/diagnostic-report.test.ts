@@ -134,7 +134,7 @@ describe("diagnostic normalization without invented observations", () => {
     const encoded = serializeDiagnosticReport(value);
     expect(JSON.parse(encoded)).toEqual(value);
     expect(encoded).not.toContain("\n");
-    expect(parseDiagnosticReport(encoded)).toEqual(value);
+    expect(parseDiagnosticReport(JSON.parse(encoded))).toEqual(value);
   });
 
   it("normalizes only the documented optional empty forms and keeps valid empty objects", () => {
@@ -304,22 +304,27 @@ describe("bounded diagnostic events and measurements", () => {
     );
   });
 
-  it.each(["simple", "full"] as const)(
-    "bounds received JSON bytes for %s independently of normalized size",
-    (type) => {
-      const compact = serializeDiagnosticReport(report(type));
-      const limit = type === "simple" ? DIAGNOSTIC_SIMPLE_MAX_BYTES : DIAGNOSTIC_FULL_MAX_BYTES;
-      const exact = compact + " ".repeat(limit - compact.length);
-      expect(parseDiagnosticReport(exact)).toEqual(report(type));
-      expect(() => parseDiagnosticReport(exact + " ")).toThrow("invalid_diagnostic_report");
-    },
-  );
-
-  it("rejects a large raw simple body even if optional nulls normalize away", () => {
-    const compact = JSON.stringify({ ...report(), environment: null });
-    expect(() => parseDiagnosticReport(compact + " ".repeat(DIAGNOSTIC_SIMPLE_MAX_BYTES))).toThrow(
-      "invalid_diagnostic_report",
-    );
+  it.each([
+    ["simple", DIAGNOSTIC_SIMPLE_MAX_BYTES],
+    ["full", DIAGNOSTIC_FULL_MAX_BYTES],
+  ] as const)("bounds the JSON size of %s, as received and once normalized", (type, limit) => {
+    // The closed vocabulary alone stays below both limits: stand in for a longer text.
+    const accepts = (received: number, normalized: number) => {
+      const stringify = vi
+        .spyOn(JSON, "stringify")
+        .mockReturnValueOnce("x".repeat(received))
+        .mockReturnValueOnce("x".repeat(normalized));
+      try {
+        return parseDiagnosticReport(report(type)).report_type === type;
+      } catch {
+        return false;
+      } finally {
+        stringify.mockRestore();
+      }
+    };
+    expect(accepts(limit, limit)).toBe(true);
+    expect(accepts(limit + 1, 0)).toBe(false);
+    expect(accepts(0, limit + 1)).toBe(false);
   });
 });
 
@@ -409,21 +414,6 @@ describe("diagnostic secret and malformed data rejection", () => {
     );
   });
 
-  it("rejects duplicate keys even when escaped or nested", () => {
-    const compact = serializeDiagnosticReport(report());
-    for (const text of [
-      compact.replace('"schema_version":1', '"schema_version":1,"schema_version":1'),
-      compact.replace('"schema_version":1', '"schema_version":1,"schema_versio\\u006e":1'),
-      compact.replace('"notice_version":1', '"notice_version":1,"notice_version":1'),
-    ])
-      expect(() => parseDiagnosticReport(text)).toThrow("invalid_diagnostic_report");
-  });
-
-  it("allows repeated key names in different array elements", () => {
-    const input = { ...report("full"), events: [event(), event(1)] };
-    expect(parseDiagnosticReport(JSON.stringify(input))).toEqual(input);
-  });
-
   it("never calls getters or custom serializers and reports only a fixed safe error", () => {
     const getter = vi.fn(() => "sensitive-value");
     const input = report();
@@ -437,7 +427,7 @@ describe("diagnostic secret and malformed data rejection", () => {
     expect(toJSON).not.toHaveBeenCalled();
   });
 
-  it("rejects non-JSON values, prototype extras, malformed JSON, holes and cycles", () => {
+  it("rejects non-JSON values, prototype extras, texts, holes and cycles", () => {
     const cyclic: Record<string, unknown> = { ...report() };
     cyclic.self = cyclic;
     const inherited: unknown = Object.assign(Object.create({ secret: "synthetic" }), report());
@@ -448,10 +438,10 @@ describe("diagnostic secret and malformed data rejection", () => {
       new Date(),
       inherited,
       cyclic,
-      "{}{}",
-      "{",
+      "",
       "null",
-      JSON.stringify(report()) + "{}",
+      // A text could hide duplicate keys: the delivery queue compares the ones it stores.
+      JSON.stringify(report()),
       { ...report(), [Symbol("secret")]: "synthetic" },
       { ...report("full"), events: new Array(2) },
     ])

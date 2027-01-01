@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { existsSync } from "node:fs";
 import type { ControllerDependencies } from "../../src/core/background/state-machine";
 import type { DiagnosticsChangedMessage } from "../../src/core/shared/diagnostics-ui";
 import { requiresAccountContext } from "../../src/core/shared/messages";
@@ -173,17 +174,15 @@ async function fixture(
     getSnapshot,
     getActiveSession,
     isSessionCurrentForProxyAuth,
-    ...(options.diagnosticRecorder
-      ? {
-          getDiagnosticReadState: () => ({
-            snapshot: structuredClone(snapshot),
-            reconnectAttempts: retries.attempts,
-            safety: {},
-            proxyCreationUncertain: false,
-            proxyCleanupUncertain: false,
-          }),
-        }
-      : {}),
+    getDiagnosticAccount: () => null,
+    getDiagnosticReadState: () => ({
+      snapshot: structuredClone(snapshot),
+      reconnectAttempts: retries.attempts,
+      safety: {},
+      proxyCreationUncertain: false,
+      proxyCleanupUncertain: false,
+    }),
+    verifyDiagnosticProxy: async () => null,
     ...Object.fromEntries(
       [
         "handleAlarm",
@@ -212,9 +211,9 @@ async function fixture(
   );
   const setTitle = vi.fn<(details: { title: string }) => Promise<void>>(async () => undefined);
   const setBadgeText = vi.fn<(details: { text: string }) => Promise<void>>(async () => undefined);
-  const setIcon = vi.fn<
-    (details: { imageData: Record<number, { name: string }> }) => Promise<void>
-  >(async () => undefined);
+  const setIcon = vi.fn<(details: { path: Record<number, string> }) => Promise<void>>(
+    async () => undefined,
+  );
   const storageWrite = vi.fn(async (value: Record<string, unknown>) => {
     Object.assign(stored, structuredClone(value));
   });
@@ -440,6 +439,10 @@ describe("worker command responses and fallback publication", () => {
     );
     const recordOperation = worker.captureConnectionEvents?.();
     recordOperation?.({ event: "target", operation: 7, source: "requested" });
+    // The open pages are told of a new trace: they do not ask for it.
+    await vi.waitFor(() =>
+      expect(f.sendDiagnostics.mock.lastCall?.[0].state.connectionHistoryCount).toBe(2),
+    );
     const state = await sendDiagnostic("diagnostics_state");
     expect(state).toMatchObject({ ok: true, state: { connectionHistoryCount: 2 } });
     const { workerId, accountEpoch } = (
@@ -457,7 +460,6 @@ describe("worker command responses and fallback publication", () => {
     expect(await sendDiagnostic("get_connection_journal")).toMatchObject({
       journal: { events: [] },
     });
-    await vi.waitFor(() => expect(f.stored.fuzevpnConnectionJournal).toEqual([]));
     await f.send({ type: "disconnect" });
     const current = await sendDiagnostic("get_connection_journal");
     expect(current).toMatchObject({
@@ -470,7 +472,7 @@ describe("worker command responses and fallback publication", () => {
     });
   });
 
-  it.each(["account", "logout"] as const)(
+  it.each(["account", "session", "logout"] as const)(
     "purges the connection journal on %s and ignores an old command completion",
     async (boundary) => {
       const f = await fixture({ diagnosticMaintenance: true });
@@ -486,29 +488,35 @@ describe("worker command responses and fallback publication", () => {
       if (boundary === "account") {
         f.snapshot.profile = { ...f.snapshot.profile!, userId: "other-account" };
         worker.accountChanged?.();
-      } else await f.send({ type: "logout" });
+        // Another session of the same account: nothing but this call tells of it.
+      } else if (boundary === "session") worker.accountChanged?.();
+      else await f.send({ type: "logout" });
       pending.resolve();
       await connecting;
       const response = await new Promise<unknown>((resolve) => {
         f.dispatch({ type: "get_connection_journal" }, f.sender, resolve);
       });
       expect(response).toMatchObject({ journal: { events: [] } });
-      await vi.waitFor(() => expect(f.stored.fuzevpnConnectionJournal).toEqual([]));
     },
   );
 
-  it("expires journal storage through the maintenance alarm without another command or export", async () => {
+  it("expires the connection journal without another command or a maintenance alarm", async () => {
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     const f = await fixture({ diagnosticMaintenance: true });
+    const ask = (type: string) =>
+      new Promise<unknown>((resolve) => {
+        f.dispatch({ type }, f.sender, resolve);
+      });
     await f.send({ type: "connect", locationId: LOCATION_ID });
-    await vi.waitFor(() => expect(f.stored.fuzevpnConnectionJournal).toHaveLength(2));
-    await vi.waitFor(() =>
-      expect(f.diagnosticAlarms.has("fuzevpn-diagnostics-history")).toBe(true),
-    );
+    clock.mockReturnValue(now + 600_000);
+    expect(await ask("diagnostics_state")).toMatchObject({ state: { connectionHistoryCount: 2 } });
+    expect(await ask("get_connection_journal")).toMatchObject({
+      journal: { events: [{ phase: "start" }, { phase: "end" }] },
+    });
     clock.mockReturnValue(now + 600_001);
-    f.emitEvent("alarms.onAlarm", { name: "fuzevpn-diagnostics-history" });
-    await vi.waitFor(() => expect(f.stored.fuzevpnConnectionJournal).toEqual([]));
+    expect(await ask("diagnostics_state")).toMatchObject({ state: { connectionHistoryCount: 0 } });
+    expect(await ask("get_connection_journal")).toMatchObject({ journal: { events: [] } });
   });
 
   const commands: { request: ExtensionRequest; method: string; args: unknown[] }[] = [
@@ -1791,39 +1799,10 @@ describe("Publication et indicateur de barre d’outils", () => {
     vi.unstubAllGlobals();
   });
 
-  async function toolbarFixture(connectedImage?: Promise<void>) {
+  async function toolbarFixture() {
     const f = await fixture();
     await f.send({ type: "get_snapshot" });
-    // Les PNG simulés conservent leur nom de ressource dans l'objet image.
-    const icons = () => f.setIcon.mock.calls.map(([details]) => details.imageData[16]?.name);
-    vi.stubGlobal("createImageBitmap", async (blob: Blob) => ({
-      name: await blob.text(),
-      close() {},
-    }));
-    vi.stubGlobal(
-      "OffscreenCanvas",
-      class {
-        getContext() {
-          let name = "";
-          return {
-            drawImage(image: { name: string }) {
-              name = image.name;
-            },
-            getImageData() {
-              return { name };
-            },
-          };
-        }
-      },
-    );
-    const native = f.fetcher.getMockImplementation()!;
-    f.fetcher.mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const icon = url.split(`moz-extension://${EXTENSION_HOST}/icons/`)[1];
-      if (!icon) return native(input);
-      if (icon === "connected-16.png") await connectedImage;
-      return new Response(icon);
-    });
+    const icons = () => f.setIcon.mock.calls.map(([details]) => details.path[16]);
     const connect = () => {
       Object.assign(f.snapshot, {
         status: "connected",
@@ -1844,7 +1823,7 @@ describe("Publication et indicateur de barre d’outils", () => {
       worker.publish!(f.snapshot);
     };
     const expectBlocked = () => {
-      expect(icons().at(-1)).toEqual("error-16.png");
+      expect(icons().at(-1)).toEqual("/icons/error-16.png");
       expect(f.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
         type: "state_changed",
         snapshot: { status: "blocked", protected: false, trafficBlocked: true },
@@ -1860,7 +1839,7 @@ describe("Publication et indicateur de barre d’outils", () => {
     try {
       f.connect();
       await vi.waitFor(() => {
-        expect(f.icons()).toEqual(["connected-16.png"]);
+        expect(f.icons()).toEqual(["/icons/connected-16.png"]);
         expect(f.setTitle).toHaveBeenCalledWith({ title: "actionConnected" });
       });
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -1881,32 +1860,6 @@ describe("Publication et indicateur de barre d’outils", () => {
     });
   });
 
-  it("diffuse l’état pendant une lecture d’image lente et écarte l’ancienne image", async () => {
-    const image = deferred();
-    const f = await toolbarFixture(image.promise);
-    try {
-      f.connect();
-      await vi.waitFor(() =>
-        expect(f.sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
-          type: "state_changed",
-          snapshot: { status: "connected", protected: true },
-        }),
-      );
-      expect(f.fetcher).toHaveBeenCalledWith(
-        expect.stringContaining("/icons/connected-16.png"),
-        expect.anything(),
-      );
-      expect(f.setIcon).not.toHaveBeenCalled();
-      f.block();
-      await vi.waitFor(f.expectBlocked);
-    } finally {
-      image.resolve();
-    }
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(f.icons()).toEqual(["error-16.png"]);
-    f.expectBlocked();
-  });
-
   it("réapplique l’icône de blocage si le navigateur termine une écriture périmée", async () => {
     const f = await toolbarFixture();
     const icon = deferred();
@@ -1914,7 +1867,7 @@ describe("Publication et indicateur de barre d’outils", () => {
     let broadcasts: number;
     try {
       f.connect();
-      await vi.waitFor(() => expect(f.icons()).toEqual(["connected-16.png"]));
+      await vi.waitFor(() => expect(f.icons()).toEqual(["/icons/connected-16.png"]));
       expect(f.sendMessage.mock.calls.at(-1)?.[0].snapshot.status).toBe("connected");
       f.block();
       await vi.waitFor(f.expectBlocked);
@@ -1924,10 +1877,31 @@ describe("Publication et indicateur de barre d’outils", () => {
       icon.resolve();
     }
     await vi.waitFor(() =>
-      expect(f.icons()).toEqual(["connected-16.png", "error-16.png", "error-16.png"]),
+      expect(f.icons()).toEqual([
+        "/icons/connected-16.png",
+        "/icons/error-16.png",
+        "/icons/error-16.png",
+      ]),
     );
     f.expectBlocked();
     expect(f.sendMessage).toHaveBeenCalledTimes(broadcasts);
+  });
+
+  it("désigne pour chaque état une icône présente dans le paquet", async () => {
+    // Firefox accepte sans erreur le chemin d’un fichier absent.
+    const f = await toolbarFixture();
+    const states = ["disconnected", "connecting", "connected", "blocked"] as const;
+    for (const [index, status] of states.entries()) {
+      f.snapshot.status = status;
+      worker.publish!(f.snapshot);
+      await vi.waitFor(() => expect(f.setIcon).toHaveBeenCalledTimes(index + 1));
+    }
+    const names = ["disconnected", "reconnecting", "connected", "error"];
+    expect(f.setIcon.mock.calls.map(([details]) => details.path)).toEqual(
+      names.map((name) => ({ 16: `/icons/${name}-16.png`, 32: `/icons/${name}-32.png` })),
+    );
+    for (const [{ path }] of f.setIcon.mock.calls)
+      for (const file of Object.values(path)) expect(existsSync(`assets${file}`), file).toBe(true);
   });
 
   it("reprend les publications quand une page ne répond jamais", async () => {

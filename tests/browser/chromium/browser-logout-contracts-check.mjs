@@ -534,7 +534,9 @@ try {
 
   await login(page);
   createStatus = 503;
-  const ambiguousSentAt = Date.now();
+  // Deadlines are read against the clock of the browser: that of Node differs by some milliseconds.
+  const browserNow = () => page.evaluate(() => Date.now());
+  const ambiguousSentAt = await browserNow();
   const ambiguous = await command(page, { type: "connect", locationId: location.id });
   assert.equal(ambiguous.snapshot.error, "proxy_creation_uncertain");
   const security = await page.evaluate(async () => ({
@@ -551,11 +553,11 @@ try {
   const uncertainUntil = security.settings.proxyCreationUncertainUntil;
   assert(Number.isSafeInteger(uncertainUntil));
   assert(uncertainUntil > ambiguousSentAt + 10 * 60_000);
-  assert(uncertainUntil <= Date.now() + 11 * 60_000);
+  assert(uncertainUntil <= (await browserNow()) + 11 * 60_000);
   // Well before, the service is asked what became of that request.
   const askedAt = ambiguous.snapshot.nextRetryAt;
   assert(askedAt >= ambiguousSentAt + 15_000);
-  assert(askedAt <= Date.now() + 15_000);
+  assert(askedAt <= (await browserNow()) + 15_000);
   assert.deepEqual(
     security.alarms.filter((alarm) => alarm.name === "fuzevpn-proxy-reconnect"),
     [{ name: "fuzevpn-proxy-reconnect", scheduledTime: askedAt }],

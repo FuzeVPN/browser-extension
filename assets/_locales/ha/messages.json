@@ -38,9 +38,6 @@
   "email": {
     "message": "Adireshin imel"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Kalmar sirri"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Ana shiga…"
-  },
-  "forgotPassword": {
-    "message": "Ka manta kalmar sirri?"
-  },
-  "createAccount": {
-    "message": "Ƙirƙiri asusu"
   },
   "settings": {
     "message": "Saituna"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "Na'urar VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proxy na burauza"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "babu"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Share na'ura"
   },
-  "deleteDeviceNamed": {
-    "message": "Share na'ura: $1"
-  },
   "confirmDeleteDevice": {
     "message": "A cire “$1”? Haɗin VPN ɗinta za su tsaya kuma za a cire bayanan martabarta."
-  },
-  "resetDevice": {
-    "message": "Sake saita na'ura"
-  },
-  "confirmResetDevice": {
-    "message": "A sake saita wannan ƙarin? Za a yi masa rajista a matsayin sabuwar na'ura a lokaci na gaba da ka yi amfani da shi."
   },
   "signOutAccount": {
     "message": "Fita daga asusu"

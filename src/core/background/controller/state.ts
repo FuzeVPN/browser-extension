@@ -51,7 +51,6 @@ export class AppController {
   startupStorageLoaded = false;
   startupSecondaryStorageLoaded = false;
   startupGuardFailure: AppErrorCode | null = null;
-  startupGeneration = 0;
   startupInProgress = false;
   /** That start-up was made again for a change which the previous one had missed. */
   repeatingStartup = false;
@@ -68,7 +67,6 @@ export class AppController {
   startupConnection: (() => Promise<unknown>) | null = null;
   startupConnectionEnd: Promise<void> | null = null;
   readonly startupProxyFailures: {
-    generation: number;
     error: AppErrorCode;
     host: string;
     port: number;
@@ -195,10 +193,9 @@ export class AppController {
   readonly retrySuspendingTokens = new Set<string>();
   readonly cleanupRequestedTokens = new Set<string>();
   readonly activeRemoteCleanups = new Map<string, number>();
-  historicalCleanupUncertain = false;
   /**
-   * When every session which that marker may stand for has expired: none is left to
-   * revoke from then on. Null while the marker is not set.
+   * Sessions nobody can name may exist until then: past that time every one of them has
+   * expired, and none is left to revoke. Null when no such session may exist.
    */
   historicalCleanupUntil: number | null = null;
   /** The same time for the creation sent last, which counts while one is in flight. */
@@ -313,7 +310,7 @@ export class AppController {
       dependencies.proxy,
       dependencies.safety,
       async (allowed) => {
-        this.dependencies.proxy.configureExclusions?.(allowed);
+        this.dependencies.proxy.configureExclusions(allowed);
         await this.blockSafety(true);
       },
       () => this.prepareExclusionGuard(),

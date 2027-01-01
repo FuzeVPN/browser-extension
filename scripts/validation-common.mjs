@@ -167,7 +167,6 @@ export function sourceHashes() {
     "tsconfig.json",
     "eslint.config.mjs",
     "vitest.config.ts",
-    "vitest.chromium.config.ts",
   ]) {
     const path = assertInsideProject(join(projectRoot, file));
     const stat = lstatSync(path, { throwIfNoEntry: false });

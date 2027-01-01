@@ -38,9 +38,6 @@
   "email": {
     "message": "Адреса електронної пошти"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Пароль"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Вхід…"
-  },
-  "forgotPassword": {
-    "message": "Забули пароль?"
-  },
-  "createAccount": {
-    "message": "Створіть обліковий запис"
   },
   "settings": {
     "message": "Налаштування"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "Пристрій VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Проксі браузера"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "немає"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Видалити пристрій"
   },
-  "deleteDeviceNamed": {
-    "message": "Видалити пристрій $1"
-  },
   "confirmDeleteDevice": {
     "message": "Видалити «$1»? Його VPN-з’єднання буде припинено, а його профілі буде видалено."
-  },
-  "resetDevice": {
-    "message": "Скинути пристрій"
-  },
-  "confirmResetDevice": {
-    "message": "Скинути це розширення? Його буде зареєстровано як новий пристрій під час наступного використання."
   },
   "signOutAccount": {
     "message": "Вийти з облікового запису"

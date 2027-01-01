@@ -38,9 +38,6 @@
   "email": {
     "message": "Alamat e-mel"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Kata laluan"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Melog masuk…"
-  },
-  "forgotPassword": {
-    "message": "Lupa kata laluan?"
-  },
-  "createAccount": {
-    "message": "Buat akaun"
   },
   "settings": {
     "message": "Tetapan"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "peranti VPN"
   },
-  "profile_browser_proxy": {
-    "message": "Proksi penyemak imbas"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "tiada"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Padam peranti"
   },
-  "deleteDeviceNamed": {
-    "message": "Padam peranti $1"
-  },
   "confirmDeleteDevice": {
     "message": "Alih keluar “$1”? Sambungan VPNnya akan berhenti dan profilnya akan dialih keluar."
-  },
-  "resetDevice": {
-    "message": "Tetapkan semula peranti"
-  },
-  "confirmResetDevice": {
-    "message": "Tetapkan semula sambungan pelayar ini? Ia akan didaftarkan sebagai peranti baharu pada kali berikutnya anda menggunakannya."
   },
   "signOutAccount": {
     "message": "Log keluar daripada akaun"

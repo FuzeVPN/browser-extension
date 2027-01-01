@@ -14,60 +14,7 @@ import {
   failedCommand,
   supersededCommand,
 } from "./support";
-import type { Scope, Controller as AppController } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "allowExplicitDeviceRecovery"
-  | "assertCanConnect"
-  | "assertCurrent"
-  | "assertSelectionOwner"
-  | "assertSessionLocation"
-  | "authorizeSession"
-  | "commitCreatedSession"
-  | "commitCreationMarker"
-  | "connectionAttempt"
-  | "connectionTarget"
-  | "createSignedProxySession"
-  | "credentialsAllowed"
-  | "deferToServerDelay"
-  | "discardSupersededSession"
-  | "enterFailure"
-  | "failConnectionAttempt"
-  | "forgetCompletedToken"
-  | "handleOperationError"
-  | "hastenAccount"
-  | "hydrateAccount"
-  | "isCurrent"
-  | "pendingSessions"
-  | "persisted"
-  | "prepareConnectionProtection"
-  | "publish"
-  | "reconnectDueAt"
-  | "refusalCleanup"
-  | "resolveLocationMode"
-  | "resumeSelection"
-  | "retiredSessionIds"
-  | "retiredSessions"
-  | "retryAllowedAt"
-  | "routeIsIdle"
-  | "safeRevoke"
-  | "scheduleSession"
-  | "security"
-  | "selectionRevision"
-  | "sessionActivatedAt"
-  | "settleAbandonedCreation"
-  | "settleFailedCreation"
-  | "snapshot"
-  | "startOperation"
-  | "stopOrderStored"
-  | "storedStopOrder"
-  | "traceConnection"
-  | "traceConnectionFailure"
-  | "withStateMutation"
-  | "writeTransient",
-  "now" | "proxy" | "resolveAutomaticLocation" | "storage"
->;
+import type { Context } from "./context";
 
 export function resolveLocationMode(this: Context, requestedMode?: boolean) {
   const catalog = this.snapshot.locations;
@@ -76,11 +23,7 @@ export function resolveLocationMode(this: Context, requestedMode?: boolean) {
     : this.dependencies.resolveAutomaticLocation?.(catalog, requestedMode);
 }
 
-function planConnection(
-  context: Pick<Context, "persisted" | "security" | "reconnectDueAt">,
-  requestedLocationId: string | null,
-  manual: boolean,
-) {
+function planConnection(context: Context, requestedLocationId: string | null, manual: boolean) {
   const token = context.persisted.auth?.accessToken;
   if (!manual && context.security.capacityBlockedLocationId) return null;
   const scheduled = manual ? context.reconnectDueAt() : null;
@@ -92,10 +35,7 @@ function planConnection(
   return { token, scheduled, again };
 }
 
-function deferRateLimitedConnection(
-  context: Pick<Context, "withStateMutation" | "assertCurrent" | "deferToServerDelay" | "publish">,
-  operation: { id: number },
-): Promise<void> {
+function deferRateLimitedConnection(context: Context, operation: { id: number }): Promise<void> {
   return context.withStateMutation(async () => {
     context.assertCurrent(operation.id);
     await context.deferToServerDelay();
@@ -104,7 +44,7 @@ function deferRateLimitedConnection(
 }
 
 function releaseConnectionReservations(
-  context: Pick<Context, "pendingSessions" | "forgetCompletedToken" | "refusalCleanup">,
+  context: Context,
   created: ProxySession | null,
   token: string | undefined,
 ) {
@@ -200,7 +140,7 @@ export async function runConnection(
 
 export async function failConnectionAttempt(
   this: Context,
-  operation: ReturnType<AppController["startOperation"]>,
+  operation: ReturnType<Context["startOperation"]>,
   error: unknown,
   created: ProxySession | null,
   token: string | undefined,
@@ -225,7 +165,7 @@ export async function failConnectionAttempt(
 
 /** Only a new connection can fall back to a previously saved target. */
 function chooseTarget(
-  context: Pick<Context, "security" | "persisted">,
+  context: Context,
   requested: string | null,
   automatic: string | null | undefined,
   intent: "manual" | "retry" | "change",
@@ -246,15 +186,12 @@ export function connectionTarget(
   intent: "manual" | "retry" | "change",
 ): string {
   const { locationId, source } = chooseTarget(this, requested, automatic, intent);
-  this.traceConnection(
-    {
-      event: "target",
-      source,
-      count: this.snapshot.locations.length,
-      requestedPresent: this.snapshot.locations.some((location) => location.id === locationId),
-    },
-    trace,
-  );
+  trace({
+    event: "target",
+    source,
+    count: this.snapshot.locations.length,
+    requestedPresent: this.snapshot.locations.some((location) => location.id === locationId),
+  });
   // During a switch the existing session and catalogue checks decide any explicit ID.
   if (locationId !== null && (intent === "change" || locationId)) return locationId;
   // An empty catalogue may last a moment, and a retry chose no location to correct.
@@ -262,15 +199,12 @@ export function connectionTarget(
     automatic === null && intent === "retry" && this.snapshot.locations.length === 0
       ? "capacity_unavailable"
       : "invalid_location";
-  this.traceConnection(
-    {
-      event: "failure",
-      source: "local",
-      reason: automatic === null ? "automatic_empty" : "no_target",
-      error: code,
-    },
-    trace,
-  );
+  trace({
+    event: "failure",
+    source: "local",
+    reason: automatic === null ? "automatic_empty" : "no_target",
+    error: code,
+  });
   throw new LocalError(code);
 }
 
@@ -342,18 +276,15 @@ export function traceConnectionFailure(
   error: unknown,
   trace: ConnectionRecorder,
 ): void {
-  this.traceConnection(
-    {
-      event: "failure",
-      error: mapError(error),
-      ...(error instanceof ApiError
-        ? { source: "api", httpStatus: error.status }
-        : error instanceof LocalError
-          ? { source: "local" }
-          : {}),
-    },
-    trace,
-  );
+  trace({
+    event: "failure",
+    error: mapError(error),
+    ...(error instanceof ApiError
+      ? { source: "api", httpStatus: error.status }
+      : error instanceof LocalError
+        ? { source: "local" }
+        : {}),
+  });
 }
 
 /**
@@ -374,17 +305,14 @@ export function assertCanConnect(
     retainedLocation?.id !== locationId
   ) {
     const code = again ? "proxy_unavailable" : "invalid_location";
-    this.traceConnection(
-      {
-        event: "failure",
-        source: "local",
-        reason: "catalog_missing",
-        error: code,
-        count: this.snapshot.locations.length,
-        requestedPresent: false,
-      },
-      trace,
-    );
+    trace({
+      event: "failure",
+      source: "local",
+      reason: "catalog_missing",
+      error: code,
+      count: this.snapshot.locations.length,
+      requestedPresent: false,
+    });
     throw new LocalError(code);
   }
 }

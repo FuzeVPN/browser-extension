@@ -13,55 +13,7 @@ import {
   isProxyControlError,
   isPermissionError,
 } from "./support";
-import type { Scope, Controller as AppController } from "./context";
-
-type Context = Scope<
-  | "activeSession"
-  | "allowExplicitDeviceRecovery"
-  | "assertCanConnect"
-  | "assertCurrent"
-  | "authorizeSession"
-  | "clearCapacityBlock"
-  | "commitCreatedSession"
-  | "connectionTarget"
-  | "createSignedProxySession"
-  | "deviceSessionRevision"
-  | "discardSupersededSession"
-  | "enterFailure"
-  | "failLocationChange"
-  | "failureRecords"
-  | "forgetCompletedToken"
-  | "handleOperationError"
-  | "hasProxyRefusal"
-  | "hastenAccount"
-  | "isCurrent"
-  | "isProxyExpired"
-  | "isRetainedAuthorizedSession"
-  | "locationChange"
-  | "locationChangeOf"
-  | "pendingSessions"
-  | "persisted"
-  | "publish"
-  | "refreshEntitlement"
-  | "resolveLocationMode"
-  | "restorePreviousSession"
-  | "resumeSelection"
-  | "retiredSessions"
-  | "safeRevoke"
-  | "safeRevokeMany"
-  | "scheduleRetainedSession"
-  | "selectRetainedLocation"
-  | "selectionRevision"
-  | "sessionRenewals"
-  | "settleAbandonedCreation"
-  | "settleFailedCreation"
-  | "snapshot"
-  | "startOperation"
-  | "traceConnectionFailure"
-  | "withStateMutation"
-  | "writeTransient",
-  "proxy" | "resolveAutomaticLocation"
->;
+import type { Context } from "./context";
 
 /** Capture the choice, account and operation before publishing or awaiting a reply. */
 function beginLocationChange(
@@ -74,8 +26,6 @@ function beginLocationChange(
   const requestedLocation = controller.snapshot.locations.find(
     (location) => location.id === locationId,
   );
-  const keepRequestedSession =
-    previous.locationId === locationId && !controller.dependencies.resolveAutomaticLocation;
   const token = controller.persisted.auth?.accessToken;
   const deviceSessionRevision = controller.deviceSessionRevision;
   const operation = controller.startOperation(observer);
@@ -86,17 +36,14 @@ function beginLocationChange(
     locationId,
     automatic: automaticSelection,
   };
-  if (!keepRequestedSession) {
-    controller.publish({
-      status: "connecting",
-      protected: !controller.hasProxyRefusal(previous),
-      error: null,
-      retryAfterSeconds: null,
-    });
-  }
+  controller.publish({
+    status: "connecting",
+    protected: !controller.hasProxyRefusal(previous),
+    error: null,
+    retryAfterSeconds: null,
+  });
   return {
     requestedLocation,
-    keepRequestedSession,
     token,
     deviceSessionRevision,
     operation,
@@ -123,32 +70,23 @@ export async function changeActiveLocation(
   mode: { automaticSelection: boolean; requestedMode?: boolean },
 ): Promise<CommandResult> {
   const { automaticSelection, requestedMode } = mode;
-  const {
-    requestedLocation,
-    keepRequestedSession,
-    token,
-    deviceSessionRevision,
-    operation,
-    selectionRevision,
-  } = beginLocationChange(this, previous, locationId, observer, automaticSelection);
+  const { requestedLocation, token, deviceSessionRevision, operation, selectionRevision } =
+    beginLocationChange(this, previous, locationId, observer, automaticSelection);
   let replacement: ProxySession | null = null;
   try {
-    if (!keepRequestedSession && !(await this.allowExplicitDeviceRecovery()))
-      return supersededCommand();
+    if (!(await this.allowExplicitDeviceRecovery())) return supersededCommand();
     const renewalScheduled = await this.clearCapacityBlock(operation.id);
     let retainedLocation = requestedLocation;
-    if (!keepRequestedSession) {
-      await this.dependencies.proxy.assertControllable();
-      this.assertCurrent(operation.id);
-      this.hastenAccount();
-      await this.refreshEntitlement(operation.signal, operation.trace);
-      this.assertCurrent(operation.id);
-      const automatic = await this.resolveLocationMode(requestedMode);
-      this.assertCurrent(operation.id);
-      locationId = this.connectionTarget(locationId, automatic, operation.trace, "change");
-      if (automatic !== undefined) retainedLocation = undefined;
-    }
-    if (keepRequestedSession || previous.locationId === locationId) {
+    await this.dependencies.proxy.assertControllable();
+    this.assertCurrent(operation.id);
+    this.hastenAccount();
+    await this.refreshEntitlement(operation.signal, operation.trace);
+    this.assertCurrent(operation.id);
+    const automatic = await this.resolveLocationMode(requestedMode);
+    this.assertCurrent(operation.id);
+    locationId = this.connectionTarget(locationId, automatic, operation.trace, "change");
+    if (automatic !== undefined) retainedLocation = undefined;
+    if (previous.locationId === locationId) {
       await this.selectRetainedLocation(
         previous,
         operation.id,
@@ -205,7 +143,7 @@ function preserveRequestedLocation(
 
 export async function failLocationChange(
   this: Context,
-  operation: ReturnType<AppController["startOperation"]>,
+  operation: ReturnType<Context["startOperation"]>,
   error: unknown,
   previous: ProxySession,
   replacement: ProxySession | null,

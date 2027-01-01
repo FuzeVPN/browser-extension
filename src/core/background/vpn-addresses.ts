@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { isRecord } from "../shared/is-record";
 import { isLocationId } from "../shared/location-preferences";
 import type { NetworkObservation } from "../shared/network";
 import { withReadDeadline } from "../shared/read-deadline";
@@ -185,10 +186,6 @@ function storedCount(stored: unknown): number {
   return isRecord(stored) && stored.version === 1 && Array.isArray(stored.addresses)
     ? stored.addresses.length
     : 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isTimestamp(value: unknown): value is number {

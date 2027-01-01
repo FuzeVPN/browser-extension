@@ -38,9 +38,6 @@
   "email": {
     "message": "E-posti aadress"
   },
-  "emailPlaceholder": {
-    "message": "sina@example.com"
-  },
   "password": {
     "message": "Parool"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Sisselogimine…"
-  },
-  "forgotPassword": {
-    "message": "Unustasid parooli?"
-  },
-  "createAccount": {
-    "message": "Loo konto"
   },
   "settings": {
     "message": "Seaded"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN-seade"
   },
-  "profile_browser_proxy": {
-    "message": "Brauseri puhverserver"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "puudub"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Kustuta seade"
   },
-  "deleteDeviceNamed": {
-    "message": "Kustuta seade $1"
-  },
   "confirmDeleteDevice": {
     "message": "Kas eemaldada „$1“? Selle VPN-ühendused katkestatakse ja profiilid eemaldatakse."
-  },
-  "resetDevice": {
-    "message": "Lähtesta seade"
-  },
-  "confirmResetDevice": {
-    "message": "Kas lähtestada see laiendus? Järgmisel kasutamisel registreeritakse see uue seadmena."
   },
   "signOutAccount": {
     "message": "Logi kontolt välja"

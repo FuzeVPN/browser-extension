@@ -19,6 +19,7 @@ import {
   proxySession,
 } from "./helpers";
 
+const recorded = { ...DEFAULT_SECURITY_STATE, selectedLocationId: "frankfurt-01" };
 const savedEntry = { domain: "example.com", includeSubdomains: true };
 const newEntry = { domain: "example.org", includeSubdomains: false };
 
@@ -64,7 +65,11 @@ describe("startup recovery after secondary storage failures", () => {
   it("retries an exclusion read without rereading or overwriting the loaded account", async () => {
     const store = policies();
     store.read.mockRejectedValueOnce(new Error("unavailable"));
-    const h = createHarness({ persisted: authenticatedState(), siteExclusionStorage: store });
+    const h = createHarness({
+      persisted: authenticatedState(),
+      security: recorded,
+      siteExclusionStorage: store,
+    });
     const accountRead = vi.spyOn(h.storage, "readPersisted");
     const securityRead = vi.spyOn(h.securityStorage, "read");
     const accountWrite = vi.spyOn(h.storage, "writePersisted");
@@ -133,6 +138,7 @@ describe("startup recovery after secondary storage failures", () => {
       const session = proxySession();
       const h = createHarness({
         persisted: authenticatedState(),
+        security: recorded,
         transient: { proxySession: session, refreshAttempts: 0, retiredSessions: [] },
         activeProxy: session,
         siteExclusionStorage: store,
@@ -385,5 +391,86 @@ describe("startup recovery after secondary storage failures", () => {
       ok: true,
     });
     expect(h.controller.getSnapshot()).toMatchObject({ profile: PROFILE, logoutOutcome: null });
+  });
+});
+
+describe("a start-up which finds no recorded security state", () => {
+  it.each([true, false])(
+    "acts on the former reconnection setting (%s) once storage has confirmed it, and only once",
+    async (autoConnect) => {
+      const h = createHarness({ persisted: authenticatedState({ autoConnect }) });
+      const release = deferred();
+      const write = h.securityStorage.write.bind(h.securityStorage);
+      const writes = vi.spyOn(h.securityStorage, "write").mockImplementationOnce(async (state) => {
+        await release.promise;
+        await write(state);
+      });
+      const startup = h.controller.initialize();
+      await vi.waitFor(() => expect(writes).toHaveBeenCalledOnce());
+      expect(writes).toHaveBeenLastCalledWith({ ...recorded, protectionRequested: autoConnect });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(h.api.proofs).toHaveLength(0);
+      expect(h.proxy.applyCalls).toBe(0);
+      expect(h.controller.getSnapshot().protected).toBe(false);
+
+      release.resolve();
+      await startup;
+      await h.controller.startupConnectionSettled();
+      expect(h.controller.getSnapshot()).toMatchObject({
+        status: autoConnect ? "connected" : "disconnected",
+        protected: autoConnect,
+      });
+      if (!autoConnect) expect(writes).toHaveBeenCalledOnce();
+
+      // The next worker goes by the record, whatever the former setting has become.
+      const next = createHarness({
+        persisted: authenticatedState({ autoConnect: !autoConnect }),
+        security: h.securityStorage.state!,
+      });
+      await next.controller.initialize();
+      await next.controller.startupConnectionSettled();
+      expect(next.controller.getSnapshot().protectionRequested).toBe(autoConnect);
+    },
+  );
+
+  it("announces no protection when that record is refused, and makes it at the next attempt", async () => {
+    const h = createHarness({ persisted: authenticatedState({ autoConnect: true }) });
+    vi.spyOn(h.securityStorage, "write").mockRejectedValueOnce(new Error("storage unavailable"));
+    await h.controller.initialize();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "blocked",
+      error: "storage_unavailable",
+      protected: false,
+    });
+    expect(h.securityStorage.state).toBeNull();
+    expect(h.storage.persisted.autoConnect).toBe(true);
+    expect(h.api.proofs).toHaveLength(0);
+
+    await h.controller.initialize();
+    await h.controller.startupConnectionSettled();
+    expect(h.controller.getSnapshot()).toMatchObject({ status: "connected", protected: true });
+  });
+
+  it("does not take a record which cannot be read for an absent one", async () => {
+    const h = createHarness({
+      persisted: authenticatedState({ autoConnect: true }),
+      security: recorded,
+    });
+    vi.spyOn(h.securityStorage, "read").mockRejectedValueOnce(new Error("security_storage_failed"));
+    const write = vi.spyOn(h.securityStorage, "write");
+    await h.controller.initialize();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      error: "storage_unavailable",
+      protected: false,
+    });
+    expect(write).not.toHaveBeenCalled();
+    expect(h.securityStorage.state).toEqual(recorded);
+
+    await h.controller.initialize();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "disconnected",
+      protectionRequested: false,
+    });
+    expect(h.securityStorage.state).toMatchObject(recorded);
   });
 });

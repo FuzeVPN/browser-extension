@@ -90,14 +90,10 @@ async function fixture() {
     onChanged,
     uuid: () => `a2000000-0000-4000-8000-${(++sequence).toString(16).padStart(12, "0")}`,
     connectionHistory: {
-      initialize: async () => undefined,
       clear: () => {
         journalEntries = 0;
       },
       count: () => journalEntries,
-      confirmPersistence: async () => undefined,
-      pruneExpired: async () => undefined,
-      nextExpiry: () => null,
     },
   });
   await service.initialize();

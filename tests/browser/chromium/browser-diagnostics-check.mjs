@@ -464,14 +464,15 @@ try {
     false,
   );
   assert.equal(await page.locator("#pageError").isVisible(), false);
-  await page.locator("#autoReporting").check();
+  // The page shows the confirmed setting: the box changes with the reply, not with the click.
+  await page.locator("#autoReporting").click();
   await page.waitForFunction(
     () =>
       document.getElementById("autoReporting").checked &&
       !document.getElementById("autoReporting").disabled,
   );
   assert.equal(state.autoReporting, true);
-  await page.locator("#autoReporting").uncheck();
+  await page.locator("#autoReporting").click();
   await page.waitForFunction(
     () =>
       !document.getElementById("autoReporting").checked &&

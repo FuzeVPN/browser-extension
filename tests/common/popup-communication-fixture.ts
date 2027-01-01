@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import {
   popupDeletionFunctions,
   popupDom,
   popupRequestFunctions,
   popupEventFunctions,
 } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import { requiresAccountContext, type ExtensionRequest } from "../../src/core/shared/messages";
 import { isLanguagePreference } from "../../src/core/shared/language";
 import { networkRouteKey } from "../../src/core/shared/network";
@@ -109,9 +107,7 @@ export class FakeElement {
   }
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const executable = popupFunctions([
+const real = [
   "openDevices",
   ...popupEventFunctions,
   "resetAccountSettings",
@@ -168,20 +164,7 @@ const executable = popupFunctions([
   "statusClass",
   "isConnectionProgress",
   "errorMessage",
-]);
-
-/** The production declarations of the popup with these names, ready to run in a context. */
-export function popupFunctions(names: string[]) {
-  const functionNames = new Set(names);
-  const declarations = ast.statements
-    .filter(ts.isFunctionDeclaration)
-    .filter((node) => functionNames.has(node.name?.text ?? ""))
-    .map((node) => node.getText(ast));
-  if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-  return ts.transpileModule(declarations.join("\n"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-}
+];
 
 export function signedOut(revision: number): AppSnapshot {
   return {
@@ -335,7 +318,7 @@ export function setup() {
     endBoot,
   };
   // Execute the production functions, with only messaging and unrelated rendering replaced.
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   const subject = context as unknown as Subject;
   subject.bindEvents();
   return {
@@ -358,27 +341,27 @@ export function settle(): Promise<void> {
 
 export { setup as pfSetupPopup };
 
-const bootFunctions = popupFunctions(["endBoot", "resendVerification", "canDisconnect"]);
 export function openAuditPopup() {
   const p = setup();
   const shell = {
     removeAttribute: vi.fn<(name: string) => void>(),
     toggleAttribute: vi.fn<(name: string, force: boolean) => void>(),
   };
-  runInNewContext(
-    bootFunctions,
-    Object.assign(p.subject, { shell, bootReveal: undefined, bootDeadline: undefined }),
-  );
+  runPopup(Object.assign(p.subject, { shell, bootReveal: undefined, bootDeadline: undefined }), [
+    "endBoot",
+    "resendVerification",
+    "canDisconnect",
+  ]);
   return { ...p, shell };
 }
 
-const actionFunctions = popupFunctions([
+const actionFunctions = [
   "selectLocation",
   "locationCommandFailure",
   ...popupDeletionFunctions,
   "deviceFailure",
   "displayDeviceName",
-]);
+];
 /** The same popup, with the commands its lists of locations and devices send. */
 export function openActionPopup() {
   const p = openAuditPopup();
@@ -392,7 +375,7 @@ export function openActionPopup() {
     countryFlag: () => new FakeElement(),
     confirmAction: vi.fn(async () => true),
   };
-  runInNewContext(actionFunctions, Object.assign(p.subject, actions));
+  runPopup(Object.assign(p.subject, actions), actionFunctions);
   const commands = p.subject as unknown as {
     selectLocation(id: string): void;
     deleteDevice(id: string, key: string, remove: FakeElement): Promise<void>;
@@ -400,9 +383,8 @@ export function openActionPopup() {
   return { ...p, commands, confirmAction: actions.confirmAction };
 }
 
-const networkFunctions = popupFunctions(["refreshNetwork", "renderNetwork"]);
 export function openNetworkPopup() {
   const p = setup();
-  runInNewContext(networkFunctions, p.subject);
+  runPopup(p.subject, ["refreshNetwork", "renderNetwork"]);
   return p;
 }

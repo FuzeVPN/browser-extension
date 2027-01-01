@@ -6,21 +6,7 @@ import { SafetyError } from "../network-safety";
 import { boundedRead, withReadDeadline } from "../../shared/read-deadline";
 import type { SiteExclusion } from "../../shared/site-exclusions";
 import { LocalError } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "assertExclusionControl"
-  | "exclusions"
-  | "forgetTemporaryGuard"
-  | "recordTemporaryGuard"
-  | "releaseExclusionGuard"
-  | "security"
-  | "startupGuardFailure"
-  | "temporaryGuardMarker"
-  | "temporaryGuardRecorded"
-  | "withdrawUnrequestedExclusions",
-  "preferences" | "proxy" | "safety"
->;
+import type { Context } from "./context";
 
 /** Called during restoration or under the mutation lock, before exposing a profile.
  * Never re-enter initialize() or authorize a session from a preference reset. */
@@ -54,15 +40,15 @@ export async function preparePreferences(
   } catch {
     // The durable reset journal will be retried on the next restoration.
   }
-  this.dependencies.proxy.configureExclusions?.([]);
-  this.dependencies.safety.configureExclusions?.([]);
+  this.dependencies.proxy.configureExclusions([]);
+  this.dependencies.safety.configureExclusions([]);
   // An interrupted change, or a list to withdraw while protection is requested, waits
   // for the proxy or for the WebRTC setting, not for storage: say so.
   if (this.exclusions.pending || this.security.protectionRequested) {
     const { proxy, safety } = this.dependencies;
     await proxy
       .assertControllable()
-      .then(() => safety.assertExclusionControl?.())
+      .then(() => safety.assertExclusionControl())
       .catch((error: unknown) => {
         if (error instanceof ProxyControlError || error instanceof SafetyError) throw error;
       });
@@ -89,7 +75,7 @@ export function assertExclusionControl(this: Context): Promise<void> {
   const { proxy, safety } = this.dependencies;
   return withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, async (wait) => {
     await wait(proxy.assertControllable());
-    if (safety.assertExclusionControl) await wait(safety.assertExclusionControl());
+    await wait(safety.assertExclusionControl());
   });
 }
 

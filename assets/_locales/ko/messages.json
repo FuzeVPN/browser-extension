@@ -38,9 +38,6 @@
   "email": {
     "message": "이메일 주소"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "비밀번호"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "로그인 중…"
-  },
-  "forgotPassword": {
-    "message": "비밀번호를 잊으셨나요?"
-  },
-  "createAccount": {
-    "message": "계정 만들기"
   },
   "settings": {
     "message": "설정"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN 장치"
   },
-  "profile_browser_proxy": {
-    "message": "브라우저 프록시"
-  },
-  "profile_wireguard": {
-    "message": "와이어가드"
-  },
-  "profile_openvpn": {
-    "message": "오픈VPN"
-  },
   "none": {
     "message": "없음"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "기기 삭제"
   },
-  "deleteDeviceNamed": {
-    "message": "$1 기기 삭제"
-  },
   "confirmDeleteDevice": {
     "message": "\"$1\"를 제거하시겠습니까? VPN 연결이 중지되고 프로필이 제거됩니다."
-  },
-  "resetDevice": {
-    "message": "기기 재설정"
-  },
-  "confirmResetDevice": {
-    "message": "이 확장 프로그램을 재설정하시겠습니까? 다음번 사용시에는 새로운 기기로 등록됩니다."
   },
   "signOutAccount": {
     "message": "계정에서 로그아웃"

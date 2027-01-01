@@ -9,60 +9,7 @@ import {
   REQUEST_CHECK_MS,
   RESTORATION_RETRY_MS,
 } from "../../shared/config";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "accountRefusalPending"
-  | "accountUnread"
-  | "actOnAlarm"
-  | "activeSession"
-  | "alarmsRelievable"
-  | "expiryRelief"
-  | "followSessionClock"
-  | "hydrateAccountBestEffort"
-  | "initialization"
-  | "initialize"
-  | "isProxyExpired"
-  | "localStops"
-  | "logout"
-  | "logoutInProgress"
-  | "logoutLocalCleanupPending"
-  | "logoutUnmigratedAccount"
-  | "monotonicNow"
-  | "operationId"
-  | "ownsBusyStatus"
-  | "pendingProfile"
-  | "persisted"
-  | "proxyCreations"
-  | "readRefusedAccount"
-  | "reconnectDueAt"
-  | "reconnectionAlarms"
-  | "reconnectionRelief"
-  | "relieveLateAlarms"
-  | "relieveReconnection"
-  | "renewal"
-  | "renewalDueAt"
-  | "renewalOverdue"
-  | "renewalRelief"
-  | "renewalRelievedAt"
-  | "replaceExpiredSession"
-  | "requestCheckedAt"
-  | "requestRelief"
-  | "rescheduleSession"
-  | "retryPendingProfile"
-  | "security"
-  | "snapshot"
-  | "startupConnection"
-  | "startupGuardFailure"
-  | "startupInProgress"
-  | "startupRecoveryCommands"
-  | "startupSecondaryStorageLoaded"
-  | "startupStopRequests"
-  | "undatedSession"
-  | "unsettledRestoration"
-  | "webLoginAttempt",
-  "now"
->;
+import type { Context } from "./context";
 
 /**
  * On some systems the timers of Firefox do not count a sleep, and Chrome delivers no

@@ -18,7 +18,7 @@
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit && tsc --noEmit --project scripts/tsconfig.chromium.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit --project scripts/tsconfig.chromium.json && tsc --noEmit --project scripts/tsconfig.src.json",
     "lint": "eslint .",
     "test": "vitest run",
     "build": "node scripts/build.mjs",

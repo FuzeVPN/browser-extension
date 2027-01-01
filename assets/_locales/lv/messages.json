@@ -38,9 +38,6 @@
   "email": {
     "message": "E-pasta adrese"
   },
-  "emailPlaceholder": {
-    "message": "vards@example.com"
-  },
   "password": {
     "message": "Parole"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Notiek pierakstīšanās…"
-  },
-  "forgotPassword": {
-    "message": "Aizmirsāt paroli?"
-  },
-  "createAccount": {
-    "message": "Izveidot kontu"
   },
   "settings": {
     "message": "Iestatījumi"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN ierīce"
   },
-  "profile_browser_proxy": {
-    "message": "Pārlūka starpniekserveris"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "nav"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Dzēst ierīci"
   },
-  "deleteDeviceNamed": {
-    "message": "Dzēst ierīci $1"
-  },
   "confirmDeleteDevice": {
     "message": "Vai noņemt “$1”? Tās VPN savienojumi tiks pārtraukti un profili noņemti."
-  },
-  "resetDevice": {
-    "message": "Atiestatīt ierīci"
-  },
-  "confirmResetDevice": {
-    "message": "Vai atiestatīt šo paplašinājumu? Nākamajā lietošanas reizē tas tiks reģistrēts kā jauna ierīce."
   },
   "signOutAccount": {
     "message": "Izrakstīties no konta"

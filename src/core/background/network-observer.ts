@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+import { httpDate } from "../shared/http-date";
 import {
   EMPTY_NETWORK_OBSERVATION,
   NETWORK_OBSERVATION_CACHE_MS as CACHE_MS,
@@ -11,8 +12,8 @@ import {
 import { boundedRead } from "../shared/read-deadline";
 import type { AppSnapshot } from "../shared/state";
 
-const IP_ENDPOINT = "https://api.ipify.org?format=json";
-const FALLBACK_IP_ENDPOINT = "https://ipv4.icanhazip.com/";
+export const IP_ENDPOINT = "https://api.ipify.org?format=json";
+export const FALLBACK_IP_ENDPOINT = "https://ipv4.icanhazip.com/";
 /**
  * The longest a provider is left alone after it asked to be. A provider which asks for
  * a day, or names a date which a wrong clock makes distant, would otherwise leave the
@@ -479,7 +480,7 @@ export class NetworkObserver {
       const delay = retryAfter
         ? /^\d+$/.test(retryAfter)
           ? Number(retryAfter) * 1_000
-          : Date.parse(retryAfter) - this.now()
+          : (httpDate(retryAfter, this.now()) ?? NaN) - this.now()
         : CACHE_MS;
       this.cooldowns.defer(
         this.cooldownKey(mode, endpoint),

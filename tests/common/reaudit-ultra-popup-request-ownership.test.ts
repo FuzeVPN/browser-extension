@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { popupDom, popupRequestFunctions } from "./popup-dom";
-import ts from "typescript";
+import { runPopup } from "./popup-source";
 import type { ExtensionRequest, ExtensionResponse } from "../../src/core/shared/messages";
 import { EMPTY_SNAPSHOT, type AppSnapshot } from "../../src/core/shared/state";
 import { PopupSnapshotOrder, popupSnapshot } from "../../src/ui/popup/snapshot";
@@ -54,9 +52,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const source = readFileSync(new URL("../../src/ui/popup/popup.ts", import.meta.url), "utf8");
-const ast = ts.createSourceFile("popup.ts", source, ts.ScriptTarget.Latest, true);
-const functionNames = new Set([
+const real = [
   ...popupRequestFunctions,
   "refreshAccount",
   "resendVerification",
@@ -65,40 +61,11 @@ const functionNames = new Set([
   "refreshDevices",
   "deviceFailure",
   "refreshLocations",
+  "selectAutomaticLocation",
   "retryConnection",
   "updateSecurityPreferences",
   "locationCommandFailure",
-]);
-const declarations = ast.statements
-  .filter(ts.isFunctionDeclaration)
-  .filter((node) => functionNames.has(node.name?.text ?? ""))
-  .map((node) => node.getText(ast));
-if (declarations.length !== functionNames.size) throw new Error("missing_popup_function");
-
-// The automatic location action only exists as a click handler inside bindLocationEvents.
-function clickHandler(target: string): string {
-  let handler: string | undefined;
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.getText(ast) === `elements.${target}.addEventListener` &&
-      node.arguments[0]?.getText(ast) === '"click"'
-    )
-      handler = node.arguments[1]?.getText(ast);
-    ts.forEachChild(node, visit);
-  };
-  visit(ast);
-  if (!handler) throw new Error("missing_popup_handler");
-  return handler;
-}
-
-const executable = ts.transpileModule(
-  [
-    ...declarations,
-    `var selectAutomaticLocation = ${clickHandler("automaticLocationButton")};`,
-  ].join("\n"),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-).outputText;
+];
 
 const PROFILE_B = { ...PROFILE, userId: "account-b", email: "b@example.invalid" };
 const VERIFICATION_REQUIRED: Partial<AppSnapshot> = {
@@ -216,7 +183,7 @@ function setup(initial = state()) {
   };
   const subject = context as unknown as Subject & { renderVerification(next: AppSnapshot): void };
   // Execute the production functions, with only messaging and DOM rendering replaced.
-  runInNewContext(executable, Object.assign(context, popupDom));
+  runPopup(Object.assign(context, popupDom), real);
   return {
     subject,
     pending,

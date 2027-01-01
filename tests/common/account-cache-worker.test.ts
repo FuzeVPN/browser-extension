@@ -339,7 +339,10 @@ describe("the account a worker restores from its browser session", () => {
 
   it("costs the purge of the technical history no request to the API", async () => {
     const kept = browserSession();
-    await firstWorker(kept);
+    // A start-up alone leaves nothing to purge: a command does.
+    const first = await firstWorker(kept);
+    expect(await first.send<Reply>({ type: "refresh_locations" })).toMatchObject({ ok: true });
+    await settle();
     const purgeAt = kept.alarms.get(DIAGNOSTIC_HISTORY_ALARM)!;
     expect(purgeAt).toBeGreaterThan(NOW);
 

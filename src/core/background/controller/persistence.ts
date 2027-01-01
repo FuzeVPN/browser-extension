@@ -5,31 +5,7 @@ import type { TransientState } from "../../storage/storage";
 import type { SecurityState } from "../../shared/security";
 import { boundedRead } from "../../shared/read-deadline";
 import { fromStorage, isSilence, securityKey } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "creationCleanupUntil"
-  | "forgetTemporaryGuard"
-  | "historicalCleanupUncertain"
-  | "historicalCleanupUntil"
-  | "localDelay"
-  | "locationMetadata"
-  | "persistSecurity"
-  | "proxyCreations"
-  | "retiredSessions"
-  | "retryClock"
-  | "security"
-  | "sessionLocations"
-  | "sessionRenewals"
-  | "snapshot"
-  | "storedSecurity"
-  | "storedSecurityKey"
-  | "temporaryGuardMarker"
-  | "temporaryGuardRecorded"
-  | "writeSecurity"
-  | "writeTransient",
-  "now" | "securityStorage" | "storage"
->;
+import type { Context } from "./context";
 
 /**
  * The security state as stored: the cleanup marker goes with the time it ends at, and
@@ -50,7 +26,7 @@ export function storedSecurity(this: Context, state: SecurityState = this.securi
   delete stored.proxyCleanupUncertainUntil;
   if (!stored.proxyCleanupUncertain) return stored;
   const until = Math.max(
-    this.historicalCleanupUncertain ? (this.historicalCleanupUntil ?? 0) : 0,
+    this.historicalCleanupUntil ?? 0,
     this.proxyCreations.size > 0 ? this.creationCleanupUntil : 0,
   );
   if (until > 0) stored.proxyCleanupUncertainUntil = until;
@@ -100,15 +76,14 @@ export async function writeTransient(this: Context, state: TransientState): Prom
 /** A failed read leaves the origin unknown. Retry before inferring user intent. */
 export async function temporaryGuardRecorded(this: Context): Promise<boolean> {
   if (this.temporaryGuardMarker !== null) return this.temporaryGuardMarker;
-  const read = this.dependencies.securityStorage.readTemporaryGuard?.();
-  const recorded = read ? await boundedRead(read) : false;
+  const recorded = await boundedRead(this.dependencies.securityStorage.readTemporaryGuard());
   this.temporaryGuardMarker ??= recorded;
   return this.temporaryGuardMarker;
 }
 
 export async function recordTemporaryGuard(this: Context): Promise<void> {
   if (this.temporaryGuardMarker === true) return;
-  const written = await this.dependencies.securityStorage.writeTemporaryGuard?.(true).then(
+  const written = await this.dependencies.securityStorage.writeTemporaryGuard(true).then(
     () => true,
     () => false,
   );
@@ -119,7 +94,7 @@ export async function recordTemporaryGuard(this: Context): Promise<void> {
 /** The guard was released, or protection now owns it: the record no longer applies. */
 export async function forgetTemporaryGuard(this: Context): Promise<void> {
   if (!(await this.temporaryGuardRecorded().catch(() => false))) return;
-  const cleared = await this.dependencies.securityStorage.writeTemporaryGuard?.(false).then(
+  const cleared = await this.dependencies.securityStorage.writeTemporaryGuard(false).then(
     () => true,
     () => false,
   );

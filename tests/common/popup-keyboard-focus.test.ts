@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { runInNewContext } from "node:vm";
 import { EMPTY_SITE_EXCLUSIONS } from "../../src/core/shared/site-exclusions";
 import type { AppSnapshot } from "../../src/core/shared/state";
 import { offerFocus, replaceFocus, setDisabled } from "../../src/ui/popup/dom";
-import {
-  type FakeElement,
-  openAuditPopup,
-  popupFunctions,
-  settle,
-  signedIn,
-} from "./popup-communication-fixture";
+import { type FakeElement, openAuditPopup, settle, signedIn } from "./popup-communication-fixture";
+import { runPopup } from "./popup-source";
 
 // What contains each control, in the markup of the popup.
 const CONTAINERS: Record<string, string[]> = {
@@ -27,7 +21,6 @@ const CONTAINERS: Record<string, string[]> = {
   exclusionInput: [],
   closeExclusionsButton: [],
 };
-const focusFunctions = popupFunctions(["keepFocus", "standingControl"]);
 
 /** The popup with a keyboard focus, which leaves what is hidden or disabled as in a browser. */
 function openPage() {
@@ -52,8 +45,7 @@ function openPage() {
       }),
     });
   }
-  runInNewContext(
-    focusFunctions,
+  runPopup(
     Object.assign(p.subject, {
       replaceFocus,
       offerFocus,
@@ -64,6 +56,7 @@ function openPage() {
         if (disabled && page.activeElement === control) page.activeElement = body;
       },
     }),
+    ["keepFocus", "standingControl"],
   );
   let revision = 0;
   const state = (patch: Partial<AppSnapshot>) => ({ ...signedIn(++revision), ...patch });

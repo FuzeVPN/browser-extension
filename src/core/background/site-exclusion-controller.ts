@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-import { STARTUP_PREFLIGHT_TIMEOUT_MS } from "../shared/config";
-import { boundedRead, NativeTimeoutError, withReadDeadline } from "../shared/read-deadline";
+import { boundedRead, NativeTimeoutError } from "../shared/read-deadline";
 import {
   acceptsNewExclusions,
   effectiveExclusions,
@@ -54,6 +53,20 @@ export class SiteExclusionController {
     return this.record.pending || this.unreadable;
   }
 
+  /** Not a change which only waits: its last step, or the reading of the policy, failed. */
+  get failed(): boolean {
+    return this.error;
+  }
+
+  /**
+   * A change is to be finished: the browser stays blocked, and the session in place waits.
+   * Whatever finishes that change authorizes it again. No one else can meanwhile, nor has
+   * to give it up for that.
+   */
+  get interrupted(): boolean {
+    return this.pending || this.error;
+  }
+
   /**
    * One read at a time: a caller arriving during a read joins it. No read is then left
    * to end, with what storage held when it began, after a caller has moved on. Storage is
@@ -90,8 +103,7 @@ export class SiteExclusionController {
 
   /** Bound the browser's read-only regex check, never the writes which follow it. */
   private async validateRules(entries: SiteExclusion[]): Promise<void> {
-    const check = this.safety.validateExclusions?.(entries);
-    if (check) await withReadDeadline(STARTUP_PREFLIGHT_TIMEOUT_MS, (wait) => wait(check));
+    await boundedRead(this.safety.validateExclusions(entries));
   }
 
   /** The popup is not the only sender: a site too broad to be added is refused here too. */
@@ -208,7 +220,7 @@ export class SiteExclusionController {
         const target = effectiveExclusions(this.record.saved);
         this.configure();
         await this.restrictTraffic(target, [target]);
-        await this.safety.setExclusionGuard?.(null);
+        await this.safety.setExclusionGuard(null);
         this.error = false;
       } catch (error) {
         this.error = true;
@@ -216,14 +228,7 @@ export class SiteExclusionController {
       }
       return;
     }
-    if (
-      !this.storage ||
-      !this.proxy.updateExistingExclusions ||
-      !this.proxy.configureExclusions ||
-      !this.safety.configureExclusions ||
-      !this.safety.setExclusionGuard
-    )
-      throw new SafetyError("traffic_guard_failed");
+    if (!this.storage) throw new SafetyError("traffic_guard_failed");
     const journal = structuredClone(this.record);
     const previous = effectiveExclusions(journal.applied);
     // Complete an interrupted journal without opening a bypass for an unknown owner.
@@ -292,12 +297,11 @@ export class SiteExclusionController {
       }
     }
     if (!this.record.pending) {
-      await this.safety.setExclusionGuard?.(null);
+      await this.safety.setExclusionGuard(null);
       this.error = false;
       return;
     }
-    if (!this.storage || !this.safety.configureExclusions || !this.safety.setExclusionGuard)
-      throw new SafetyError("traffic_guard_failed");
+    if (!this.storage) throw new SafetyError("traffic_guard_failed");
     const restored = withoutChange(this.record);
     try {
       // A poisoned target may never compile. Use an empty temporary policy and
@@ -332,7 +336,7 @@ export class SiteExclusionController {
     if (!this.unwritten || this.unwritten.refusal !== refusal) return false;
     // A connection may overtake the stop before it removes the other guards. It would find
     // no change to finish, and nothing else lifts this one.
-    await this.safety.setExclusionGuard?.(null);
+    await this.safety.setExclusionGuard(null);
     this.record = this.unwritten.record;
     this.error = false;
     this.configure();
@@ -367,13 +371,7 @@ export class SiteExclusionController {
   }
 
   private async recoverCorruptRecord(): Promise<void> {
-    if (
-      !this.storage?.recoverForDisconnect ||
-      !this.safety.configureExclusions ||
-      !this.safety.setExclusionGuard
-    ) {
-      throw new SafetyError("traffic_guard_failed");
-    }
+    if (!this.storage?.recoverForDisconnect) throw new SafetyError("traffic_guard_failed");
     // Only rollback reaches this path, after the parent has verified proxy.clear().
     // Keep a universal guard until the replacement and its diagnosis are durable.
     this.safety.configureExclusions([]);
@@ -398,7 +396,6 @@ export class SiteExclusionController {
       // The browser accepted each change and does not say what is in place: nothing is
       // routed any more, and a stop does not wait for an answer which may never come.
       if (error instanceof NativeTimeoutError) return;
-      if (!this.safety.setExclusionGuard) throw error;
       // A level which cannot be read is taken as a route of ours: nothing is assumed.
       const level = await this.proxy.getControlLevel().catch(() => null);
       const routeSettled =
@@ -423,8 +420,8 @@ export class SiteExclusionController {
       : this.record.pending
         ? intersectExclusions(previous, target)
         : target;
-    this.proxy.configureExclusions?.(allowed);
-    this.safety.configureExclusions?.(allowed);
+    this.proxy.configureExclusions(allowed);
+    this.safety.configureExclusions(allowed);
   }
 
   /** Confine both browser requests and raw ICE before exposing a pending policy. */
@@ -432,14 +429,6 @@ export class SiteExclusionController {
     allowed: SiteExclusion[],
     accepted: SiteExclusion[][],
   ): Promise<void> {
-    if (
-      !this.proxy.configureExclusions ||
-      !this.proxy.updateExistingExclusions ||
-      !this.safety.setExclusionGuard
-    )
-      throw new SafetyError("traffic_guard_failed");
-    const updateExistingExclusions = this.proxy.updateExistingExclusions.bind(this.proxy);
-    const setExclusionGuard = this.safety.setExclusionGuard.bind(this.safety);
     let failure: Error | undefined;
     const attempt = async (operation: () => Promise<void>) => {
       try {
@@ -464,7 +453,7 @@ export class SiteExclusionController {
       ];
       for (const [index, candidate] of candidates.entries()) {
         try {
-          await updateExistingExclusions(candidate, allowed);
+          await this.proxy.updateExistingExclusions(candidate, allowed);
           return;
         } catch (error) {
           // Restart can observe the old route, an already restricted route, or
@@ -478,7 +467,7 @@ export class SiteExclusionController {
         }
       }
     });
-    await attempt(() => setExclusionGuard(allowed));
+    await attempt(() => this.safety.setExclusionGuard(allowed));
     await attempt(async () => {
       if (this.armGuard) await this.armGuard(allowed);
       else {

@@ -4,22 +4,7 @@ import type { ProxySession } from "../../api/types";
 import type { LocalCommit, PersistedState } from "../../storage/storage";
 import type { SecurityState } from "../../shared/security";
 import { withoutLocationRefusal, assertNotAborted, LocalError, securityKey } from "./support";
-import type { Scope } from "./context";
-
-type Context = Scope<
-  | "assertCurrent"
-  | "assertNoProxyRefusal"
-  | "assertNoStartupStop"
-  | "commitLocationSelection"
-  | "isProxyExpired"
-  | "persisted"
-  | "proxyControlRevision"
-  | "security"
-  | "storedSecurity"
-  | "storedSecurityKey"
-  | "writeSecurity",
-  "preferences" | "proxy" | "securityStorage" | "storage"
->;
+import type { Context } from "./context";
 
 /**
  * Caller holds stateMutation. Only a verified session or a definitive server_full

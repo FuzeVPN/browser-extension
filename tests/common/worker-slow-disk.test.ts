@@ -63,9 +63,6 @@ class RouteSafety extends FakeSafety {
   getRouteExclusions() {
     return [];
   }
-  hasExclusionGuard() {
-    return false;
-  }
 }
 
 type MessageListener = (

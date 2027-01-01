@@ -7,66 +7,7 @@ import { hurryNativeReads } from "../../shared/read-deadline";
 import type { CommandResult } from "../../shared/messages";
 import type { RemoteResult } from "./contracts";
 import { beforeDeadline, LocalError, mapError, failedCommand, supersededCommand } from "./support";
-import type { Scope, Controller as AppController } from "./context";
-
-type Context = Scope<
-  | "abandonedApiRevocations"
-  | "accountAbort"
-  | "accountGeneration"
-  | "activeRemoteCleanups"
-  | "activeSession"
-  | "assertCurrent"
-  | "beginRemoteLogout"
-  | "cancelAccountRefreshes"
-  | "cleanup"
-  | "cleanupRequestedTokens"
-  | "cleanupUncertain"
-  | "clearLocalLogout"
-  | "creationSequence"
-  | "credentialsAllowed"
-  | "emit"
-  | "enterFailure"
-  | "finishRemoteLogout"
-  | "forgetCompletedToken"
-  | "historicalCleanupUncertain"
-  | "historicalCleanupUntil"
-  | "inspectSafety"
-  | "isApiTokenInUse"
-  | "isCurrent"
-  | "lapseHistoricalCleanup"
-  | "logoutCleanupUnknown"
-  | "logoutLocalCleanupPending"
-  | "logoutSequence"
-  | "logoutUnmigratedAccount"
-  | "persisted"
-  | "prepareCleanupBeforeStop"
-  | "proxyCreations"
-  | "publish"
-  | "publishLogoutOutcome"
-  | "raiseHistoricalCleanup"
-  | "recoverLogoutSessions"
-  | "releaseLogoutAccount"
-  | "releaseProtection"
-  | "rememberRemoteSession"
-  | "remoteSessions"
-  | "retiredSessions"
-  | "retryLocalLogoutCleanup"
-  | "revokeApiSession"
-  | "revokeLogoutApiSessions"
-  | "revokeRemoteSession"
-  | "safetyStatus"
-  | "security"
-  | "snapshot"
-  | "startOperation"
-  | "startupSecondaryStorageLoaded"
-  | "stopCarriedOut"
-  | "uncertainCreationTokens"
-  | "unconfirmedApiTokens"
-  | "unpublishedAuthentications"
-  | "withStateMutation"
-  | "writeSecurity",
-  "api" | "now" | "remoteCleanupTimeoutMs" | "storage"
->;
+import type { Context } from "./context";
 
 export async function logoutInitialized(
   this: Context,
@@ -144,7 +85,7 @@ export function beginRemoteLogout(
       this.rememberRemoteSession(token, { id: session.sessionId, expiresAt: session.expiresAt }, 0);
     // A creation marker which a refusal keeps standing after its session has expired
     // has nothing left to report: the historical marker ended with that session.
-    if (this.historicalCleanupUncertain || unreadStartupCleanup)
+    if (this.historicalCleanupUntil !== null || unreadStartupCleanup)
       this.uncertainCreationTokens.add(token);
   }
   return { token, unreadStartupCleanup, abandonedTokens, creationCutoff, creations };
@@ -155,18 +96,16 @@ export async function releaseLogoutAccount(
   this: Context,
   id: number,
   logoutOutcome: LogoutOutcome,
-  logoutAccount: AppController["logoutUnmigratedAccount"],
+  logoutAccount: Context["logoutUnmigratedAccount"],
   unreadStartupCleanup: boolean,
 ): Promise<{ releaseError: unknown; preserveUnknown: boolean }> {
   this.assertCurrent(id);
   let releaseError: unknown = null;
   let cleanupDurable = !unreadStartupCleanup;
   if (unreadStartupCleanup) {
-    this.raiseHistoricalCleanup();
-    this.security = { ...this.security, proxyCleanupUncertain: true };
     try {
       // Record unresolved remote cleanup before releasing local credentials.
-      await this.writeSecurity();
+      await this.recordCleanupUncertainty();
       cleanupDurable = true;
       // The durable marker replaces an unreadable ledger that would block later startups.
       await this.cleanup.resetInvalid().catch(() => undefined);
@@ -191,7 +130,7 @@ export async function releaseLogoutAccount(
 
 export async function finishRemoteLogout(
   this: Context,
-  remote: ReturnType<AppController["beginRemoteLogout"]>,
+  remote: ReturnType<Context["beginRemoteLogout"]>,
   logoutSequence: number,
   accountSignal: AbortSignal,
   releaseError: unknown,
@@ -206,7 +145,7 @@ export async function finishRemoteLogout(
     timeoutMs,
   );
   let proxySessions: RemoteResult =
-    settled.completed && !this.historicalCleanupUncertain && !this.logoutCleanupUnknown(remote)
+    settled.completed && this.historicalCleanupUntil === null && !this.logoutCleanupUnknown(remote)
       ? "confirmed"
       : "unconfirmed";
   if (token) {
@@ -238,9 +177,8 @@ export async function finishRemoteLogout(
       if (!current()) return;
       // Known failed revocations remain in the ledger. Only missing IDs or
       // unresolved creations require the separate durable unknown marker.
-      this.historicalCleanupUncertain ||= this.logoutCleanupUnknown(remote);
-      // Whatever raised it was dated then: only a marker left without a date gets one.
-      if (this.historicalCleanupUncertain)
+      // Whatever raised that marker dated it then: only one which was not set gets a time.
+      if (this.logoutCleanupUnknown(remote))
         this.historicalCleanupUntil ??= this.dependencies.now() + PROXY_CREATION_UNCERTAINTY_MS;
       this.security = { ...this.security, proxyCleanupUncertain: this.cleanupUncertain() };
       await this.writeSecurity();
@@ -260,7 +198,7 @@ export async function finishRemoteLogout(
 /** Re-evaluate after API revocation because late creations may have settled meanwhile. */
 export function logoutCleanupUnknown(
   this: Context,
-  remote: ReturnType<AppController["beginRemoteLogout"]>,
+  remote: ReturnType<Context["beginRemoteLogout"]>,
 ): boolean {
   return (
     remote.unreadStartupCleanup ||

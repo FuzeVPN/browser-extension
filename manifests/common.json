@@ -21,6 +21,6 @@
     "128": "icons/disconnected-128.png"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'"
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src 'self' https://api.fuzevpn.com https://api.ipify.org https://ipv4.icanhazip.com"
   }
 }

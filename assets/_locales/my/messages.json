@@ -38,9 +38,6 @@
   "email": {
     "message": "အီးမေးလ်လိပ်စာ"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "စကားဝှက်"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "ဝင်ရောက်နေသည်…"
-  },
-  "forgotPassword": {
-    "message": "စကားဝှက် မေ့နေပါသလား။"
-  },
-  "createAccount": {
-    "message": "အကောင့် ဖန်တီးရန်"
   },
   "settings": {
     "message": "ဆက်တင်များ"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN စက်ပစ္စည်း"
   },
-  "profile_browser_proxy": {
-    "message": "ဘရောက်ဇာ ပရောက်စီ"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "မရှိ"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "စက်ပစ္စည်း ဖျက်ရန်"
   },
-  "deleteDeviceNamed": {
-    "message": "စက်ပစ္စည်း ဖျက်ရန်: $1"
-  },
   "confirmDeleteDevice": {
     "message": "“$1” ကို ဖယ်ရှားမလား။ ၎င်း၏ VPN ချိတ်ဆက်မှုများ ရပ်သွားပြီး ပရိုဖိုင်များကို ဖယ်ရှားပါမည်။"
-  },
-  "resetDevice": {
-    "message": "စက်ပစ္စည်း ပြန်လည်သတ်မှတ်ရန်"
-  },
-  "confirmResetDevice": {
-    "message": "ဤတိုးချဲ့မှုကို ပြန်လည်သတ်မှတ်မလား။ နောက်တစ်ကြိမ် အသုံးပြုသည့်အခါ စက်ပစ္စည်းအသစ်အဖြစ် မှတ်ပုံတင်ပါမည်။"
   },
   "signOutAccount": {
     "message": "အကောင့်မှ ထွက်ရန်"

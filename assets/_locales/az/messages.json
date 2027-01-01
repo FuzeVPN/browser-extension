@@ -38,9 +38,6 @@
   "email": {
     "message": "E-poçt ünvanı"
   },
-  "emailPlaceholder": {
-    "message": "you@example.com"
-  },
   "password": {
     "message": "Parol"
   },
@@ -49,12 +46,6 @@
   },
   "signingIn": {
     "message": "Daxil olunur…"
-  },
-  "forgotPassword": {
-    "message": "Parolu unutmusunuz?"
-  },
-  "createAccount": {
-    "message": "Hesab yaradın"
   },
   "settings": {
     "message": "Parametrlər"
@@ -170,15 +161,6 @@
   "deviceKindVpn": {
     "message": "VPN cihazı"
   },
-  "profile_browser_proxy": {
-    "message": "Brauzer proksisi"
-  },
-  "profile_wireguard": {
-    "message": "WireGuard"
-  },
-  "profile_openvpn": {
-    "message": "OpenVPN"
-  },
   "none": {
     "message": "yoxdur"
   },
@@ -188,17 +170,8 @@
   "deleteDevice": {
     "message": "Cihazı sil"
   },
-  "deleteDeviceNamed": {
-    "message": "Cihazı sil: $1"
-  },
   "confirmDeleteDevice": {
     "message": "«$1» silinsin? Onun VPN bağlantıları dayanacaq və profilləri silinəcək."
-  },
-  "resetDevice": {
-    "message": "Cihazı sıfırla"
-  },
-  "confirmResetDevice": {
-    "message": "Bu genişləndirmə sıfırlansın? Növbəti istifadədə o, yeni cihaz kimi qeydiyyatdan keçəcək."
   },
   "signOutAccount": {
     "message": "Hesabdan çıx"

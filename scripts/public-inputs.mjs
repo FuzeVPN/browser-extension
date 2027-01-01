@@ -11,7 +11,6 @@ export const SOURCE_ROOT_FILES = [
   "package-lock.json",
   "vite.config.ts",
   "vitest.config.ts",
-  "vitest.chromium.config.ts",
   "tsconfig.json",
   "eslint.config.mjs",
   ".prettierrc.json",
