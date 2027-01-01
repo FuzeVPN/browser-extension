@@ -1,6 +1,6 @@
 # Architecture de la base commune
 
-La version 1.1.19 possède un seul contrôleur (`src/core/background/state-machine.ts`),
+La version 1.1.20 possède un seul contrôleur (`src/core/background/state-machine.ts`),
 un seul modèle d'état, une interface popup et assistance partagée, ainsi que soixante-dix
 catalogues dans `assets/_locales`. Le projet contient toutes les sources et ressources
 nécessaires aux trois constructions.
@@ -141,7 +141,8 @@ ne peut plus remplacer cet arrêt par une reprise de la protection.
 
 La page Diagnostic envoie `workerId` et `accountEpoch` de la vue confirmée pour
 `diagnostics_run`. Un changement de service ou de titulaire impose de relire
-l’état avant une nouvelle collecte. Si les brouillons sont momentanément
+l’état avant une nouvelle collecte. Seul l’arrêt de l’envoi automatique est renvoyé, une
+fois, quand un worker qui a remplacé celui de la vue l’a refusé. Si les brouillons sont momentanément
 indisponibles, la page conserve la cible de l’action. Une suppression refusée
 ne doit jamais sélectionner le brouillon voisin à la place du rapport concerné.
 
@@ -208,7 +209,8 @@ aux contextes de confiance. Les deux plateformes conservent les transactions d'e
 le coupe-circuit, WebRTC, le renouvellement et la restauration.
 
 La politique de sécurité de `manifests/common.json` s'applique aux pages de l'extension et
-au worker. Ils ne peuvent contacter que l'API et les deux services qui donnent l'adresse IP.
+au worker. Leurs scripts ne peuvent envoyer de requêtes qu'à l'API et aux deux services qui
+donnent l'adresse IP. Les images et les cadres n'y sont pas limités, et aucun ne vient d'ailleurs.
 Toute nouvelle destination s'ajoute à `connect-src` : sans cela, le navigateur la refuse et
 l'échec ressemble à une panne de réseau.
 

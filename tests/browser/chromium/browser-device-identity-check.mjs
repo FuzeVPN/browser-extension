@@ -88,6 +88,19 @@ try {
         await requestResult(indexedDB.deleteDatabase(databaseName));
         await chrome.storage.local.clear();
       },
+      // The errors of calls which a check expects to be refused. A local read which took over
+      // a second is no such refusal: the check is played once more.
+      async refusals(...calls) {
+        const results = await Promise.allSettled(calls);
+        const errors = results.map(({ reason }) => reason);
+        const slow = errors.find((error) => error?.message === "native_read_timeout");
+        if (slow) throw slow;
+        return errors;
+      },
+      // A key generation which a check holds must not end before the check lets it go.
+      notHeld() {
+        throw new Error("key_generation_not_held");
+      },
       async seedLegacy(deviceId = "legacy-device") {
         const pair = await identityModule.generateDeviceKeyPair();
         const database = await open();
@@ -214,13 +227,13 @@ try {
     const publicB = await service.getPublicKeySpkiBase64("account-b");
     await service.setDeviceId("account-b", "device-b");
     await service.clear("account-a");
-    const results = await Promise.allSettled([
+    const refusals = await fixture.refusals(
       service.createProof("account-a", "device-a", "test-location", Date.now()),
       service.createProof("account-b", "device-a", "test-location", Date.now()),
       service.setDeviceId("account-a", "late-enrollment"),
-    ]);
+    );
     return (
-      results.every(({ status }) => status === "rejected") &&
+      refusals.every(Boolean) &&
       (await service.getDeviceId("account-a")) === null &&
       (await service.getDeviceId("account-b")) === "device-b" &&
       (await service.getPublicKeySpkiBase64("account-b")) === publicB &&
@@ -267,16 +280,12 @@ try {
       const publicLegacy = await fixture.seedLegacy();
       let service = new identityModule.IndexedDbDeviceIdentityService();
       const remove = chrome.storage.local.remove;
-      let failed = false;
+      let failure;
       try {
         chrome.storage.local.remove = async () => {
           throw new Error("Injected local cleanup failure");
         };
-        try {
-          await service.migrateLegacy("account-a", "legacy-device");
-        } catch {
-          failed = true;
-        }
+        [failure] = await fixture.refusals(service.migrateLegacy("account-a", "legacy-device"));
       } finally {
         chrome.storage.local.remove = remove;
       }
@@ -285,7 +294,7 @@ try {
       const remainingLegacyId = await service.getLegacyDeviceId();
       await service.migrateLegacy("account-a", "legacy-device");
       return (
-        failed &&
+        failure &&
         durableId === "legacy-device" &&
         remainingLegacyId === "legacy-device" &&
         (await service.getLegacyDeviceId()) === null &&
@@ -298,18 +307,14 @@ try {
     const publicLegacy = await fixture.seedLegacy();
     const service = new identityModule.IndexedDbDeviceIdentityService();
     const put = IDBObjectStore.prototype.put;
-    let failed = false;
+    let failure;
     try {
       IDBObjectStore.prototype.put = function (...args) {
         const request = put.apply(this, args);
         if (String(args[1]).startsWith("browser-p256-account-v1:")) this.transaction.abort();
         return request;
       };
-      try {
-        await service.migrateLegacy("account-a", "legacy-device");
-      } catch {
-        failed = true;
-      }
+      [failure] = await fixture.refusals(service.migrateLegacy("account-a", "legacy-device"));
     } finally {
       IDBObjectStore.prototype.put = put;
     }
@@ -319,7 +324,7 @@ try {
       (await service.getDeviceId("account-a")) === null;
     await service.migrateLegacy("account-a", "legacy-device");
     return (
-      failed &&
+      failure &&
       legacyRetained &&
       (await service.getDeviceId("account-a")) === "legacy-device" &&
       (await service.getPublicKeySpkiBase64("account-a")) === publicLegacy
@@ -341,8 +346,7 @@ try {
         return generateKey.apply(this, args);
       };
       const generating = service.getPublicKeySpkiBase64("account-a");
-      const notHeld = () => Promise.reject(new Error("key_generation_not_held"));
-      await Promise.race([entered, generating.then(notHeld)]);
+      await Promise.race([entered, generating.then(fixture.notHeld)]);
       const clearing = service.clear("account-a");
       release();
       originalPublic = await generating;
@@ -361,13 +365,11 @@ try {
 
   await check("the queue remains usable after a failed operation", async () => {
     const service = new identityModule.IndexedDbDeviceIdentityService();
-    const invalid = await Promise.allSettled([service.getPublicKeySpkiBase64("")]);
+    const [invalid] = await fixture.refusals(service.getPublicKeySpkiBase64(""));
     const publicKey = await service.getPublicKeySpkiBase64("account-a");
     await service.setDeviceId("account-a", "device-a");
     return (
-      invalid[0].status === "rejected" &&
-      publicKey.length > 80 &&
-      (await service.getDeviceId("account-a")) === "device-a"
+      invalid && publicKey.length > 80 && (await service.getDeviceId("account-a")) === "device-a"
     );
   });
 
@@ -406,9 +408,9 @@ try {
       await service.setDeviceId("account-a", "old-device", previous);
       await service.beginRecovery("account-a", "old-device");
       const candidate = await service.getPublicKeySpkiBase64("account-a");
-      const oldResponse = await Promise.allSettled([
+      const [oldResponse] = await fixture.refusals(
         service.setDeviceId("account-a", "late-old-device", previous),
-      ]);
+      );
       await service.setDeviceId("account-a", "new-device", candidate);
       await service.completeRecovery("account-a", "old-device");
       const beforeSuccess = await service.getRecovery("account-a");
@@ -421,8 +423,7 @@ try {
       await service.completeRecovery("account-a", "new-device");
       const afterSuccess = await service.getRecovery("account-a");
       return (
-        oldResponse[0].status === "rejected" &&
-        oldResponse[0].reason.name === "AbortError" &&
+        oldResponse?.name === "AbortError" &&
         beforeSuccess.pending &&
         !afterSuccess.pending &&
         !afterSuccess.exhausted &&
@@ -533,7 +534,7 @@ try {
       let release;
       const entered = new Promise((resolve) => (enter = resolve));
       const gate = new Promise((resolve) => (release = resolve));
-      let result;
+      let refusal;
       try {
         crypto.subtle.exportKey = async function (...args) {
           enter();
@@ -541,18 +542,16 @@ try {
           return exportKey.apply(this, args);
         };
         const enrolling = first.setDeviceId("account-a", "late-device", previous);
-        const settled = Promise.allSettled([enrolling]);
         await Promise.race([entered, enrolling]);
         await second.beginRecovery("account-a", "old-device");
         release();
-        result = (await settled)[0];
+        [refusal] = await fixture.refusals(enrolling);
       } finally {
         crypto.subtle.exportKey = exportKey;
         release?.();
       }
       return (
-        result.status === "rejected" &&
-        result.reason.name === "AbortError" &&
+        refusal?.name === "AbortError" &&
         (await first.getDeviceId("account-a")) === null &&
         (await first.getPublicKeySpkiBase64("account-a")) !== previous &&
         (await first.getRecovery("account-a")).pending
@@ -585,7 +584,7 @@ try {
           return generateKey.apply(this, args);
         };
         const rotating = first.beginRecovery("account-a", "old-device");
-        await Promise.race([entered, rotating]);
+        await Promise.race([entered, rotating.then(fixture.notHeld)]);
         await second.clear("account-a");
         newerPublic = await second.getPublicKeySpkiBase64("account-a");
         await second.setDeviceId("account-a", "newer-device", newerPublic);
@@ -611,18 +610,14 @@ try {
       const previous = await service.getPublicKeySpkiBase64("account-a");
       await service.setDeviceId("account-a", "old-device", previous);
       const put = IDBObjectStore.prototype.put;
-      let failed = false;
+      let failure;
       try {
         IDBObjectStore.prototype.put = function (...args) {
           const request = put.apply(this, args);
           if (args[0]?.recovery?.pending) this.transaction.abort();
           return request;
         };
-        try {
-          await service.beginRecovery("account-a", "old-device");
-        } catch {
-          failed = true;
-        }
+        [failure] = await fixture.refusals(service.beginRecovery("account-a", "old-device"));
       } finally {
         IDBObjectStore.prototype.put = put;
       }
@@ -630,7 +625,7 @@ try {
         (await service.getDeviceId("account-a")) === "old-device" &&
         (await service.getPublicKeySpkiBase64("account-a")) === previous &&
         !(await service.getRecovery("account-a")).pending;
-      return failed && preserved && (await service.beginRecovery("account-a", "old-device"));
+      return failure && preserved && (await service.beginRecovery("account-a", "old-device"));
     },
   );
 

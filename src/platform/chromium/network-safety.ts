@@ -56,7 +56,10 @@ export const GUARDED_RESOURCE_TYPES: NonNullable<
 
 const WEBRTC_POLICY = "disable_non_proxied_udp";
 
-const safetyRules = new SafetyRules(GUARDED_RESOURCE_TYPES);
+const safetyRules = new SafetyRules(
+  GUARDED_RESOURCE_TYPES,
+  () => chrome.declarativeNetRequest.ResourceType,
+);
 
 // Exported for the native checks, which compile these expressions in the browser itself.
 export const siteExclusionRules = (entries: SiteExclusion[]) => safetyRules.exclusions(entries);

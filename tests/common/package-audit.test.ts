@@ -96,6 +96,20 @@ describe("source package audit", () => {
       type: "module",
     });
     expect(manifest.default_locale).toBe("en");
+    for (const target of ["chrome", "edge"])
+      expect((await targets.manifestFor(target)).permissions).toEqual([
+        "identity",
+        "proxy",
+        "storage",
+        // Without it, the browser can erase the identity of the device when the disk is almost
+        // full or after 400 days: the same browser then counts as one more device.
+        "unlimitedStorage",
+        "alarms",
+        "webRequest",
+        "webRequestAuthProvider",
+        "privacy",
+        "declarativeNetRequest",
+      ]);
     const packageInfo = JSON.parse(await readFile(resolve(root, "package.json"), "utf8")) as {
       version: string;
     };

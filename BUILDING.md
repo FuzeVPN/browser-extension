@@ -2,8 +2,8 @@
 
 These instructions are the English reconstruction guide for the source archive. Run every command from the extracted repository root.
 
-To reproduce the 1.1.19 packages, use the source archive from that
-release or check out `v1.1.19`. Development builds can have the same manifest
+To reproduce the 1.1.20 packages, use the source archive from that
+release or check out `v1.1.20`. Development builds can have the same manifest
 version while their inputs differ. Assign a new version before publishing
 changed inputs.
 
@@ -129,11 +129,11 @@ npm run package
 Outputs under ignored `releases/`:
 
 ```text
-fuzevpn-chrome-v1.1.19.zip
-fuzevpn-edge-v1.1.19.zip
-fuzevpn-edge-v1.1.19-store.zip
-fuzevpn-firefox-v1.1.19.zip
-fuzevpn-extensions-v1.1.19-sources.zip
+fuzevpn-chrome-v1.1.20.zip
+fuzevpn-edge-v1.1.20.zip
+fuzevpn-edge-v1.1.20-store.zip
+fuzevpn-firefox-v1.1.20.zip
+fuzevpn-extensions-v1.1.20-sources.zip
 ```
 
 This command creates all five archives. The Edge store ZIP omits the manifest `key`

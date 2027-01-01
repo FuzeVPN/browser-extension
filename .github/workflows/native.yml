@@ -116,7 +116,7 @@ jobs:
   chrome:
     name: Chrome on ${{ matrix.system }}
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 75
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:

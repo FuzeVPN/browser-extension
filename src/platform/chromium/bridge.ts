@@ -25,10 +25,12 @@ export function hasExtensionApi(): boolean {
 
 export async function configureTrustedStorage(): Promise<void> {
   const api = nativeApi();
+  // Chromium has it there since version 140 only. The extension has no content script to keep out.
+  const local: Partial<typeof api.storage.local> = api.storage.local;
   // A start-up awaits it before it reads anything, and a stop awaits that start-up.
   await boundedCall(
     Promise.all([
-      api.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
+      local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" }),
       api.storage.session.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
     ]),
   );

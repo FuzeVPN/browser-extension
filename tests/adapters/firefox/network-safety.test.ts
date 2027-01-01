@@ -34,6 +34,8 @@ class FakeFirefoxSafety {
   ignorePredictionSet = false;
   ignorePredictionClear = false;
   firefoxNullReadback = false;
+  /** Optional fields which a later Firefox adds: absent from our rules, and read as null. */
+  laterFields: Record<string, null | undefined> = {};
   rejectDynamic = false;
   ignoreDynamic = false;
   rejectSession = false;
@@ -117,9 +119,17 @@ class FakeFirefoxSafety {
     return structuredClone(rules).map((rule) =>
       this.firefoxNullReadback
         ? ({
+            ...this.laterFields,
             ...rule,
-            action: { redirect: null, requestHeaders: null, responseHeaders: null, ...rule.action },
+            action: {
+              redirect: null,
+              requestHeaders: null,
+              responseHeaders: null,
+              ...this.laterFields,
+              ...rule.action,
+            },
             condition: {
+              ...this.laterFields,
               domainType: null,
               excludedInitiatorDomains: null,
               excludedRequestDomains: null,
@@ -176,8 +186,13 @@ describe("persistent Firefox traffic guard", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("accepts Firefox's null optional schema fields throughout the DNR lifecycle", async () => {
+  it.each([
+    ["the fields of Firefox 140 to 160", {}],
+    ["fields which a later Firefox adds", { topDomains: null, excludedTopDomains: null }],
+    ["a field which a later Firefox leaves undefined", { topDomains: undefined }],
+  ])("accepts absent optional fields throughout the DNR lifecycle: %s", async (_, laterFields) => {
     fake.firefoxNullReadback = true;
+    fake.laterFields = laterFields;
     safety.configureExclusions([{ domain: "example.com", includeSubdomains: true }]);
     await safety.block(true);
     await expect(safety.inspect()).resolves.toMatchObject({
@@ -209,7 +224,9 @@ describe("persistent Firefox traffic guard", () => {
     "resources-null",
     "case-sensitive",
     "headers",
-    "unknown-null",
+    "unknown-condition",
+    "unknown-action",
+    "unknown-field",
     "type-null",
   ])("preserves policy differences while normalizing null optionals: %s", async (change) => {
     fake.firefoxNullReadback = true;
@@ -219,7 +236,9 @@ describe("persistent Firefox traffic guard", () => {
     if (change === "resources-null") Object.assign(apiAllow.condition, { resourceTypes: null });
     if (change === "case-sensitive") apiAllow.condition.isUrlFilterCaseSensitive = true;
     if (change === "headers") Object.assign(apiAllow.action, { requestHeaders: [] });
-    if (change === "unknown-null") Object.assign(apiAllow.condition, { futurePolicyField: null });
+    if (change === "unknown-condition") Object.assign(apiAllow.condition, { laterField: false });
+    if (change === "unknown-action") Object.assign(apiAllow.action, { laterField: [] });
+    if (change === "unknown-field") Object.assign(apiAllow, { laterField: true });
     if (change === "type-null") Object.assign(apiAllow.action, { type: null });
     await expect(safety.inspect()).resolves.toMatchObject({
       filterActive: false,
@@ -227,6 +246,28 @@ describe("persistent Firefox traffic guard", () => {
     });
     await expect(safety.allow()).rejects.toThrow("traffic_guard_failed");
     expect(fake.session).toEqual([]);
+  });
+
+  // The browser refuses the whole update when one rule names a type which it does not know.
+  it("names only the resource types which the browser still has", async () => {
+    const dnr = browser.declarativeNetRequest;
+    const kept: string[] = GUARDED_RESOURCE_TYPES.filter((type) => type !== "xslt");
+    const update = dnr.updateDynamicRules;
+    Object.assign(dnr, {
+      ResourceType: Object.fromEntries(kept.map((type) => [type.toUpperCase(), type])),
+      updateDynamicRules: async (options: Parameters<typeof update>[0]) => {
+        const types = options.addRules?.flatMap((rule) => rule.condition.resourceTypes ?? []) ?? [];
+        if (!types.every((type) => kept.includes(type))) throw new Error("invalid_enum_value");
+        await update(options);
+      },
+    });
+    await safety.block(true);
+    await safety.allow();
+    await expect(safety.inspect()).resolves.toMatchObject({
+      filterActive: true,
+      blockingScope: "none",
+    });
+    expect(fake.dynamic[0]!.condition.resourceTypes).toEqual(kept);
   });
 
   // Installed rules survive an update of the extension: a number which changes would leave

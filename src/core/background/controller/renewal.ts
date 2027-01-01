@@ -210,6 +210,8 @@ export function installRenewal(
     await this.dependencies.proxy.apply(session);
     this.assertCurrent(id);
     await this.scheduleSession(session);
+    // The connection held until now: the retries of slow start-ups do not add up over weeks.
+    delete this.security.limitedRetries;
     await this.authorizeSession(session, id);
     this.publish({
       status: "connected",

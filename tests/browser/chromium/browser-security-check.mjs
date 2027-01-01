@@ -785,6 +785,24 @@ async function verifyBuiltApplication() {
   const legalTab = await legalTabEvent;
   await legalTab.waitForURL(privacyUrl);
   assert.equal(await legalTab.evaluate(() => window.opener === null), true);
+  const noticeSizes = await legalTab.evaluate(() => {
+    const sizes = () =>
+      ["section p", "nav a"].map(
+        (selector) => getComputedStyle(document.querySelector(selector)).fontSize,
+      );
+    const usual = sizes();
+    document.documentElement.style.fontSize = "20px";
+    return [...usual, ...sizes()];
+  });
+  assert.deepEqual(noticeSizes, ["16px", "16px", "20px", "20px"]);
+  record("The privacy notice keeps the text size of the browser");
+  const georgianNotice = new URL(privacyUrl);
+  georgianNotice.searchParams.set("lang", "ka");
+  await legalTab.setViewportSize({ width: 320, height: 800 });
+  await legalTab.goto(georgianNotice.href);
+  await legalTab.waitForFunction(() => document.documentElement.lang === "ka");
+  assert.equal(await legalTab.evaluate(() => document.documentElement.scrollWidth), 320);
+  record("A long title of the privacy notice stays inside a narrow page");
   await legalTab.close();
   const afterPrivacy = await message(popup, { type: "get_snapshot" });
   assert.equal(afterPrivacy.protectionRequested, initial.protectionRequested);
