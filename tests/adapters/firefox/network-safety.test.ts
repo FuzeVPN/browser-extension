@@ -35,7 +35,7 @@ class FakeFirefoxSafety {
   ignorePredictionClear = false;
   firefoxNullReadback = false;
   /** Optional fields which a later Firefox adds: absent from our rules, and read as null. */
-  laterFields: Record<string, null> = {};
+  laterFields: Record<string, null | undefined> = {};
   rejectDynamic = false;
   ignoreDynamic = false;
   rejectSession = false;
@@ -189,7 +189,8 @@ describe("persistent Firefox traffic guard", () => {
   it.each([
     ["the fields of Firefox 140 to 160", {}],
     ["fields which a later Firefox adds", { topDomains: null, excludedTopDomains: null }],
-  ])("accepts null optional fields throughout the DNR lifecycle: %s", async (_, laterFields) => {
+    ["a field which a later Firefox leaves undefined", { topDomains: undefined }],
+  ])("accepts absent optional fields throughout the DNR lifecycle: %s", async (_, laterFields) => {
     fake.firefoxNullReadback = true;
     fake.laterFields = laterFields;
     safety.configureExclusions([{ domain: "example.com", includeSubdomains: true }]);

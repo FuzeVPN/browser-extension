@@ -449,6 +449,6 @@ export class PlatformNetworkSafetyService
 // so does an expected value read as null, which is then missing.
 function normalizeFirefoxRule(rule: ReadRule): unknown {
   const present = (value: object) =>
-    Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null));
+    Object.fromEntries(Object.entries(value).filter(([, item]) => (item ?? null) !== null));
   return present({ ...rule, action: present(rule.action), condition: present(rule.condition) });
 }
