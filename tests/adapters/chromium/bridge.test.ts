@@ -37,6 +37,13 @@ describe("Chromium platform boundary", () => {
     expect(session).toHaveBeenCalledTimes(2);
   });
 
+  it("starts in Chromium 116 to 139, where only session storage has an access level", async () => {
+    const session = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("chrome", { storage: { local: {}, session: { setAccessLevel: session } } });
+    await expect(configureTrustedStorage()).resolves.toBeUndefined();
+    expect(session).toHaveBeenCalledWith({ accessLevel: "TRUSTED_CONTEXTS" });
+  });
+
   it("does not hold a start-up for a storage policy which is never confirmed", async () => {
     vi.useFakeTimers();
     try {
