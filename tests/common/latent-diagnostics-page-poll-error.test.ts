@@ -41,6 +41,7 @@ const functionNames = new Set([
   "selected",
   "resetSelection",
   "selectReport",
+  "send",
   "command",
   "exportConnectionLog",
   "holdFocus",
