@@ -1,6 +1,6 @@
 # FuzeVPN browser extensions
 
-Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. [FuzeVPN 1.1.19 packages and checksums](https://github.com/FuzeVPN/browser-extension/releases/tag/v1.1.19).
+Shared sources for desktop **Chrome, Microsoft Edge and Firefox**, licensed under **MPL-2.0**. [FuzeVPN 1.1.20 packages and checksums](https://github.com/FuzeVPN/browser-extension/releases/tag/v1.1.20).
 
 Repository: [FuzeVPN/browser-extension](https://github.com/FuzeVPN/browser-extension).
 
@@ -17,6 +17,14 @@ Authentication opens the FuzeVPN client at **https://app.fuzevpn.com/extension/c
 Chrome and Edge use the same compiled files except `manifest.json`. Their public manifest keys are distinct. Firefox retains its native background, proxy, authentication and Mozilla consent integration.
 
 See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, [BUILDING.md](BUILDING.md) for reconstruction, [testing](docs/TESTING.md) for native browser checks, and [architecture](docs/ARCHITECTURE.md) for the shared sources and browser adapters.
+
+## What changed in 1.1.20
+
+- **Diagnostic reports.** Turning automatic reports off works at the first click, even when the diagnostics page stayed open for a while. Before, the browser could have stopped the extension in the meantime: the click was lost and the box was ticked again with no message.
+- **Privacy notice.** In Chrome and Edge, its paragraphs and links now have the normal text size of the browser, 16 px instead of 12 px, and follow the size you choose. Long titles stay inside a narrow window.
+- **Popup.** On a dark system, it opens dark at once. A location which is refused is explained in the same place as the other errors.
+- **Security.** The pages and the background of the extension can only contact the FuzeVPN service and the two services which tell your public IP address. Browser permissions are unchanged.
+- **Maintenance.** About 2,500 lines of code which nothing needed are gone, and the rules against leaks are written once for all browsers. In Firefox, the diagnostics page and the privacy notice load much less code.
 
 ## What changed in 1.1.19
 
