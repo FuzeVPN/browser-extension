@@ -68,6 +68,7 @@ indique séparément si le service a confirmé la révocation des sessions dista
 | Un rapport est temporaire                                                   | Exporter immédiatement le rapport. Tant que le navigateur n’a pas confirmé son enregistrement, un redémarrage du service d’arrière-plan peut le faire disparaître.                                           |
 | La limite de brouillons est atteinte                                        | Exporter les rapports à conserver, puis supprimer un brouillon local avant de recommencer. Si aucun brouillon n’est visible, attendre l’expiration des autres brouillons de la session.                      |
 | Le statut de l’abonnement est indisponible                                  | Actualiser l’abonnement. Ce message indique que les données ne sont pas disponibles et ne signifie pas que l’abonnement a expiré.                                                                            |
+| Firefox affiche « Connecté » mais refuse toutes les pages                   | Éteindre le VPN intégré à Firefox, ou l’extension qui envoie les pages vers un autre proxy, puis recharger la page. FuzeVPN refuse toute page qui ne passe pas par son serveur.                              |
 | La liste des favoris est indisponible                                       | Actualiser les emplacements. Attendre la confirmation de la liste avant de retirer un favori.                                                                                                                |
 
 ## Vérification d’un paquet
