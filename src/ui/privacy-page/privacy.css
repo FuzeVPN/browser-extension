@@ -30,6 +30,11 @@ header img {
   filter: brightness(0) invert(1);
 }
 
+h1,
+h2 {
+  overflow-wrap: break-word;
+}
+
 h1 {
   margin-block: 22px 12px;
   font-size: clamp(1.65rem, 5vw, 2.25rem);
