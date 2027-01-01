@@ -15,12 +15,13 @@ import {
 } from "../../src/core/shared/read-deadline";
 import {
   duringOperation,
+  nativeBrowser,
   OPERATIONS,
   unsettled,
   within,
   type NativeBrowser,
 } from "./native-browser";
-import { NOW } from "./helpers";
+import { NOW, proxySession } from "./helpers";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -102,6 +103,29 @@ describe("a browser which stays silent", () => {
       expect(browser.controller.getSnapshot()).toMatchObject({ protected: false });
       expect(browser.allowed()).toBe(false);
       expect(browser.probe.exposed).toBe(false);
+    }
+  });
+
+  it("is asked again at each start-up, however many were slow before", async () => {
+    const browser = nativeBrowser("firefox");
+    const at = (ms: number) => new Date(NOW + browser.clock.elapsed + ms).toISOString();
+    const created = vi.spyOn(browser.api, "createProxySession");
+    created.mockImplementation(async (_token, location) =>
+      proxySession(`session-${at(0)}`, location, at(0), at(600_000)),
+    );
+    await browser.controller.connect("frankfurt-01");
+    browser.probe.watched = true;
+    for (let boot = 1; boot <= 7; boot++) {
+      browser.probe.silent = (key) => key === "dnr.getDynamicRules";
+      browser.alarms.clear();
+      await within(browser.restart().initialize(), 400_000);
+      browser.probe.silent = () => false;
+      expect(await deliverRetry(browser, false), `start-up ${String(boot)}`).toBe(true);
+      expect(unsettled(browser, "a start-up")).toBeNull();
+      browser.clock.elapsed = browser.alarms.get(ALARM_REFRESH)!.scheduledTime - NOW;
+      await within(browser.controller.handleAlarm(ALARM_REFRESH), 400_000);
+      expect(unsettled(browser, "a renewal")).toBeNull();
+      expect(created).toHaveBeenCalledTimes(boot + 1);
     }
   });
 
