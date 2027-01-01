@@ -293,8 +293,7 @@ async function login() {
   await command({ type: "web_login", disconnectFirst: false });
   await waitState((value) => value.signedIn, "Synthetic account missing");
 }
-async function restartWorker() {
-  const before = await state();
+async function stopWorker() {
   const cdp = await context.newCDPSession(page);
   const versions = new Map();
   cdp.on("ServiceWorker.workerVersionUpdated", ({ versions: changed }) => {
@@ -318,13 +317,17 @@ async function restartWorker() {
       (value) => value === "stopped",
       { message: "Worker did not stop" },
     );
-    return await waitState(
-      (value) => value.workerId !== before.workerId && value.signedIn,
-      "Queue did not survive a worker restart",
-    );
   } finally {
     await cdp.detach();
   }
+}
+async function restartWorker() {
+  const before = await state();
+  await stopWorker();
+  return waitState(
+    (value) => value.workerId !== before.workerId && value.signedIn,
+    "Queue did not survive a worker restart",
+  );
 }
 
 try {
@@ -427,8 +430,13 @@ try {
   assert.equal(automatic.autoReporting, true);
   deviceFailure = false;
   assert.equal(await page.locator("#autoReporting").isChecked(), true);
+  // The browser stops an idle worker: one click must still be enough.
+  await stopWorker();
   await page.locator("#autoReporting").click();
-  await waitState((value) => !value.autoReporting, "Automatic consent did not turn off");
+  await waitState(
+    (value) => value.signedIn && !value.autoReporting,
+    "Automatic consent did not turn off",
+  );
   record(
     "Technical history stays local with automatic consent off; opt-in sends only a sanitized simple failure report",
   );

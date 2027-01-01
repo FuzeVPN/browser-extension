@@ -5,6 +5,7 @@ import { DiagnosticConnection, diagnosticErrorKey } from "./client";
 import { DiagnosticLanguageLoader } from "./language-loader";
 import type {
   DiagnosticRequest,
+  DiagnosticResponse,
   DiagnosticReportSummary,
   DiagnosticUiError,
   DiagnosticUiState,
@@ -297,6 +298,19 @@ async function selectReport(id: string, automatic = false, canRetry = true): Pro
   render();
 }
 
+async function send(request: DiagnosticRequest): Promise<DiagnosticResponse | null> {
+  const automatic = request.type === "diagnostics_set_auto";
+  if (request.type === "diagnostics_send" || (automatic && request.enabled))
+    return client.requestWithDataConsent(request, requestDiagnosticsConsent);
+  const worker = client.state?.workerId;
+  const response = await client.request(request);
+  // A worker which replaced the one of the page refuses a withdrawal, at times before it has
+  // read the account, and the box is ticked again. Nothing was done: send it once more.
+  if (!automatic || response?.ok || client.state?.workerId === worker) return response;
+  await client.refresh({ type: "diagnostics_state" });
+  return client.available && client.state?.signedIn ? client.request(request) : response;
+}
+
 async function command(request: DiagnosticRequest): Promise<void> {
   if (busy || !client.available) return;
   const previous = client.state;
@@ -308,12 +322,7 @@ async function command(request: DiagnosticRequest): Promise<void> {
   localFailure = null;
   render();
   try {
-    const needsDataConsent =
-      request.type === "diagnostics_send" ||
-      (request.type === "diagnostics_set_auto" && request.enabled);
-    const response = needsDataConsent
-      ? await client.requestWithDataConsent(request, requestDiagnosticsConsent)
-      : await client.request(request);
+    const response = await send(request);
     succeeded = response?.ok === true;
     if (
       response?.ok &&

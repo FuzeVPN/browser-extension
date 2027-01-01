@@ -141,7 +141,8 @@ ne peut plus remplacer cet arrêt par une reprise de la protection.
 
 La page Diagnostic envoie `workerId` et `accountEpoch` de la vue confirmée pour
 `diagnostics_run`. Un changement de service ou de titulaire impose de relire
-l’état avant une nouvelle collecte. Si les brouillons sont momentanément
+l’état avant une nouvelle collecte. Seul l’arrêt de l’envoi automatique est renvoyé, une
+fois, quand un worker qui a remplacé celui de la vue l’a refusé. Si les brouillons sont momentanément
 indisponibles, la page conserve la cible de l’action. Une suppression refusée
 ne doit jamais sélectionner le brouillon voisin à la place du rapport concerné.
 

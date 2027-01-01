@@ -212,6 +212,8 @@ async function openPage(ids: string[], content: Partial<DiagnosticReport> = {}) 
     /** The refusal of the next command, or of the next content read. */
     refusal: undefined as DiagnosticUiError | undefined,
     unreadable: false,
+    /** What a worker which just started knows once it has read the account. */
+    restored: undefined as Partial<DiagnosticUiState> | undefined,
   };
   let held: (() => void) | undefined;
   let deliver: ((message: unknown) => void) | undefined;
@@ -226,6 +228,7 @@ async function openPage(ids: string[], content: Partial<DiagnosticReport> = {}) 
       "reportId" in request
         ? state.reports.find((item) => item.id === request.reportId)
         : undefined;
+    if (request.type === "diagnostics_set_auto") state.autoReporting = request.enabled;
     if (request.type === "diagnostics_clear_history") state.historyCount = 0;
     if (request.type === "diagnostics_delete")
       state.reports = state.reports.filter((item) => item !== target);
@@ -272,7 +275,13 @@ async function openPage(ids: string[], content: Partial<DiagnosticReport> = {}) 
           return { ok: true, journal: { schemaVersion: 1, extensionVersion: "1", events: [] } };
         }
         requests.push(request);
-        if (request.type === "diagnostics_state") return reply();
+        if (request.type === "diagnostics_state") {
+          if (worker.restored) {
+            Object.assign(state, worker.restored);
+            worker.refusal = undefined;
+          }
+          return reply();
+        }
         if (request.type === "diagnostics_report")
           return worker.unreadable
             ? reply({ error: "not_found" })
@@ -452,6 +461,44 @@ describe("the actions of the diagnostics page", () => {
       await page.answer();
       expect(page.focused()).toBe("connectionLogButton");
     }
+  });
+
+  it("turns automatic reports off in one click after the browser stopped the worker", async () => {
+    const page = await openPage([]);
+    await page.publish({ autoReporting: true });
+    page.requests.length = 0;
+    page.node("autoReporting").checked = false;
+    page.node("autoReporting").dispatch("change");
+    // The new worker refuses the command of the old one before it has read the account.
+    page.worker.refusal = "session_required";
+    page.worker.restored = { signedIn: true, autoReporting: true };
+    Object.assign(page.state, { workerId: "worker-2", signedIn: false, autoReporting: false });
+    await page.answer();
+    await page.answer();
+    expect(page.requests).toMatchObject([
+      { type: "diagnostics_set_auto", enabled: false, workerId: "worker-1" },
+      { type: "diagnostics_state" },
+      { type: "diagnostics_set_auto", enabled: false, workerId: "worker-2" },
+    ]);
+    expect(page.state.autoReporting).toBe(false);
+    expect(page.node("autoReporting")).toMatchObject({ checked: false, disabled: false });
+  });
+
+  it.each([
+    ["a withdrawal refused by the same worker", false, "worker-1"],
+    ["a consent given to the previous worker", true, "worker-2"],
+  ])("never sends again %s", async (_, enabled, workerId) => {
+    const page = await openPage([]);
+    await page.publish({ autoReporting: !enabled });
+    page.requests.length = 0;
+    page.node("autoReporting").checked = enabled;
+    page.node("autoReporting").dispatch("change");
+    page.worker.refusal = "invalid_report";
+    page.state.workerId = workerId;
+    await page.answer();
+    await page.answer();
+    expect(page.requests.map(({ type }) => type)).toEqual(["diagnostics_set_auto"]);
+    expect(page.node("autoReporting").checked).toBe(!enabled);
   });
 
   it("OK E4 The diagnostics page drops its failure banner once the pending deletion is confirmed", async () => {
