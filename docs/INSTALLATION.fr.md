@@ -42,6 +42,11 @@ Les manifestes fixent les identités Chrome `jpapficcimnolfmdjbcfpdpfjljjaofb` e
 `mghdgfihlgpgnmpnacedchgbkgmbkchn`. Chaque identité possède son propre stockage et
 nécessite sa propre connexion.
 
+Pour passer à une nouvelle version, remplacer le contenu du même dossier, puis choisir
+**Actualiser** sur la carte de FuzeVPN dans `chrome://extensions` ou `edge://extensions`. Ne pas
+se contenter de redémarrer le navigateur : il peut afficher le nouveau numéro et continuer
+d'exécuter l'ancien programme. Le compte et les réglages sont conservés.
+
 ## Connexion et périmètre
 
 Le bouton ouvre l'espace client à `https://app.fuzevpn.com/extension/connect` via

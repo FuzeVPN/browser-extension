@@ -209,7 +209,8 @@ aux contextes de confiance. Les deux plateformes conservent les transactions d'e
 le coupe-circuit, WebRTC, le renouvellement et la restauration.
 
 La politique de sécurité de `manifests/common.json` s'applique aux pages de l'extension et
-au worker. Ils ne peuvent contacter que l'API et les deux services qui donnent l'adresse IP.
+au worker. Leurs scripts ne peuvent envoyer de requêtes qu'à l'API et aux deux services qui
+donnent l'adresse IP. Les images et les cadres n'y sont pas limités, et aucun ne vient d'ailleurs.
 Toute nouvelle destination s'ajoute à `connect-src` : sans cela, le navigateur la refuse et
 l'échec ressemble à une panne de réseau.
 
