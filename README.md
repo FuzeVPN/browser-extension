@@ -25,7 +25,8 @@ See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, 
 - **Start-up.** Slow starts of the browser no longer add up once a connection has been renewed. Before, after five of them, even weeks apart, the browser could stay blocked until you opened the popup.
 - **Privacy notice.** In Chrome and Edge, its paragraphs and links now have the normal text size of the browser, 16 px instead of 12 px, and follow the size you choose. Long titles stay inside a narrow window.
 - **Popup.** On a dark system, it opens dark at once. A location which is refused is explained in the same place as the other errors.
-- **Security.** The pages and the background of the extension can only contact the FuzeVPN service and the two services which tell your public IP address. Browser permissions are unchanged.
+- **Security.** The pages and the background of the extension can only contact the FuzeVPN service and the two services which tell your public IP address.
+- **Identity of the browser.** In Chrome and Edge, the extension asks for unlimited storage, which adds no warning. Without it, the browser can erase the identity of the device when the disk is almost full, or after 400 days without use, and then counts as one more device of the account. Other permissions are unchanged.
 - **Maintenance.** About 2,500 lines of code which nothing needed are gone, and the rules against leaks are written once for all browsers. In Firefox, the diagnostics page and the privacy notice load much less code.
 
 ## What changed in 1.1.19

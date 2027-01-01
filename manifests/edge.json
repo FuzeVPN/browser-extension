@@ -5,6 +5,7 @@
     "identity",
     "proxy",
     "storage",
+    "unlimitedStorage",
     "alarms",
     "webRequest",
     "webRequestAuthProvider",
