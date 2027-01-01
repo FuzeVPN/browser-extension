@@ -444,35 +444,11 @@ export class PlatformNetworkSafetyService
   }
 }
 
-// Firefox getDynamicRules/getSessionRules materialize absent optional schema fields
-// as null. Only these known optional fields represent absence; never discard a
-// changed array/boolean or a required/unknown field while verifying policy.
-const NULLABLE_ACTION_FIELDS = new Set(["redirect", "requestHeaders", "responseHeaders"]);
-const NULLABLE_CONDITION_FIELDS = new Set([
-  "domainType",
-  "excludedInitiatorDomains",
-  "excludedRequestDomains",
-  "excludedRequestMethods",
-  "excludedResourceTypes",
-  "excludedTabIds",
-  "initiatorDomains",
-  "isUrlFilterCaseSensitive",
-  "regexFilter",
-  "requestDomains",
-  "requestMethods",
-  "resourceTypes",
-  "tabIds",
-  "urlFilter",
-]);
-
+// Firefox reads each absent optional field of a rule as null, and a later version can add
+// fields: null is an absence, whatever the name. Any other unexpected value still differs, and
+// so does an expected value read as null, which is then missing.
 function normalizeFirefoxRule(rule: ReadRule): unknown {
-  const omitAbsentOptionals = (value: object, fields: ReadonlySet<string>) =>
-    Object.fromEntries(
-      Object.entries(value).filter(([key, item]) => item !== null || !fields.has(key)),
-    );
-  return {
-    ...rule,
-    action: omitAbsentOptionals(rule.action, NULLABLE_ACTION_FIELDS),
-    condition: omitAbsentOptionals(rule.condition, NULLABLE_CONDITION_FIELDS),
-  };
+  const present = (value: object) =>
+    Object.fromEntries(Object.entries(value).filter(([, item]) => item !== null));
+  return present({ ...rule, action: present(rule.action), condition: present(rule.condition) });
 }
