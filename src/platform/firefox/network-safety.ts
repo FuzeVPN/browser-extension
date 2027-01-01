@@ -64,7 +64,12 @@ export const GUARDED_RESOURCE_TYPES: NonNullable<
 // Existing direct/excluded documents must also be confined once protection starts.
 const WEBRTC_POLICY = "proxy_only";
 
-const safetyRules = new SafetyRules(GUARDED_RESOURCE_TYPES, normalizeFirefoxRule);
+const safetyRules = new SafetyRules(
+  GUARDED_RESOURCE_TYPES,
+  // Missing from the published types.
+  () => (browser.declarativeNetRequest as { ResourceType?: object }).ResourceType,
+  normalizeFirefoxRule,
+);
 
 /**
  * The controller waits for these reads under the lock which an explicit stop needs too:

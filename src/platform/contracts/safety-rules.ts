@@ -84,12 +84,15 @@ export interface ReadRule {
 export class SafetyRules<Type extends string> {
   constructor(
     private readonly resourceTypes: readonly Type[],
+    private readonly browserTypes: () => object | undefined,
     private readonly normalize: (rule: ReadRule) => unknown = (rule) => rule,
   ) {}
 
   private condition(regexFilter?: string): SafetyRule<Type>["condition"] {
+    // A browser refuses every rule of an update which names a type it no longer has.
+    const known: unknown[] = Object.values(this.browserTypes() ?? this.resourceTypes);
     return {
-      resourceTypes: [...this.resourceTypes],
+      resourceTypes: this.resourceTypes.filter((type) => known.includes(type)),
       ...(regexFilter ? { regexFilter } : {}),
     };
   }

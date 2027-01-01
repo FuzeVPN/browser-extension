@@ -121,6 +121,28 @@ describe("persistent Chrome traffic guard", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  // The browser refuses the whole update when one rule names a type which it does not know.
+  it("names only the resource types which the browser still has", async () => {
+    const dnr = chrome.declarativeNetRequest;
+    const kept: string[] = GUARDED_RESOURCE_TYPES.filter((type) => type !== "webbundle");
+    const update = dnr.updateDynamicRules;
+    Object.assign(dnr, {
+      ResourceType: Object.fromEntries(kept.map((type) => [type.toUpperCase(), type])),
+      updateDynamicRules: async (options: Parameters<typeof update>[0]) => {
+        const types = options.addRules?.flatMap((rule) => rule.condition.resourceTypes ?? []) ?? [];
+        if (!types.every((type) => kept.includes(type))) throw new Error("invalid_enum_value");
+        await update(options);
+      },
+    });
+    await safety.block(true);
+    await safety.allow();
+    await expect(safety.inspect()).resolves.toMatchObject({
+      filterActive: true,
+      blockingScope: "none",
+    });
+    expect(fake.dynamic[0]!.condition.resourceTypes).toEqual(kept);
+  });
+
   // Installed rules survive an update of the extension: a number which changes would leave
   // behind a rule which no later version removes, or change which of two rules wins.
   it("keeps the identifiers and priorities of the rules which earlier versions installed", async () => {

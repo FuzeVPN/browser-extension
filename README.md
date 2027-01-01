@@ -21,7 +21,7 @@ See the [French installation guide](docs/INSTALLATION.fr.md) for browser setup, 
 ## What changed in 1.1.20
 
 - **Diagnostic reports.** Turning automatic reports off works at the first click, even when the diagnostics page stayed open for a while. Before, the browser could have stopped the extension in the meantime: the click was lost and the box was ticked again with no message.
-- **Firefox.** A later Firefox can add fields to its network rules, and Mozilla is preparing some. The extension would have taken its own rules for changed ones and refused every connection. It now ignores the fields which Firefox leaves empty.
+- **Later browsers.** Mozilla is preparing new fields for the network rules of Firefox: the extension would have taken its own rules for changed ones and refused every connection. It now ignores the fields which Firefox leaves empty. In all browsers, it also leaves out a type of request which the browser no longer has.
 - **Start-up.** When the browser is slow to start, protection comes back by itself each time. Before, after five slow starts, the browser could stay blocked until you opened the popup.
 - **Privacy notice.** In Chrome and Edge, its paragraphs and links now have the normal text size of the browser, 16 px instead of 12 px, and follow the size you choose. Long titles stay inside a narrow window.
 - **Popup.** On a dark system, it opens dark at once. A location which is refused is explained in the same place as the other errors.
