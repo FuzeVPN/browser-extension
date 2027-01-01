@@ -10,6 +10,8 @@
 
 body {
   margin: 0;
+  /* Chromium gives the body of an extension page 75% of the default text size. */
+  font-size: 1rem;
 }
 
 main {
